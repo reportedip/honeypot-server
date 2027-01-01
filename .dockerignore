@@ -35,12 +35,8 @@ node_modules
 config/config.php
 
 # Runtime data (must NOT bake into image)
-data/honeypot.sqlite
-data/honeypot.sqlite-shm
-data/honeypot.sqlite-wal
-data/api_errors.log
-data/cron_status.json
-data/login_attempts.json
+data/*
+!data/.gitkeep
 
 # Logs / caches
 *.log

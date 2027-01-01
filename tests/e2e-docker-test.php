@@ -31,7 +31,6 @@ function sendRequest(string $url, string $userAgent, array $headers = []): array
     $raw = curl_exec($ch);
     $status = curl_getinfo($ch, CURLINFO_HTTP_CODE);
     $headerSize = curl_getinfo($ch, CURLINFO_HEADER_SIZE);
-    curl_close($ch);
 
     return [
         'status' => $status,

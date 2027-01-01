@@ -43,9 +43,6 @@ return [
     // Queue processing mode: 'web' (automatic, no cron needed) or 'cron' (manual via cli.php)
     'queue_mode' => 'web',
 
-    // Automatically whitelist the server's own IP
-    'whitelist_own_ip' => true,
-
     // Trusted proxy CIDRs (Cloudflare ranges included by default)
     'trusted_proxies' => [
         // Cloudflare IPv4

@@ -156,7 +156,12 @@ final class App
         }
 
         // Serve appropriate trap response regardless of whitelist status
-        $this->serveTrap($request, $router);
+        try {
+            $this->serveTrap($request, $router);
+        } catch (\Throwable $e) {
+            // The detections are stored already; webhooks and queue still run
+            ErrorPage::handle($e, $this->profile->getName());
+        }
 
         // Post-response processing: flush to client first, then run
         // webhooks and web cron without delaying the trap response

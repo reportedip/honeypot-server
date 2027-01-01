@@ -4,16 +4,48 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
+permissions:
+  contents: read
 jobs:
   test:
     runs-on: ubuntu-latest
     strategy:
+      fail-fast: false
       matrix:
-        php-version: ['8.2', '8.3', '8.4', '8.5']
+        php-version: ['8.2', '8.3', '8.4', '8.5', '8.6']
     steps:
       - uses: actions/checkout@v4
       - uses: shivammathur/setup-php@v2
         with:
           php-version: ${{ matrix.php-version }}
-          extensions: pdo_sqlite, curl, json, zip
+          extensions: pdo_sqlite, curl, mbstring, zip
       - run: php tests/run-tests.php
+      - run: php tests/e2e-smoke.php
+
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Start the container
+        run: docker compose -f docker/docker-compose.yml up -d --build --wait
+      - name: Run the installer and request a trap
+        run: bash tests/e2e-install.sh http://localhost:8098
+      - name: The same with config/nginx.conf.example
+        run: |
+          sed 's#/var/www/honeypot-server#/var/www/honeypot#; s#unix:/run/php/php-fpm.sock#127.0.0.1:9000#' config/nginx.conf.example > /tmp/example.conf
+          grep -q 'fastcgi_pass 127.0.0.1:9000' /tmp/example.conf
+          docker compose -f docker/docker-compose.yml cp /tmp/example.conf honeypot:/etc/nginx/http.d/default.conf
+          docker compose -f docker/docker-compose.yml exec honeypot sh -c 'nginx -t && nginx -s reload'
+          sleep 1
+          curl -sf http://localhost:8098/.env | grep DB_PASSWORD
+          curl -sf http://localhost:8098/ | grep '<html'
+
+  update:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Update the latest release to this commit under load
+        # Started by hand: up to 1.4.2, automatic updates can run in parallel
+        run: TRIGGER=cli bash tests/e2e-update.sh

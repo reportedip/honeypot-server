@@ -77,29 +77,62 @@ final class UpdateCheckerTest extends TestCase
         );
     }
 
-    public function testForceCheckReturnsStructuredResult(): void
+    public function testFailedCheckKeepsTheKnownUpdate(): void
     {
-        // Skip if no network connectivity (CI environments)
-        if (!function_exists('curl_init')) {
-            $this->t->assertTrue(true, 'Skipped: cURL not available');
-            return;
-        }
-
-        $config = new Config([
-            'db_path' => $this->dataDir . '/honeypot.sqlite',
-            'auto_update' => false,
+        $checker = $this->createChecker();
+        $release = (string) json_encode([
+            'tag_name'    => 'v999.0.1',
+            'zipball_url' => 'https://api.github.com/repos/example/example/zipball/v999.0.1',
         ]);
 
-        $checker = new UpdateChecker($config);
-        $result = $checker->forceCheck();
+        $this->assertUpdateKnown($this->respond($checker, 200, $release, '"E2"'));
+        foreach ([[403, '{}', 'HTTP 403'], [0, '', 'timed out'], [200, 'not json', 'HTTP 200']] as [$code, $body, $error]) {
+            $result = $this->respond($checker, $code, $body, '', $code === 0 ? 'timed out' : '');
+            $this->assertUpdateKnown($result);
+            $this->t->assertContains($error, $result['error']);
+        }
 
-        // Should return the expected structure regardless of network success
-        $this->t->assertTrue(array_key_exists('available', $result), 'Result should have "available" key');
-        $this->t->assertTrue(array_key_exists('latest_version', $result), 'Result should have "latest_version" key');
-        $this->t->assertTrue(array_key_exists('download_url', $result), 'Result should have "download_url" key');
-        $this->t->assertTrue(array_key_exists('release_notes', $result), 'Result should have "release_notes" key');
-        $this->t->assertTrue(array_key_exists('published_at', $result), 'Result should have "published_at" key');
-        $this->t->assertTrue(is_bool($result['available']), '"available" should be a boolean');
+        $result = $this->respond($checker, 304);
+        $this->assertUpdateKnown($result);
+        $this->t->assertEquals('', $result['error']);
+        $this->t->assertTrue($checker->loadStatus()['update_available'], 'The panel reads the status file');
+    }
+
+    public function testNotModifiedComparesWithTheInstalledVersionAgain(): void
+    {
+        $checker = $this->createChecker();
+        $checker->saveStatus([
+            'latest_version'   => $checker->getCurrentVersion(),
+            'update_available' => true,
+            'etag'             => '"E1"',
+        ]);
+
+        $this->t->assertFalse($this->respond($checker, 304)['available'], 'The installed release is no update');
+    }
+
+    public function testDownloadUrlOutsideGitHubIsDropped(): void
+    {
+        $checker = $this->createChecker();
+        $release = (string) json_encode(['tag_name' => 'v999.0.1', 'zipball_url' => 'https://example.com/a.zip']);
+
+        $this->t->assertEquals('', $this->respond($checker, 200, $release)['download_url']);
+    }
+
+    public function testCheckIsSkippedWhileAnotherProcessHoldsTheLock(): void
+    {
+        $checker = $this->createChecker();
+        $checker->saveStatus(['last_check_ts' => 0, 'auto_update_enabled' => false]);
+
+        $lock = $checker->acquireLock();
+        $this->t->assertNotNull($lock);
+        $this->t->assertNull($checker->acquireLock(), 'The lock must be exclusive');
+        $checker->maybeCheck();
+        $this->t->assertEquals(0, $checker->loadStatus()['last_check_ts'], 'No check may have run');
+
+        fclose($lock);
+        $lock = $checker->acquireLock();
+        $this->t->assertNotNull($lock, 'Closing the handle releases the lock');
+        fclose($lock);
     }
 
     public function testSaveAndLoadStatus(): void
@@ -139,5 +172,30 @@ final class UpdateCheckerTest extends TestCase
             str_ends_with($path, '/update_status.json'),
             'Status file should be named update_status.json'
         );
+    }
+
+    private function createChecker(): UpdateChecker
+    {
+        return new UpdateChecker(new Config(['db_path' => $this->dataDir . '/honeypot.sqlite']));
+    }
+
+    /**
+     * Feed a GitHub response to the checker without a network request.
+     *
+     * @return array<string, mixed>
+     */
+    private function respond(UpdateChecker $checker, int $code, string $body = '', string $etag = '', string $curlError = ''): array
+    {
+        return (new \ReflectionMethod($checker, 'applyResponse'))->invoke($checker, $code, $body, $etag, $curlError);
+    }
+
+    /**
+     * @param array<string, mixed> $result
+     */
+    private function assertUpdateKnown(array $result): void
+    {
+        $this->t->assertTrue($result['available']);
+        $this->t->assertEquals('999.0.1', $result['latest_version']);
+        $this->t->assertContains('zipball', $result['download_url']);
     }
 }

@@ -1,4 +1,4 @@
-# Contributing to ReportedIP Honeypot Server
+# Contributing to reportedIP Honeypot Server
 
 Thank you for your interest in contributing! This document provides guidelines for contributing to this project.
 
@@ -17,8 +17,8 @@ Thank you for your interest in contributing! This document provides guidelines f
 - `declare(strict_types=1)` in every PHP file
 - Namespace: `ReportedIp\Honeypot\` (PSR-4, mapped to `src/`)
 - Use `final` on classes where possible
-- CSS classes must use the `rip-*` prefix (ReportedIP Design System)
-- **No external Composer dependencies** — this project runs on vanilla PHP 8.2+
+- CSS classes must use the `rip-*` prefix (reportedIP Design System)
+- **No external Composer dependencies**: this project runs on vanilla PHP 8.2+
 
 ## Testing
 
@@ -26,7 +26,10 @@ All tests must pass before submitting a PR:
 
 ```bash
 php tests/run-tests.php
+php tests/e2e-smoke.php
 ```
+
+Changes to the updater, to constructors or to the database also need `tests/e2e-update.sh` (Docker): it updates the latest release to your working tree while visitors request pages.
 
 The project uses a custom lightweight test framework (not PHPUnit). Test classes extend `TestCase` and live in the `tests/` directory.
 

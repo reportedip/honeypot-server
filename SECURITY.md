@@ -2,7 +2,7 @@
 
 ## Reporting a Vulnerability
 
-If you discover a security vulnerability in the ReportedIP Honeypot Server, please report it responsibly.
+If you discover a security vulnerability in the reportedIP Honeypot Server, please report it responsibly.
 
 **Email**: [1@reportedip.com](mailto:1@reportedip.com)
 
