@@ -348,7 +348,6 @@ function commandTestApi(Config $config): void
     curl_exec($ch);
     $httpCode = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
     $error = curl_error($ch);
-    curl_close($ch);
 
     if (!empty($error)) {
         echo sprintf("  Connection failed: %s\n", $error);

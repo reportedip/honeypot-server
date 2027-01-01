@@ -4,6 +4,17 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [1.4.3] - 2027-01-01
+
+This release only makes the self-update safe. Install it before the next, larger release; installations with auto-update do that on their own.
+
+### Fixed
+- **Parallel self-updates could leave an installation half updated.** On a busy site several requests started the same update at once and worked in the same folder. Update checks and updates now share one lock (`data/update.lock`).
+- **A release is checked before the first file is replaced**: every entry against its checksum, the required files, and that `VERSION` matches the release tag. Files are then swapped one by one without a half-written state, and `VERSION` comes last, so an interrupted update is repeated.
+- **Rollback picks the newest backup by time.** Sorted by name, `1.4.10` came before `1.4.9`, and cleaning up could delete the newest backup. A rollback also switches auto-update off, otherwise the next check would install the same release again.
+- **A failed update check no longer hides an update that is already known**, and it says why it failed.
+- **PHP 8.5: reports and update checks stopped** when PHP ran without a `php.ini`, because the deprecated `curl_close()` was treated as an error. The call is gone.
+
 ## [1.4.2] - 2026-10-14
 
 ### Fixed
