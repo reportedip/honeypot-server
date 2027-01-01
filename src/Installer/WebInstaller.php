@@ -4,454 +4,338 @@ declare(strict_types=1);
 
 namespace ReportedIp\Honeypot\Installer;
 
+use ReportedIp\Honeypot\Admin\Panel;
+use ReportedIp\Honeypot\Content\ContentRepository;
+use ReportedIp\Honeypot\Content\WordPressDefaults;
+use ReportedIp\Honeypot\Core\Response;
+use ReportedIp\Honeypot\Network\CidrMatcher;
+use ReportedIp\Honeypot\Network\IpResolver;
+use ReportedIp\Honeypot\Persistence\Database;
+use ReportedIp\Honeypot\Persistence\Whitelist;
+
 /**
- * reportedip-honeypot-server Web Installer
+ * Web installer, shown as long as config/config.php is missing.
  *
- * Handles the initial setup and configuration via a web interface.
+ * Everybody can open the website at that time, so the form only appears after
+ * the visitor entered the token from data/setup-token.txt. That proves access
+ * to the server. Until then the page does not say what is being installed.
  */
 class WebInstaller
 {
-    private string $baseDir;
+    private const DEFAULT_OPENAI_URL = 'https://api.openai.com/v1';
+    private const MIN_PASSWORD_LENGTH = 12;
+
+    /** First path segments that scanners try, or that the emulated CMS uses itself. */
+    private const RESERVED_PATHS = [
+        'admin', 'administrator', 'login', 'user', 'users', 'wp-admin', 'wp-login.php', 'wp-content', 'wp-includes', 'wp-json',
+    ];
+
     private string $configFile;
+    private string $dataDir;
+    private string $tokenFile;
 
     public function __construct(string $baseDir)
     {
-        $this->baseDir = $baseDir;
         $this->configFile = $baseDir . '/config/config.php';
+        $this->dataDir = $baseDir . '/data';
+        $this->tokenFile = $this->dataDir . '/setup-token.txt';
     }
 
     public function run(): void
     {
-        // Security check: If config exists, do not run installer
-        if (file_exists($this->configFile)) {
-            header('Location: /');
-            exit;
-        }
-
-        // Handle form submission
-        if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-            $this->handlePost();
-            return;
-        }
-
-        // Display the installation form
-        $this->renderForm();
+        $this->respond($_SERVER['REQUEST_METHOD'] ?? 'GET', $_POST)->send();
     }
 
-    private function handlePost(): void
+    /**
+     * @param array<string, mixed> $post
+     */
+    public function respond(string $method, array $post): Response
+    {
+        if (file_exists($this->configFile)) {
+            return (new Response())->redirect('/');
+        }
+
+        // A lost config.php must not hand the recorded data to the next visitor.
+        if (file_exists($this->dataDir . '/honeypot.sqlite')) {
+            error_log('[honeypot] config/config.php is missing, but data/honeypot.sqlite exists. '
+                . 'Restore config.php, or move the database away to install again.');
+
+            return (new Response())->setStatusCode(503)->setContentType('text/plain; charset=utf-8')
+                ->setHeader('Retry-After', '3600')->setBody('Service Unavailable');
+        }
+
+        // Arrays instead of strings count as missing.
+        $post = array_map(static fn (mixed $value): string => is_string($value) ? $value : '', $post);
+
+        $problem = $this->prepare();
+        if ($problem !== '') {
+            return $this->page('setup_token', ['error' => $problem, 'blocked' => true], 503);
+        }
+
+        $token = trim($post['setup_token'] ?? '');
+        if ($method !== 'POST' || !hash_equals(trim((string) file_get_contents($this->tokenFile)), $token)) {
+            return $this->page('setup_token', [
+                'error'   => $method === 'POST' ? 'This is not the token from data/setup-token.txt.' : '',
+                'blocked' => false,
+            ]);
+        }
+
+        // The form was not sent yet, only the token.
+        if (!isset($post['admin_path'])) {
+            return $this->form([], [
+                'setup_token' => $token,
+                'admin_path'  => '/' . bin2hex(random_bytes(5)),
+                'cloudflare'  => CidrMatcher::matchesAny((string) ($_SERVER['REMOTE_ADDR'] ?? ''), IpResolver::CLOUDFLARE_RANGES) ? '1' : '',
+            ]);
+        }
+
+        $errors = $this->validate($post);
+        if ($errors !== []) {
+            return $this->form($errors, $post);
+        }
+
+        try {
+            $this->install($post);
+        } catch (\Throwable $e) {
+            // Without this, the half-made database would block the next attempt.
+            array_map('unlink', glob($this->dataDir . '/honeypot.sqlite*') ?: []);
+
+            return $this->form(['install' => 'The installation failed: ' . $e->getMessage()], $post);
+        }
+
+        return $this->page('setup_done', ['admin_path' => $this->adminPath($post)]);
+    }
+
+    /**
+     * Create the data directory and the token.
+     *
+     * @return string What prevents the installation, '' when nothing does.
+     */
+    private function prepare(): string
+    {
+        if (!is_dir($this->dataDir)) {
+            @mkdir($this->dataDir, 0775, true);
+        }
+        foreach ([$this->dataDir, dirname($this->configFile)] as $dir) {
+            if (!is_dir($dir) || !is_writable($dir)) {
+                return 'The folder ' . basename($dir) . ' must exist and be writable for the web server. Change this, then reload the page.';
+            }
+        }
+
+        // Before the token exists, so that it can never be fetched.
+        if (!file_exists($this->dataDir . '/.htaccess')) {
+            file_put_contents($this->dataDir . '/.htaccess', "Require all denied\n<IfModule !mod_authz_core.c>\n    Order deny,allow\n    Deny from all\n</IfModule>\n");
+        }
+        if (!file_exists($this->dataDir . '/index.php')) {
+            file_put_contents($this->dataDir . '/index.php', "<?php\nhttp_response_code(403);\n");
+        }
+
+        // Mode x: of two simultaneous first visits only one writes a token.
+        $handle = @fopen($this->tokenFile, 'x');
+        if ($handle !== false) {
+            fwrite($handle, bin2hex(random_bytes(16)) . "\n");
+            fclose($handle);
+            @chmod($this->tokenFile, 0640);
+        }
+
+        return strlen(trim((string) @file_get_contents($this->tokenFile))) >= 32
+            ? ''
+            : 'The file data/setup-token.txt cannot be read or is damaged. Delete it, then reload the page.';
+    }
+
+    /**
+     * @param array<string, string> $post
+     * @return array<string, string> Field => message.
+     */
+    private function validate(array $post): array
     {
         $errors = [];
 
-        // 1. Validate System Requirements
-        if (version_compare(PHP_VERSION, '8.2.0', '<')) {
-            $errors[] = 'PHP 8.2 or higher is required.';
+        $missing = array_keys(array_filter(self::requirements(), static fn (bool $ok): bool => !$ok));
+        if ($missing !== []) {
+            $errors['install'] = 'This server lacks: ' . implode(', ', $missing) . '.';
         }
-        if (!extension_loaded('pdo_sqlite')) {
-            $errors[] = 'The pdo_sqlite extension is required.';
+        if (!preg_match('/^\S+$/', trim($post['api_key'] ?? ''))) {
+            $errors['api_key'] = 'Enter your Community Access Key, without spaces.';
         }
-        if (!extension_loaded('curl')) {
-            $errors[] = 'The curl extension is required.';
-        }
-        if (!extension_loaded('json')) {
-            $errors[] = 'The json extension is required.';
+        if (!in_array($post['cms_profile'] ?? '', ['wordpress', 'drupal', 'joomla'], true)) {
+            $errors['cms_profile'] = 'Choose one of the listed systems.';
         }
 
-        // 2. Validate Input
-        $apiKey = trim($_POST['api_key'] ?? '');
-        $cmsProfile = $_POST['cms_profile'] ?? 'wordpress';
-        $adminPath = trim($_POST['admin_path'] ?? '/_hp_admin');
-        $password = $_POST['admin_password'] ?? '';
-        $openaiKey = trim($_POST['openai_key'] ?? '');
-        $openaiBaseUrl = trim($_POST['openai_base_url'] ?? 'https://api.openai.com/v1');
-        $openaiModel = trim($_POST['openai_model'] ?? 'gpt-4o-mini');
-        $contentLanguage = $_POST['content_language'] ?? 'en';
-
-        if (empty($apiKey)) {
-            $errors[] = 'Community Access Key is required.';
-        } elseif (strlen($apiKey) !== 64) {
-             // Warning only, or strict? The CLI script just warned. Let's be strict for better UX.
-             // Actually, CLI said "Warning: Key should be 64 characters. Continuing anyway."
-             // So we'll allow it but maybe show a warning? For simplicity, let's enforce it if it's clearly wrong length
-             // but allow if it's close? No, let's stick to the CLI logic: allow it but maybe warn.
-             // For the web installer, let's just proceed.
+        $path = $this->adminPath($post);
+        if (!preg_match('#^/[A-Za-z0-9_-]{3,}(/[A-Za-z0-9_-]+)*$#', $path)) {
+            $errors['admin_path'] = 'Use at least three letters, digits, hyphens or underscores.';
+        } elseif (in_array(strtolower(explode('/', $path)[1]), self::RESERVED_PATHS, true)) {
+            $errors['admin_path'] = 'Attackers try this address. Choose one that nobody can guess.';
         }
 
-        if (empty($password)) {
-             $errors[] = 'Admin Password is required.';
+        $password = $post['admin_password'] ?? '';
+        if (mb_strlen($password) < self::MIN_PASSWORD_LENGTH) {
+            $errors['admin_password'] = 'The password needs at least ' . self::MIN_PASSWORD_LENGTH . ' characters.';
+        } elseif (strlen($password) > 72) {
+            $errors['admin_password'] = 'The password is too long: bcrypt only uses the first 72 bytes.';
         }
 
-        if (!str_starts_with($adminPath, '/')) {
-            $adminPath = '/' . $adminPath;
+        $url = trim($post['openai_base_url'] ?? '');
+        if (trim($post['openai_key'] ?? '') !== '' && $url !== '' && $url !== self::DEFAULT_OPENAI_URL && !self::isPublicHttpsUrl($url)) {
+            $errors['openai_base_url'] = 'Enter an https:// address of a public server.';
         }
 
-        if (!empty($errors)) {
-            $this->renderForm($errors, $_POST);
-            return;
-        }
-
-        // 3. Create Config
-        try {
-            $this->createConfig($apiKey, $cmsProfile, $adminPath, $password, $openaiKey, $openaiBaseUrl, $openaiModel, $contentLanguage);
-            $this->initializeSystem();
-
-            // Success!
-            $this->renderSuccess($adminPath);
-        } catch (\Throwable $e) {
-            $this->renderForm(['Installation failed: ' . $e->getMessage()], $_POST);
-        }
+        return $errors;
     }
 
-    private function createConfig(
-        string $apiKey,
-        string $cmsProfile,
-        string $adminPath,
-        string $password,
-        string $openaiKey,
-        string $openaiBaseUrl,
-        string $openaiModel,
-        string $contentLanguage
-    ): void {
-        $passwordHash = password_hash($password, PASSWORD_BCRYPT);
+    /**
+     * @return array<string, bool>
+     */
+    private static function requirements(): array
+    {
+        return [
+            'PHP 8.2 or newer'    => PHP_VERSION_ID >= 80200,
+            'PHP extension pdo_sqlite' => extension_loaded('pdo_sqlite'),
+            'PHP extension curl'  => extension_loaded('curl'),
+            'PHP extension mbstring' => extension_loaded('mbstring'),
+        ];
+    }
 
-        $configValues = [
-            'api_key'             => $apiKey,
-            'api_url'             => 'https://reportedip.com/wp-json/reportedip/v2/report',
-            'cms_profile'         => $cmsProfile,
-            'admin_path'          => $adminPath,
-            'admin_password_hash' => $passwordHash,
-            'db_path'             => "__DIR__ . '/../data/honeypot.sqlite'",
-            'rate_limit_per_ip'   => 10,
+    /**
+     * Whether the URL uses https and every address of its host is public. Keeps
+     * the content generator from being pointed at the internal network.
+     */
+    private static function isPublicHttpsUrl(string $url): bool
+    {
+        $parts = parse_url($url);
+        if (!is_array($parts) || strtolower($parts['scheme'] ?? '') !== 'https' || isset($parts['user']) || !isset($parts['host'])) {
+            return false;
+        }
+
+        $host = trim($parts['host'], '[]');
+        $addresses = [$host];
+        if (filter_var($host, FILTER_VALIDATE_IP) === false) {
+            $addresses = array_merge(
+                gethostbynamel($host) ?: [],
+                array_column(@dns_get_record($host, DNS_AAAA) ?: [], 'ipv6')
+            );
+        }
+
+        return $addresses !== [] && array_filter(
+            $addresses,
+            static fn (string $ip): bool => filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_GLOBAL_RANGE) === false
+        ) === [];
+    }
+
+    /**
+     * @param array<string, string> $post
+     */
+    private function adminPath(array $post): string
+    {
+        return '/' . trim($post['admin_path'] ?? '', "/ \t\r\n");
+    }
+
+    /**
+     * @param array<string, string> $post Validated form.
+     */
+    private function install(array $post): void
+    {
+        $language = ($post['content_language'] ?? '') === 'de' ? 'de' : 'en';
+
+        if (!is_dir($this->dataDir . '/cache')) {
+            mkdir($this->dataDir . '/cache', 0775);
+        }
+
+        $db = new Database($this->dataDir . '/honeypot.sqlite');
+        $db->initialize();
+
+        $whitelist = new Whitelist($db);
+        foreach (array_unique(array_filter(['127.0.0.1', '::1', $_SERVER['SERVER_ADDR'] ?? ''])) as $ip) {
+            $whitelist->add($ip, 'This server (added by the installer)');
+        }
+        if ($post['cms_profile'] === 'wordpress') {
+            WordPressDefaults::seedIfNeeded(new ContentRepository($db), $this->dataDir, $language);
+        }
+
+        // Last step: from now on the honeypot answers instead of the installer.
+        $this->writeConfig($post, $language);
+        @unlink($this->tokenFile);
+    }
+
+    /**
+     * @param array<string, string> $post
+     */
+    private function writeConfig(array $post, string $language): void
+    {
+        $values = [
+            'api_key'                   => trim($post['api_key']),
+            'api_url'                   => 'https://reportedip.com/wp-json/reportedip/v2/report',
+            'cms_profile'               => $post['cms_profile'],
+            'admin_path'                => $this->adminPath($post),
+            'admin_password_hash'       => password_hash($post['admin_password'], PASSWORD_BCRYPT),
+            'db_path'                   => null, // relative to the file, see below
+            'rate_limit_per_ip'         => 10,
             'category_cooldown_minutes' => 15,
-            'report_rate_limit'   => 60,
-            'report_batch_size'   => 10,
-            'queue_mode'          => 'web',
-            'whitelist_own_ip'    => true,
-            'trusted_proxies'     => [
-                '173.245.48.0/20', '103.21.244.0/22', '103.22.200.0/22',
-                '103.31.4.0/22', '141.101.64.0/18', '108.162.192.0/18',
-                '190.93.240.0/20', '188.114.96.0/20', '197.234.240.0/22',
-                '198.41.128.0/17', '162.158.0.0/15', '104.16.0.0/13',
-                '104.24.0.0/14', '172.64.0.0/13', '131.0.72.0/22',
-                '2400:cb00::/32', '2606:4700::/32', '2803:f800::/32',
-                '2405:b500::/32', '2405:8100::/32', '2a06:98c0::/29',
-                '2c0f:f248::/32',
-            ],
-            'log_retention_days'  => 90,
-            'ca_bundle'           => '',
-            'openai_api_key'      => $openaiKey,
-            'openai_base_url'     => $openaiBaseUrl,
-            'openai_model'        => $openaiModel,
-            'content_language'    => $contentLanguage,
-            'content_niche'       => '',
-            'auto_update'         => true,
-            'update_check_interval' => 10800,
+            'report_rate_limit'         => 60,
+            'report_batch_size'         => 10,
+            'queue_mode'                => 'web',
+            'trusted_proxies'           => ($post['cloudflare'] ?? '') === '1' ? IpResolver::CLOUDFLARE_RANGES : [],
+            'log_retention_days'        => 90,
+            'ca_bundle'                 => '',
+            'openai_api_key'            => trim($post['openai_key'] ?? ''),
+            'openai_base_url'           => trim($post['openai_base_url'] ?? '') ?: self::DEFAULT_OPENAI_URL,
+            'openai_model'              => trim($post['openai_model'] ?? '') ?: 'gpt-4o-mini',
+            'content_language'          => $language,
+            'content_niche'             => '',
+            'auto_update'               => true,
+            'update_check_interval'     => 10800,
         ];
-
-        $lines = ["<?php\n"];
-        $lines[] = "declare(strict_types=1);\n";
-        $lines[] = "";
-        $lines[] = "/**";
-        $lines[] = " * reportedip-honeypot-server Configuration";
-        $lines[] = " * Generated by WebInstaller on " . date('Y-m-d H:i:s');
-        $lines[] = " */\n";
-        $lines[] = "return [";
-
-        foreach ($configValues as $key => $value) {
-            if ($key === 'openai_api_key') {
-                $lines[] = "";
-                $lines[] = "    // AI Content Generation";
-            }
-            if ($key === 'db_path') {
-                // Expression values (not string literals)
-                $lines[] = "    '{$key}' => {$value},";
-            } elseif (is_array($value)) {
-                $lines[] = "    '{$key}' => [";
-                foreach ($value as $item) {
-                    $lines[] = "        " . var_export($item, true) . ",";
-                }
-                $lines[] = "    ],";
-            } elseif (is_bool($value)) {
-                $lines[] = "    '{$key}' => " . ($value ? 'true' : 'false') . ",";
-            } elseif (is_int($value)) {
-                $lines[] = "    '{$key}' => {$value},";
-            } else {
-                $lines[] = "    '{$key}' => " . var_export($value, true) . ",";
-            }
+        if ($values['openai_api_key'] === '') {
+            $values['openai_base_url'] = self::DEFAULT_OPENAI_URL; // not validated without a key
         }
 
-        $lines[] = "];\n";
+        $code = "<?php\n\ndeclare(strict_types=1);\n\n// Written by the installer. All settings are explained in config.example.php.\n\nreturn [\n";
+        foreach ($values as $key => $value) {
+            $code .= "    '$key' => " . match (true) {
+                $key === 'db_path' => "__DIR__ . '/../data/honeypot.sqlite'",
+                is_array($value)   => '[' . implode(', ', array_map(static fn (string $v): string => var_export($v, true), $value)) . ']',
+                default            => var_export($value, true),
+            } . ",\n";
+        }
+        $code .= "];\n";
 
-        if (file_put_contents($this->configFile, implode("\n", $lines)) === false) {
-            throw new \RuntimeException("Cannot write to " . $this->configFile);
+        // Swapped in as a whole: a visitor must never load half a file.
+        $temporary = $this->configFile . '.tmp';
+        if (file_put_contents($temporary, $code) !== strlen($code) || !rename($temporary, $this->configFile)) {
+            @unlink($temporary);
+            throw new \RuntimeException('config/config.php could not be written.');
         }
     }
 
-    private function initializeSystem(): void
+    /**
+     * @param array<string, string> $errors
+     * @param array<string, string> $values
+     */
+    private function form(array $errors, array $values): Response
     {
-        // Create data directory
-        $dataDir = $this->baseDir . '/data';
-        if (!is_dir($dataDir)) {
-            if (!mkdir($dataDir, 0775, true)) {
-                throw new \RuntimeException("Cannot create directory " . $dataDir);
-            }
-        }
-
-        // Create cache directory
-        $cacheDir = $dataDir . '/cache';
-        if (!is_dir($cacheDir)) {
-             if (!mkdir($cacheDir, 0775, true)) {
-                throw new \RuntimeException("Cannot create directory " . $cacheDir);
-             }
-        }
-
-        // Create protective files
-        $htaccess = $dataDir . '/.htaccess';
-        if (!file_exists($htaccess)) {
-            $content = implode("\n", [
-                '# Deny all access to data directory',
-                'Require all denied',
-                '',
-                '# Fallback for Apache 2.2',
-                '<IfModule !mod_authz_core.c>',
-                '    Order deny,allow',
-                '    Deny from all',
-                '</IfModule>',
-                '',
-            ]);
-            file_put_contents($htaccess, $content);
-        }
-
-        $indexPhp = $dataDir . '/index.php';
-        if (!file_exists($indexPhp)) {
-            file_put_contents($indexPhp, "<?php\n// Silence is golden.\nhttp_response_code(403);\nexit;\n");
-        }
-
-        // Initialize SQLite database
-        // We use the existing Database class, but we need to make sure it's loaded.
-        // The autoloader in index.php should handle this.
-        if (class_exists('\\ReportedIp\\Honeypot\\Persistence\\Database')) {
-             $db = new \ReportedIp\Honeypot\Persistence\Database($dataDir . '/honeypot.sqlite');
-             $db->initialize();
-
-             // Whitelist Server IP
-             $serverIps = [];
-             $serverIps[] = '127.0.0.1';
-             $serverIps[] = '::1';
-             if (isset($_SERVER['SERVER_ADDR'])) {
-                 $serverIps[] = $_SERVER['SERVER_ADDR'];
-             }
-             // Try to get public IP via external service if possible? No, stick to local for now.
-
-             $whitelist = new \ReportedIp\Honeypot\Persistence\Whitelist($db);
-             foreach (array_unique($serverIps) as $ip) {
-                 $whitelist->add($ip, 'Server IP (auto-added by installer)');
-             }
-
-             // Seed WordPress install defaults (Hello world!, Sample Page, Privacy Policy)
-             $cmsProfile = $_POST['cms_profile'] ?? 'wordpress';
-             if ($cmsProfile === 'wordpress') {
-                 $repo = new \ReportedIp\Honeypot\Content\ContentRepository($db);
-                 $language = $_POST['content_language'] ?? 'en';
-                 \ReportedIp\Honeypot\Content\WordPressDefaults::seedIfNeeded($repo, $dataDir, $language);
-             }
-        } else {
-            throw new \RuntimeException("Database class not found. Autoloader issue?");
-        }
+        return $this->page('setup', [
+            'errors'       => $errors,
+            'values'       => $values + ['openai_base_url' => self::DEFAULT_OPENAI_URL, 'openai_model' => 'gpt-4o-mini'],
+            'requirements' => self::requirements(),
+            'min_password' => self::MIN_PASSWORD_LENGTH,
+        ], $errors === [] ? 200 : 422);
     }
 
-    private function renderForm(array $errors = [], array $values = []): void
+    /**
+     * @param array<string, mixed> $vars
+     */
+    private function page(string $template, array $vars, int $status = 200): Response
     {
-        $phpVersion = PHP_VERSION;
-        $phpOk = version_compare($phpVersion, '8.2.0', '>=');
+        $nonce = base64_encode(random_bytes(16));
+        $response = (new Response())->setStatusCode($status)->setContentType('text/html; charset=utf-8');
+        foreach (Panel::securityHeaders($nonce) as $name => $value) {
+            $response->setHeader($name, $value);
+        }
 
-        $extPdo = extension_loaded('pdo_sqlite');
-        $extCurl = extension_loaded('curl');
-        $extJson = extension_loaded('json');
-
-        $systemOk = $phpOk && $extPdo && $extCurl && $extJson;
-
-        $defaults = [
-            'api_key' => '',
-            'cms_profile' => 'wordpress',
-            'admin_path' => '/_hp_admin',
-            'openai_key' => '',
-            'openai_base_url' => 'https://api.openai.com/v1',
-            'openai_model' => 'gpt-4o-mini',
-            'content_language' => 'en',
-        ];
-
-        $values = array_merge($defaults, $values);
-
-        ?>
-<!DOCTYPE html>
-<html lang="en">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>ReportedIP Honeypot Installation</title>
-    <style>
-        body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; line-height: 1.6; color: #333; background: #f0f2f5; margin: 0; padding: 20px; }
-        .container { max-width: 600px; margin: 40px auto; background: #fff; padding: 40px; border-radius: 8px; box-shadow: 0 4px 12px rgba(0,0,0,0.1); }
-        h1 { margin-top: 0; color: #1a202c; text-align: center; }
-        .step { margin-bottom: 30px; border-bottom: 1px solid #eee; padding-bottom: 20px; }
-        .step:last-child { border-bottom: none; }
-        .form-group { margin-bottom: 20px; }
-        label { display: block; margin-bottom: 8px; font-weight: 500; }
-        input[type="text"], input[type="password"], select { width: 100%; padding: 10px; border: 1px solid #ccc; border-radius: 4px; box-sizing: border-box; font-size: 16px; }
-        .hint { font-size: 0.85em; color: #666; margin-top: 5px; }
-        button { background: #007bff; color: #fff; border: none; padding: 12px 24px; border-radius: 4px; cursor: pointer; font-size: 16px; width: 100%; font-weight: bold; transition: background 0.2s; }
-        button:hover { background: #0056b3; }
-        button:disabled { background: #ccc; cursor: not-allowed; }
-        .error-summary { background: #fee2e2; border: 1px solid #ef4444; color: #b91c1c; padding: 15px; border-radius: 4px; margin-bottom: 20px; }
-        .check-item { display: flex; justify-content: space-between; padding: 8px 0; border-bottom: 1px solid #eee; }
-        .check-pass { color: #10b981; font-weight: bold; }
-        .check-fail { color: #ef4444; font-weight: bold; }
-        .optional-section { background: #f9fafb; padding: 15px; border-radius: 4px; margin-top: 10px; border: 1px solid #e5e7eb; }
-    </style>
-</head>
-<body>
-    <div class="container">
-        <h1>Honeypot Installation</h1>
-
-        <?php if (!empty($errors)): ?>
-            <div class="error-summary">
-                <strong>Installation Failed:</strong>
-                <ul>
-                    <?php foreach ($errors as $error): ?>
-                        <li><?php echo htmlspecialchars($error); ?></li>
-                    <?php endforeach; ?>
-                </ul>
-            </div>
-        <?php endif; ?>
-
-        <div class="step">
-            <h2>1. System Check</h2>
-            <div class="check-item">
-                <span>PHP Version (>= 8.2)</span>
-                <span class="<?php echo $phpOk ? 'check-pass' : 'check-fail'; ?>"><?php echo $phpVersion; ?></span>
-            </div>
-            <div class="check-item">
-                <span>PDO SQLite</span>
-                <span class="<?php echo $extPdo ? 'check-pass' : 'check-fail'; ?>"><?php echo $extPdo ? 'OK' : 'Missing'; ?></span>
-            </div>
-            <div class="check-item">
-                <span>cURL</span>
-                <span class="<?php echo $extCurl ? 'check-pass' : 'check-fail'; ?>"><?php echo $extCurl ? 'OK' : 'Missing'; ?></span>
-            </div>
-            <div class="check-item">
-                <span>JSON</span>
-                <span class="<?php echo $extJson ? 'check-pass' : 'check-fail'; ?>"><?php echo $extJson ? 'OK' : 'Missing'; ?></span>
-            </div>
-        </div>
-
-        <?php if ($systemOk): ?>
-            <form method="post">
-                <div class="step">
-                    <h2>2. Configuration</h2>
-
-                    <div style="background:#EEF2FF; border:1px solid #C7D2FE; color:#3730A3; padding:12px 16px; border-radius:6px; margin-bottom:20px; font-size:0.9em; line-height:1.5;">
-                        <strong>Join our community!</strong> We are looking for testers and contributors to help improve the data quality of <a href="https://reportedip.com" target="_blank" style="color:#4F46E5;">reportedip.com</a>.
-                        Every honeypot installation helps protect the community.<br>
-                        <strong>You need a Community Access Key (API key) to report attacks.</strong>
-                        Please contact <a href="mailto:1@reportedip.com" style="color:#4F46E5; font-weight:bold;">1@reportedip.com</a> to request your free key.
-                    </div>
-
-                    <div class="form-group">
-                        <label for="api_key">Community Access Key</label>
-                        <input type="text" id="api_key" name="api_key" value="<?php echo htmlspecialchars($values['api_key']); ?>" required placeholder="64-character hex string">
-                        <div class="hint">Don't have a key yet? Contact <a href="mailto:1@reportedip.com">1@reportedip.com</a> to get one (free).</div>
-                    </div>
-
-                    <div class="form-group">
-                        <label for="cms_profile">CMS Profile</label>
-                        <select id="cms_profile" name="cms_profile">
-                            <option value="wordpress" <?php echo $values['cms_profile'] === 'wordpress' ? 'selected' : ''; ?>>WordPress (Default)</option>
-                            <option value="drupal" <?php echo $values['cms_profile'] === 'drupal' ? 'selected' : ''; ?>>Drupal</option>
-                            <option value="joomla" <?php echo $values['cms_profile'] === 'joomla' ? 'selected' : ''; ?>>Joomla</option>
-                        </select>
-                        <div class="hint">Which CMS should the honeypot emulate?</div>
-                    </div>
-
-                    <div class="form-group">
-                        <label for="admin_path">Admin Panel Path</label>
-                        <input type="text" id="admin_path" name="admin_path" value="<?php echo htmlspecialchars($values['admin_path']); ?>" required>
-                        <div class="hint">The URL path to access your honeypot dashboard.</div>
-                    </div>
-
-                    <div class="form-group">
-                        <label for="admin_password">Admin Password</label>
-                        <input type="password" id="admin_password" name="admin_password" required>
-                    </div>
-                </div>
-
-                <div class="step">
-                    <h2>3. AI Content (Optional)</h2>
-                    <div class="optional-section">
-                        <div class="form-group">
-                            <label for="openai_key">OpenAI API Key</label>
-                            <input type="password" id="openai_key" name="openai_key" value="<?php echo htmlspecialchars($values['openai_key']); ?>" placeholder="sk-...">
-                            <div class="hint">Leave empty to skip AI content generation.</div>
-                        </div>
-
-                        <div class="form-group">
-                            <label for="openai_model">Model</label>
-                            <input type="text" id="openai_model" name="openai_model" value="<?php echo htmlspecialchars($values['openai_model']); ?>">
-                        </div>
-
-                         <div class="form-group">
-                            <label for="content_language">Content Language</label>
-                            <select id="content_language" name="content_language">
-                                <option value="en" <?php echo $values['content_language'] === 'en' ? 'selected' : ''; ?>>English</option>
-                                <option value="de" <?php echo $values['content_language'] === 'de' ? 'selected' : ''; ?>>German</option>
-                            </select>
-                        </div>
-                    </div>
-                </div>
-
-                <button type="submit">Install Honeypot</button>
-            </form>
-        <?php else: ?>
-            <div class="error-summary">
-                Please resolve the system requirements above to proceed with installation.
-            </div>
-            <button disabled>Install Honeypot</button>
-        <?php endif; ?>
-    </div>
-</body>
-</html>
-        <?php
-    }
-
-    private function renderSuccess(string $adminPath): void
-    {
-        ?>
-<!DOCTYPE html>
-<html lang="en">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Installation Complete</title>
-    <style>
-        body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; line-height: 1.6; color: #333; background: #f0f2f5; margin: 0; padding: 20px; }
-        .container { max-width: 600px; margin: 40px auto; background: #fff; padding: 40px; border-radius: 8px; box-shadow: 0 4px 12px rgba(0,0,0,0.1); text-align: center; }
-        h1 { color: #10b981; margin-top: 0; }
-        .btn { display: inline-block; background: #007bff; color: #fff; text-decoration: none; padding: 12px 24px; border-radius: 4px; font-weight: bold; margin-top: 20px; }
-        .btn:hover { background: #0056b3; }
-    </style>
-</head>
-<body>
-    <div class="container">
-        <h1>Installation Complete!</h1>
-        <p>The honeypot server has been successfully installed and configured.</p>
-        <p>You can now access your admin dashboard.</p>
-        <a href="<?php echo htmlspecialchars($adminPath); ?>" class="btn">Go to Admin Panel</a>
-
-        <p style="margin-top: 30px; font-size: 0.9em; color: #666;">
-            <strong>Note:</strong> The report queue is processed automatically during page visits (web cron mode). For high-traffic installations, switch to <code>'queue_mode' =&gt; 'cron'</code> in config/config.php and set up a cron job.
-        </p>
-    </div>
-</body>
-</html>
-        <?php
+        return $response->renderTemplate(
+            dirname(__DIR__, 2) . '/templates/admin/' . $template . '.php',
+            $vars + ['nonce' => $nonce, 'retention_days' => 90]
+        );
     }
 }

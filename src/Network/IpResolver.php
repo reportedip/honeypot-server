@@ -16,7 +16,7 @@ use ReportedIp\Honeypot\Core\Request;
 final class IpResolver
 {
     /** @var string[] Cloudflare IPv4 + IPv6 ranges (https://www.cloudflare.com/ips/) */
-    private const CLOUDFLARE_RANGES = [
+    public const CLOUDFLARE_RANGES = [
         // IPv4
         '173.245.48.0/20',
         '103.21.244.0/22',
