@@ -25,7 +25,7 @@ final class PathScanningAnalyzer implements AnalyzerInterface
 
     public function analyze(Request $request): ?DetectionResult
     {
-        $path = $request->getPath();
+        $path = rawurldecode($request->getPath());
 
         // Looking for the login is no scan: people type these addresses, and the
         // sample page of WordPress links to the dashboard.
@@ -76,6 +76,7 @@ final class PathScanningAnalyzer implements AnalyzerInterface
             '/\/(cgi-bin|cgi)\//i' => ['CGI directory probe', 50],
             '/\/(wp-admin|wp-includes)\/?/i' => ['WordPress admin probe', 45],
             '/\/wp-cron\.php$/i' => ['WordPress system file probe', 50],
+            '#/wp-json/(?:batch/v1|wp/v2/(?:settings|plugins|themes|block-renderer))(?:/|$)#i' => ['WordPress REST route for administrators', 50],
             '/\/server-(status|info)$/i' => ['Server status page probe', 55],
             // security.txt, ACME and app links live under .well-known, scripts do not.
             '/\/\.well-known\/.{0,1000}\.(?:php\d?|phtml|phar|aspx?|jsp|cgi|pl|sh)$/i' => ['Script under .well-known', 65],
@@ -121,7 +122,7 @@ final class PathScanningAnalyzer implements AnalyzerInterface
             substr($path, 0, 200)
         );
 
-        $isSourceLeak = preg_match('#/\.(?:git|svn|hg|bzr)(?:/|$)|\.env(?:\.|$)#i', $path) === 1;
+        $isSourceLeak = preg_match('#\.git(?:[/.]|$|(?:ignore|modules|config|attributes)$)|/\.(?:svn|hg|bzr)(?:/|$)|\.env(?:[.;]|$)#i', $path) === 1;
 
         return new DetectionResult($isSourceLeak ? [62, 15, 21] : [15, 21], $comment, $maxScore, $this->getName());
     }

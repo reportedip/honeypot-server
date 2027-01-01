@@ -236,7 +236,7 @@ final class LoggerTest extends TestCase
             $db = new ReportedIp\Honeypot\Persistence\Database($argv[1]);
             $logger = new ReportedIp\Honeypot\Persistence\Logger($db, new ReportedIp\Honeypot\Core\Config([]));
             $result = new ReportedIp\Honeypot\Detection\DetectionResult([15], "probe", 50, "Probe");
-            time_sleep_until((float) $argv[2]);
+            @time_sleep_until((float) $argv[2]); // a slow machine may start the process too late, which only warns
             for ($i = 1; $i <= 30; $i++) {
                 $request->setIp("8.8.9." . $i);
                 $logger->log($request, [$result]);

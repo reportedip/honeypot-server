@@ -82,7 +82,7 @@ final class HttpVerbAnalyzerTest extends TestCase
 
     public function testIgnoresPostMethod(): void
     {
-        $request = $this->createRequest(['uri' => '/', 'method' => 'POST']);
+        $request = $this->createRequest(['uri' => '/contact/', 'method' => 'POST']);
         $result = $this->analyzer->analyze($request);
         $this->t->assertNull($result);
     }

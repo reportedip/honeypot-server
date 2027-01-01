@@ -40,6 +40,15 @@ final class UserEnumerationAnalyzer implements AnalyzerInterface
         // Check /?rest_route=/wp/v2/users
         $this->checkRestRoute($request, $findings, $maxScore);
 
+        // Author names read from posts or comments instead of the users route.
+        // A list of posts on another website asks for titles and links as well.
+        $query = rawurldecode(explode('?', $uri, 2)[1] ?? '');
+        if (preg_match('#/wp-json/wp/v2/|(?<![^?&])rest_route=/*wp/v2/#i', rawurldecode($uri))
+            && preg_match('/(?<![^&])_fields(?:\[\d*\])?=[\s+,]*(?:(?:author(?:_name|_url)?|_embedded)[\s+,]*)+(?:&|$)/i', $query)) {
+            $findings[] = 'Author names requested from the WordPress REST API';
+            $maxScore = max($maxScore, 60);
+        }
+
         // Check /wp-json/oembed with author info
         $this->checkOembedAuthor($path, $uri, $findings, $maxScore);
 
@@ -67,8 +76,8 @@ final class UserEnumerationAnalyzer implements AnalyzerInterface
 
     private function checkRestApiUsers(string $path, array &$findings, int &$maxScore): void
     {
-        if (preg_match('#/wp-json/wp/v2/users#i', $path)) {
-            $findings[] = 'WordPress REST API user enumeration (/wp-json/wp/v2/users)';
+        if (preg_match('#/wp-json/(?:wp/v2|[\w-]+/v\d+)/users#i', $path)) {
+            $findings[] = 'WordPress REST API user enumeration';
             $maxScore = max($maxScore, 80);
         }
     }
@@ -76,7 +85,7 @@ final class UserEnumerationAnalyzer implements AnalyzerInterface
     private function checkRestRoute(Request $request, array &$findings, int &$maxScore): void
     {
         $restRoute = $request->getQueryParam('rest_route');
-        if ($restRoute !== null && preg_match('#/wp/v2/users#i', $restRoute)) {
+        if ($restRoute !== null && preg_match('#^/*(?:wp/v2|[\w-]+/v\d+)/users#i', $restRoute)) {
             $findings[] = 'WordPress REST API user enumeration via rest_route parameter';
             $maxScore = max($maxScore, 80);
         }

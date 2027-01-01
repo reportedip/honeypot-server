@@ -60,6 +60,13 @@ final class BotDetector
         'HetrixTools',
         'StatusCake',
         'Uptime-Kuma',
+        'Site24x7',
+        'Checkly',
+        'Datadog/Synthetics',
+        'Cloudflare-Healthchecks',
+        'GoogleStackdriverMonitoring',
+        'updown.io',
+        'NodePing',
     ];
 
     /** @var array<string, string> */
@@ -166,9 +173,8 @@ final class BotDetector
 
         // Check scanning tools from PatternLibrary
         foreach (PatternLibrary::suspiciousUserAgents() as $pattern) {
-            if (preg_match($pattern, $userAgent)) {
-                $name = self::extractToolName($pattern);
-                return ['type' => 'bad_bot', 'name' => $name];
+            if (preg_match($pattern, $userAgent, $match)) {
+                return ['type' => 'bad_bot', 'name' => trim($match[0], ' /')];
             }
         }
 
@@ -185,13 +191,5 @@ final class BotDetector
         }
 
         return ['type' => 'human', 'name' => ''];
-    }
-
-    private static function extractToolName(string $pattern): string
-    {
-        if (preg_match('/\/(\w+)/i', $pattern, $m)) {
-            return $m[1];
-        }
-        return trim($pattern, '/i');
     }
 }

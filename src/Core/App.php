@@ -171,12 +171,18 @@ final class App
      * The file extension alone proves nothing: everything with a payload in the
      * query or another method goes through detection. Plugin and theme files
      * count only the way pages embed them, with ?ver= or our own Referer; asking
-     * for a bare style.css is how scanners read the version.
+     * for a bare style.css is how scanners read the version. Scripts count only
+     * in the directories of a CMS: /config.js or /env.js is a search for keys.
      */
     public static function isPageAsset(Request $request): bool
     {
+        $path = rawurldecode($request->getPath());
+        $trick = '.*(?:\.[a-z]+/|(?:\.|%(?:25)*2e){2}|;|/\.|[\x00-\x1f])';
+        $keys = '/[\w-]+/(?:default/)?(?:[\w-]+[.-])?(?:env|config|settings|secrets?|credentials?)\.js$';
+        $scripts = '(?:/(?:core|sites|media|modules|themes|templates|plugins|components|libraries|profiles|administrator)'
+            . '|.*/wp-(?:includes|admin|content))/.*\.(?:js|map)';
         if (!in_array($request->getMethod(), ['GET', 'HEAD'], true)
-            || preg_match('#^(?!.*(?:\.php/|(?:\.|%(?:25)*2e){2})).*\.(css|js|png|jpg|jpeg|gif|svg|ico|woff2?|ttf|eot|map)$#i', $request->getPath()) !== 1) {
+            || preg_match("#^(?!{$trick}|{$keys})(?:.*\.(?:css(?:\.map)?|png|jpg|jpeg|gif|svg|ico|woff2?|ttf|eot)|{$scripts})$#i", $path) !== 1) {
             return false;
         }
 
@@ -185,7 +191,7 @@ final class App
             return preg_match('/^ver=[\w.\-]*$/', $query) === 1;
         }
 
-        return preg_match('#/wp-content/(?:plugins|themes)/#i', $request->getPath()) !== 1
+        return preg_match('#/wp-content/(?:plugins|themes)/|^/.+/wp-(?:includes|admin|content)/.*\.(?:js|map)$#i', $path) !== 1
             || RequestInput::hasOwnReferer($request);
     }
 

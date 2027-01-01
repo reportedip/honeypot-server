@@ -7,6 +7,7 @@ namespace ReportedIp\Honeypot\Detection\Analyzers;
 use ReportedIp\Honeypot\Core\Request;
 use ReportedIp\Honeypot\Detection\AnalyzerInterface;
 use ReportedIp\Honeypot\Detection\DetectionResult;
+use ReportedIp\Honeypot\Detection\RequestInput;
 
 /**
  * Detects unusual or dangerous HTTP methods.
@@ -86,6 +87,21 @@ final class HttpVerbAnalyzer implements AnalyzerInterface
                     $maxScore = max($maxScore, self::SUSPICIOUS_METHODS[$overrideMethod]);
                 }
             }
+        }
+
+        // No page of any CMS profile has a form that posts to the front page.
+        // Payment services call back with ?wc-api=, REST routes have their own rules.
+        if ($method === 'POST' && in_array($request->getPath(), ['/', '/index.php'], true)
+            && $request->getQueryParam('wc-api') === null && $request->getQueryParam('rest_route') === null
+            && !RequestInput::hasOwnReferer($request) && !RequestInput::isForeignInitiated($request)) {
+            $findings[] = 'POST to the front page, which has no form';
+            $maxScore = max($maxScore, 45);
+        }
+
+        // Nor does any page send a form to a PHP file of a plugin, theme or upload.
+        if ($method === 'POST' && preg_match('#/wp-content/.*\.php(?:/|$)#i', $request->getPath())) {
+            $findings[] = 'POST to a PHP file below wp-content';
+            $maxScore = max($maxScore, 60);
         }
 
         if (empty($findings)) {

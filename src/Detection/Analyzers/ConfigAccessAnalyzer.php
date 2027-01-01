@@ -24,7 +24,7 @@ final class ConfigAccessAnalyzer implements AnalyzerInterface
 
     public function analyze(Request $request): ?DetectionResult
     {
-        $path = strtolower($request->getPath());
+        $path = strtolower(rawurldecode($request->getPath()));
         $uri = strtolower($request->getUri());
 
         if ($path === '' || $path === '/') {
@@ -88,7 +88,7 @@ final class ConfigAccessAnalyzer implements AnalyzerInterface
 
         if ($findings === []) {
             foreach (PatternLibrary::leakedConfigPatterns() as $pattern => $description) {
-                if (preg_match($pattern, rawurldecode($path))) {
+                if (preg_match($pattern, $path)) {
                     $findings[] = $description;
                     $maxScore = 75;
                     break;

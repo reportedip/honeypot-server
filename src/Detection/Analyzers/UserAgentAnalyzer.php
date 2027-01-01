@@ -36,9 +36,8 @@ final class UserAgentAnalyzer implements AnalyzerInterface
 
         // Check known scanning tools
         foreach (PatternLibrary::suspiciousUserAgents() as $pattern) {
-            if (preg_match($pattern, $ua)) {
-                $tool = $this->extractToolName($pattern);
-                $findings[] = sprintf('Known scanning tool detected: %s', $tool);
+            if (preg_match($pattern, $ua, $match)) {
+                $findings[] = sprintf('Known scanning tool detected: %s', trim($match[0], ' /'));
                 $maxScore = max($maxScore, 80);
                 break; // One tool match is sufficient
             }
@@ -114,15 +113,5 @@ final class UserAgentAnalyzer implements AnalyzerInterface
     private function namesScanning(string $ua): bool
     {
         return preg_match('/\b(scan|scrape|harvest|extract)\b/i', $ua) === 1;
-    }
-
-    private function extractToolName(string $pattern): string
-    {
-        // Extract the main keyword from the pattern
-        if (preg_match('/\/(\w+)/i', $pattern, $m)) {
-            return $m[1];
-        }
-        // Fallback: clean pattern delimiters
-        return trim($pattern, '/i');
     }
 }

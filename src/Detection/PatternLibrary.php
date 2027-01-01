@@ -184,6 +184,9 @@ final class PatternLibrary
         return [
             // Standard directory traversal
             '#\.\./#',
+
+            // Path parameter that Java servers drop after a proxy has checked the path
+            '#/\.\.;/#',
             '#\.\.\\\\#',
 
             // URL-encoded traversal
@@ -327,6 +330,10 @@ final class PatternLibrary
             // Nuclei scanner
             '/nuclei/i',
 
+            // Internet-wide leak search and mail relay scanners
+            '/l9scan|leakix|^rawgrab/i',
+            '/\w*smtp\w*scanner|(?<![a-z])(?:research|port|vuln\w*)[_-]?scanner/i',
+
             // Security testing
             '/commix/i',
             '/hydra/i',
@@ -365,7 +372,7 @@ final class PatternLibrary
     {
         return [
             // Environment files
-            '/\.env(\.|$)/i',
+            '/\.env(\.|;|$)/i',
             '/\.env\.local/i',
             '/\.env\.production/i',
             '/\.env\.staging/i',
@@ -373,7 +380,7 @@ final class PatternLibrary
             '/\.env\.backup/i',
 
             // Version control
-            '/\/\.git(\/|$)/i',
+            '#\.git(?:[/.]|$|(?:ignore|modules|config|attributes)$)#i',
             '/\/\.svn(\/|$)/i',
             '/\/\.hg(\/|$)/i',
             '/\/\.bzr(\/|$)/i',
@@ -523,11 +530,21 @@ final class PatternLibrary
                 => 'Configuration file with credentials',
             '#/config/[\w.-]+\.(?:' . $format . ')$#i' => 'Configuration file with credentials',
             '#/(?:settings|local_settings|config|secrets|environment|manage|wsgi|asgi|app)\.py$#i' => 'Python application source',
+            '#(?<!ckeditor|mathjax|tinymce)/(?:(?:(?:env|runtime|app|api|next|nuxt|vite|hardhat|stripe|webpack|firebase)[._-])?'
+                . '(?:env|environment|config|configuration|secrets?|credentials?)(?:[._-][\w.-]*)?|settings)\.(?:[cm]?js|ts)$#i'
+                => 'Script with configuration values',
+            '#^/server\.js$|/(?:main|index|app|bundle|vendor|chunk|env|config)[\w.-]*\.js\.map$#i' => 'JavaScript source code',
+            '#/config/(?:app|auth|cache|database|filesystems|mail|services)\.php$|/config/master\.key$|/secret_token\.rb$|/settings/production\.py$'
+                . '|/config\.backup$|/app\.config$|/\.secrets?$|/env\.(?:php|prod|production|local|dev|development)$|/nginx\.conf$|^/wp-config$|^/\.json$#i'
+                => 'Configuration file with credentials',
+            '#^/(?:wallets?|(?:wallet-)?keystore|mnemonic|seed(?:-phrase)?|private-?key|deployer|signer|(?:[a-z]+-)?keypair)\.(?:json|txt)$#i' => 'Wallet or private key',
+            '#/(?:pnpm-lock\.yaml|bun\.lock|go\.sum|(?:vercel|now)\.json|(?:wrangler|netlify|foundry)\.toml|(?:render|sam-template)\.yaml|\.dockerignore)$'
+                . '|^/(?:(?:asset|webpack|mix|build)-|build/)manifest\.json$#i' => 'Build or deployment file',
             '#/(?:php\.ini|artisan)$#i' => 'PHP application file',
             '#/terraform\.tf(?:state(?:\.backup)?|vars)$|/kubeconfig$|/helm/values\.ya?ml$#i' => 'Infrastructure state file',
             '#/(?:cloudbuild|docker-compose[\w.-]*|bitbucket-pipelines|\.gitlab-ci|\.travis)\.ya?ml$'
                 . '|/(?:Dockerfile|Jenkinsfile)$|/\.github/workflows(?:/|$)#i' => 'Build pipeline file',
-            '#/(?:aws[/_])?credentials$|/\.git-credentials$|/\.(?:npmrc|netrc|pypirc|pgpass|my\.cnf|s3cfg|dev\.vars|(?:aws|kube)/config)$|/\.docker/config\.json$#i' => 'Credentials file',
+            '#/(?:aws[/_])?\.?credentials$|/\.git-credentials$|/\.(?:npmrc|netrc|pypirc|pgpass|my\.cnf|s3cfg|dev\.vars|(?:aws|kube)/config)$|/\.docker/config\.json$#i' => 'Credentials file',
             '#/\.ssh/|/id_(?:rsa|dsa|ecdsa|ed25519)(?:\.\w+)?$#i' => 'SSH key',
         ];
     }
@@ -817,6 +834,11 @@ final class PatternLibrary
             // Reverse shell indicators
             '/\/bin\/(bash|sh|zsh|csh|ksh)/i',
             '/\bnc\s+-[elp]/i',
+
+            // Botnet loader: empties a directory or loads from a bare address. A
+            // comment about "cd /var/www && chmod" is ordinary text.
+            '#\bcd[\s+]+/(?:tmp|var/(?:run|tmp)|dev/shm|root|mnt)\b.{0,160}?(?:\brm[\s+]+-\w+[\s+]+\*'
+                . '|\b(?:wget|curl|t?ftp(?:get)?)\b[^;&|]{0,80}?\d+\.\d+\.\d+\.\d+)#is',
             '/\bncat\s/i',
             '/\bpython[\d.]*\s+-c\b.{0,200}?(import|socket|subprocess)/i',
             '/\bperl\s+-\w*e\b.{0,200}?(socket|exec)/i',
@@ -891,7 +913,7 @@ final class PatternLibrary
             'up.php', 'upload.php', 'uploader.php', 'gel4y.php', 'gecko.php',
             'weevely.php', 'phpspy.php', 'adminer.php', 'wp-conf.php', 'wp-conflg.php',
             'radio.php', 'roco.php', 'sym.php', 'symlink.php', 'bypass.php',
-            'cmd.php', 'shell2.php', 'wshell.php', 'lock360.php', 'dropdown.php',
+            'upl.php', 'filefuns.php', 'moddofuns.php', 'cmd.php', 'shell2.php', 'wshell.php', 'lock360.php', 'dropdown.php',
             'wp-file-manager.php', 'wp_filemanager.php', 'moon.php', 'jindx.php', 'hax.php', 'hacker.php',
             '1337.php', 'leaf.php', 'byp.php', 'fox.php', 'reader.php', 'muhtemal.php',
         ];
@@ -973,7 +995,10 @@ final class PatternLibrary
             // PHP and Python frameworks
             '#/_ignition(?:/|$)#i'                     => 'Laravel Ignition (CVE-2021-3129)',
             '#^/telescope(?:/|$)|/livewire/update$#i'  => 'Laravel application',
-            '#/vendor/phpunit/#i'                      => 'PHPUnit eval-stdin (CVE-2017-9841)',
+            '#/vendor/phpunit/|/phpunit/.*/eval-stdin\.php$#i' => 'PHPUnit eval-stdin (CVE-2017-9841)',
+            '#^/vendor/(?:bin/|composer/|autoload\.php$)|^/node_modules(?:/|$)#i' => 'package directory',
+            '#^/file-manager/initialize$#i'            => 'Laravel file manager',
+            '#^/Public/home/js/check\.js$|^/static/admin/javascript/hetong\.js$#i' => 'ThinkPHP application',
             '#/(?:app_dev|frontend_dev)\.php(?:/|$)|/_profiler(?:/|$)|^/__profiler__$|^/_fragment$#i' => 'Symfony debug mode',
             '#^/(?:debug/)?profiler(?:\.php|/)?$|^/_?debug(?:\.php|/config)?/?$#i' => 'debug console',
             '#/debug/default/(?:view|index)#i'         => 'Yii debug toolbar',
@@ -983,13 +1008,19 @@ final class PatternLibrary
 
             // API and AI services
             '#^/(?:[\w-]+/)?(?:mcp|sse)/?$#i'          => 'MCP server',
-            '#/graphql/?$#i'                           => 'GraphQL API',
+            '#^/(?!(?:tags?|category|author|\d{4})/)(?:[\w.-]+/)?(?:graphql(?:/api)?|gql)/?$#i' => 'GraphQL API',
             '#/swagger(?:-ui|-resources)?(?:\.json|\.ya?ml|\.html|/|$)|/(?:v\d/)?api-docs(?:/|$)|/openapi\.(?:json|ya?ml)$#i' => 'API documentation',
             '#^/v1(?:beta)?/models/?$#i'               => 'LLM inference API',
             '#^/json/(?:version|list)/?$#i'            => 'Chrome remote debugging',
             '#^/api/index\.php/v\d+/#i'                => 'Joomla web services API',
             '#/api/session/properties$#i'              => 'Metabase',
             '#^/api/v1/(?:pods|namespaces|nodes)$|^/containers/json$#i' => 'container orchestration API',
+            '#^/v2/_catalog$#i'                        => 'container registry',
+            '#^/v2/keys(?:/|$)#i'                      => 'etcd key store',
+            '#^/api/(?:v\d+/)?(?:config|env|environment|settings|keys|secrets|version)/?$#i' => 'application API',
+            '#^/flupl/#i'                              => 'file upload endpoint',
+            '#^/info/refs$#i'                          => 'Git server',
+            '#^/dns-query$#i'                          => 'DNS over HTTPS resolver',
 
             // VPN gateways and remote access
             '#/remote/(?:fgt_lang|login|fortisslvpn)#i' => 'Fortinet FortiOS SSL-VPN',
@@ -997,7 +1028,7 @@ final class PatternLibrary
             '#/global-protect/|^/sslmgr$#i'            => 'Palo Alto GlobalProtect',
             '#^/(?:dana-na|dana-cached|mifs|mics)(?:/|$)#i' => 'Ivanti gateway',
             '#^/(?:vpn/(?:index|tmindex)\.html|logon/LogonPoint|epa/)#i' => 'Citrix NetScaler Gateway',
-            '#^/(?:mgmt/tm|tmui|vdesk)/#i'             => 'F5 BIG-IP',
+            '#^/(?:mgmt/tm|tmui|vdesk)/|^/my\.policy$#i' => 'F5 BIG-IP',
             '#^/sslvpn(?:_login)?$|^/vpnsvc/#i'        => 'SSL-VPN gateway',
             '#/Bin/ScreenConnect\.|/SetupWizard\.aspx#i' => 'ConnectWise ScreenConnect',
             '#/WebInterface/?$|/WebInterface/function#i' => 'CrushFTP',
@@ -1022,15 +1053,24 @@ final class PatternLibrary
             '#/HNAP1(?:/|$)#i'                         => 'home router (HNAP)',
             '#/evox/about$#i'                          => 'Hitachi or Evox device',
             '#/onvif/#i'                               => 'ONVIF camera',
-            '#^/redfish/#i'                            => 'server management controller',
+            '#^/redfish/|^/xmldata$#i'                 => 'server management controller',
+            '#^/(?:goform|goip|routerboard|LAPI|restgui)/#i' => 'router or telephone gateway',
+            '#^/webui(?:/|$)#i'                        => 'Cisco IOS XE',
+            '#^/sdk$#i'                                => 'VMware vSphere',
+            '#^/imc/#i'                                => 'HPE Intelligent Management Center',
+            '#^/(?:jmx-console|web-console|invoker)(?:/|$)#i' => 'JBoss',
             '#/stalker_portal/#i'                      => 'Stalker IPTV portal',
             '#/open/visitors/info/#i'                  => 'IoT/appliance visitor API probe',
             '#^/(?:pbxapi|pbxcore|vicidial|recordings)(?:/|$)#i' => 'telephone system',
             '#^/(?:whm|cpanel|___proxy_subdomain_\w+)(?:/|$)#i' => 'cPanel / WHM',
             '#^/zabbix(?:/|$)#i'                       => 'Zabbix',
-            '#\.(?:cgi|gch|jspx?|axd|lua|esp|dwr)$#i'  => 'non-PHP application',
+            '#\.(?:cgi|gch|jspx?|axd|lua|esp|dwr)$#i' => 'non-PHP application',
+            // Only the names scanners ask for: old links end in .aspx or .do as well.
+            '#^/(?:Auth|human|Wizard|Install/InstallWizard|portal/loginpage|ConfigService/Admin)\.aspx$|^/admin/login\.aspx?$|^/login\.do$#i' => 'ASP.NET or Java login',
 
-            '#/nice ports#i'                           => 'Nmap service probe',
+            '#/nice ports|^/nmaplowercheck#i'          => 'Nmap service probe',
+            '#^/(?:aa[ab]9$|odinhttpcall\d|reconx-|\.leakix)#i' => 'scanner self test',
+            '#^(?!/%2ewell-known/).*%(?:[46][1-9a-f]|[57][0-9a]|2[ef])#i' => 'path with doubly encoded characters',
             '#/\.git/config#i'                         => 'Git config disclosure',
         ];
     }
@@ -1046,6 +1086,9 @@ final class PatternLibrary
             '#(?<![^&])phpinfo=-?\d*(?:&|$)#i'      => 'PHP information page',
             '#(?<![^&])p=admin/#i'                  => 'Craft CMS control panel',
             '#(?<![^&])username=[^&]*&db=#i'        => 'Adminer database panel',
+            '#(?<![^&])ctrl=frontentityselect(?:&|$)#i' => 'AcyMailing for Joomla',
+            '#(?<![^&])r=/?getconfig(?:&|$)#i'      => 'configuration export',
+            '#(?<![^&])rest_route=/*(?:batch/v1|whm/v\d|wp/v2/(?:settings|plugins|themes|block-renderer))(?:[/&]|$)#i' => 'REST route for administrators',
         ];
     }
 }
