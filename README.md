@@ -13,7 +13,7 @@ Zero external Composer dependencies. Runs on vanilla PHP 8.2+. Uses SQLite for p
 >
 > We are actively searching for test users and contributors who want to help improve the data quality and detection coverage of [reportedip.com](https://reportedip.com). Every honeypot instance you run contributes attack data that helps protect the entire community.
 >
-> **To get started, you need a Community Access Key (API key).** Please contact us at **[1@reportedip.com](mailto:1@reportedip.com)** to request your key. It's free.
+> **To get started, you need a Community Access Key.** Please contact us at **[1@reportedip.com](mailto:1@reportedip.com)** to request your key. It's free.
 >
 > Whether you're running a small VPS, a shared hosting account, or a dedicated server — every installation helps.
 
@@ -50,7 +50,11 @@ cd honeypot-server
 docker compose -f docker/docker-compose.yml up -d
 ```
 
-Open the container URL in your browser — the web installer starts automatically on first visit.
+Open the container URL in your browser. The web installer starts on the first visit and asks for a setup token, which only you can read on the server:
+
+```bash
+docker compose -f docker/docker-compose.yml exec honeypot cat data/setup-token.txt
+```
 
 ### Manual Installation
 
@@ -71,14 +75,16 @@ Configure your web server:
 >
 > **Quick check:** `curl -s https://your-honeypot/.env` should return a fake `.env` with `APP_KEY`/`DB_PASSWORD` values (served with the spoofed `Server: Apache` header) — not a `403` from your real web server.
 
-Then open the website URL in your browser. The web installer starts automatically when no `config/config.php` exists and guides you through:
+Then open the website URL in your browser. The web installer starts when neither `config/config.php` nor a database exists. Before it shows anything, it asks for the **setup token** from `data/setup-token.txt`, so nobody else can finish the installation for you. Then it guides you through:
 
 1. System requirements check (PHP 8.2+, required extensions)
-2. Community Access Key — contact **[1@reportedip.com](mailto:1@reportedip.com)** to get yours (free)
-3. CMS profile selection (WordPress / Drupal / Joomla)
-4. Admin panel path and password
-5. Optional AI content settings (OpenAI API key, model, language)
-6. Automatic initialization (database, directories, IP whitelist)
+2. Community Access Key (free, write to **[1@reportedip.com](mailto:1@reportedip.com)**), and whether the site runs behind Cloudflare
+3. CMS profile (WordPress / Drupal / Joomla), language, panel address and panel password (at least 12 characters)
+4. Optional AI content settings (OpenAI key, service address, model)
+
+The installer then creates the database, whitelists the loopback addresses and deletes the token. Add your own IP address under **Whitelist** before you test the site, otherwise you report yourself.
+
+> If `config/config.php` is missing but `data/honeypot.sqlite` exists, the site answers `503` and writes the reason to the PHP error log. Restore the configuration file, or move the database away to start over.
 
 ### Queue Processing
 
@@ -222,12 +228,13 @@ Captured payloads (uploads, webshell POSTs, DB-admin logins) are stored base64-e
 
 ## Admin Panel
 
-Access the admin panel at your configured path (default: `/_hp_admin`).
+The panel is at the address you chose during the installation (the installer suggests a random one). Its styles, scripts and font are part of the pages: nothing is loaded from other servers, and no public file reveals the panel.
 
 ### Pages
 
-- **Dashboard** — Attack statistics, activity chart, top IPs, top categories, cron status, system info
-- **Logs** — Filterable attack log with search, IP filter, category filter, status filter
+- **Dashboard** — Is the honeypot reporting (queue, last successful report, errors, version), what needs attention, and what was attacked in the last 24 hours, 7 or 30 days (chart, CVEs, categories, sources, paths)
+- **Attack logs** — Filter by period, severity, category, CVE, report state, method, IP address and text; every entry has a detail page
+- **Vulnerability catalogue** — The CVEs the honeypot pretends to be vulnerable to, with advertised version, fixed version, impact and hits in the last 30 days
 - **Whitelist** — Add/remove IPs and CIDR ranges from the whitelist; entries mirrored from the API's own whitelist show their expiry
 - **Content** — Manage AI-generated blog posts for the fake CMS
 - **Visitors** — Bot/visitor classification log with type breakdown; the summary cards filter the log by visitor type
@@ -237,9 +244,9 @@ Access the admin panel at your configured path (default: `/_hp_admin`).
 
 ### Threat Intel
 
-Where **Logs** records every suspicious request, the **Threat Intel** page shows what attackers left behind after engaging with the high-interaction traps. It has two tabs plus summary counters (honeytokens issued/triggered, payloads captured, captured volume).
+Where **Attack logs** records every suspicious request, the **Threat Intel** page shows what attackers left behind after engaging with the high-interaction traps. It has two tabs plus summary counters (honeytokens issued/triggered, payloads captured, captured volume).
 
-**Honeytokens** — the canary credentials leaked by the fake-config traps (`.env`, `.git/config`, phpMyAdmin). Each token is unique per source IP and listed as **Armed** until it is replayed against the honeypot — from any IP — at which point it flips to **Triggered**: a confirmed-malicious event (category 59, severity 100) with near-zero false positives, since the value only ever existed inside a hidden honeypot response. The list pairs the IP a token was *leaked to* with the IP that *reused* it, plus a hit counter.
+**Honeytokens** — the canary credentials leaked by the fake-config traps (`.env`, `.git/config`, phpMyAdmin). Each token is unique per source IP and listed as **Waiting** until it is replayed against the honeypot — from any IP — at which point it flips to **Used**: a confirmed-malicious event (category 59, severity 100) with near-zero false positives, since the value only ever existed inside a hidden honeypot response. The list pairs the IP a token was *leaked to* with the IP that *reused* it, plus a hit counter.
 
 **Captured Payloads** — the raw data attackers submitted to the traps: uploaded plugin/theme archives from the sticky fake admin, commands and passwords POSTed to the webshell trap, and logins to the fake phpMyAdmin/Adminer panels. Stored base64-encoded in `honeypot_captures` (capped at 256 KiB per payload). *View* opens a detail page; *Download raw* returns the original bytes.
 
@@ -247,10 +254,10 @@ Where **Logs** records every suspicious request, the **Threat Intel** page shows
 
 ### Security Features
 
-- Bcrypt password authentication with brute-force lockout (5 attempts, 15-minute window)
+- Bcrypt password authentication with brute-force lockout for 15 minutes (5 attempts per IPv4 address or IPv6 /64 network, 100 attempts in total)
 - CSRF protection on all state-changing actions (including logout)
 - Session IP binding to prevent session hijacking
-- Security headers: `X-Frame-Options: DENY`, `Content-Security-Policy`, `X-Content-Type-Options: nosniff`, `Referrer-Policy`, `Permissions-Policy`, `Cache-Control: no-store`
+- Security headers: `X-Frame-Options: DENY`, `Content-Security-Policy` with a nonce per page, `X-Content-Type-Options: nosniff`, `Referrer-Policy`, `Permissions-Policy`, `Cache-Control: no-store`
 - `SameSite=Strict` and `HttpOnly` session cookies
 
 ## Webhooks
@@ -379,10 +386,10 @@ reportedip-honeypot-server/
 │   ├── Api/                      # ReportClient, ReportQueue
 │   ├── Profile/                  # CmsProfile, WordPress/Drupal/Joomla profiles
 │   ├── Content/                  # ContentGenerator, ContentRepository
-│   ├── Admin/                    # AdminController, AdminAuth, Dashboard, LogViewer, ThreatIntel
+│   ├── Admin/                    # Routes, login, dashboard, logs, threat intel, webhooks, content, updates
 │   └── Trap/                     # 17 trap handlers (Login, Admin, SourceLeak, DbAdmin, Webshell, ...)
 ├── templates/
-│   ├── admin/                    # Admin panel templates (layout, dashboard, logs, ...)
+│   ├── admin/                    # Admin panel and installer templates, styles and font
 │   ├── wordpress/                # WordPress trap templates
 │   ├── drupal/                   # Drupal trap templates
 │   └── joomla/                   # Joomla trap templates
@@ -429,6 +436,7 @@ This project is licensed under the **Business Source License 1.1** (BSL 1.1).
 
 - **Production use is permitted** (including by companies), EXCEPT offering this software as a hosted/managed service to third parties or selling it as a commercial product.
 - On **2030-03-01**, the license automatically converts to **Apache License 2.0**.
+- The panel embeds the font Outfit ([SIL Open Font License 1.1](https://scripts.sil.org/OFL)) and icons from Lucide (ISC License).
 
 See [LICENSE](LICENSE) for the full text.
 
