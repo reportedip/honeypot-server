@@ -8,13 +8,11 @@ declare(strict_types=1);
  * All requests are routed through this single file.
  */
 
-// Error handling for production
-set_error_handler(static function (int $severity, string $message, string $file, int $line): bool {
-    if (!(error_reporting() & $severity)) {
-        return false;
-    }
-    throw new \ErrorException($message, 0, $severity, $file, $line);
-});
+// Warnings and deprecations go to the log only. They are not turned into
+// exceptions: a notice from a newer PHP version must not break a page, and
+// nothing PHP says may reach the visitor.
+ini_set('display_errors', '0');
+ini_set('log_errors', '1');
 
 // Autoloader
 $autoloader = __DIR__ . '/../vendor/autoload.php';
@@ -37,15 +35,30 @@ spl_autoload_register(static function (string $class): void {
     }
 });
 
-use ReportedIp\Honeypot\Core\{App, Config};
+use ReportedIp\Honeypot\Core\{App, Config, ErrorPage};
 
-// Load configuration
-$configPath = __DIR__ . '/../config/config.php';
-if (!file_exists($configPath)) {
-    // Launch Web Installer
-    (new \ReportedIp\Honeypot\Installer\WebInstaller(__DIR__ . '/..'))->run();
-    exit;
+$cmsProfile = 'wordpress';
+
+// Out of memory and incompatible declarations never reach the catch below.
+register_shutdown_function(static function () use (&$cmsProfile): void {
+    $error = error_get_last();
+    if ($error !== null && ($error['type'] & (E_ERROR | E_PARSE | E_CORE_ERROR | E_COMPILE_ERROR)) !== 0) {
+        ErrorPage::send($cmsProfile);
+    }
+});
+
+try {
+    $configPath = __DIR__ . '/../config/config.php';
+    if (!file_exists($configPath)) {
+        // Launch Web Installer
+        (new \ReportedIp\Honeypot\Installer\WebInstaller(__DIR__ . '/..'))->run();
+        exit;
+    }
+
+    $config = Config::fromFile($configPath);
+    $cmsProfile = (string) $config->get('cms_profile', 'wordpress');
+
+    (new App($config))->handle();
+} catch (\Throwable $e) {
+    ErrorPage::handle($e, $cmsProfile);
 }
-
-$app = new App(Config::fromFile($configPath));
-$app->handle();
