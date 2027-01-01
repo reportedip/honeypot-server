@@ -81,6 +81,7 @@ final class Database
             'severity'            => 'INTEGER DEFAULT 0',
             'analyzers'           => "TEXT DEFAULT ''",
             'cve'                 => "TEXT DEFAULT ''",
+            'host'                => "TEXT DEFAULT ''",
         ]);
 
         $pdo->exec("CREATE INDEX IF NOT EXISTS idx_logs_cve ON honeypot_logs(cve) WHERE cve <> ''");

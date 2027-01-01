@@ -327,7 +327,6 @@ final class ReportClient
         $response = curl_exec($ch);
         $httpCode = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
         $curlError = curl_error($ch);
-        curl_close($ch);
 
         $this->lastHttpCode = $httpCode;
         $this->lastResponseBody = (string) $response;
@@ -380,10 +379,10 @@ final class ReportClient
         $this->lastError = sprintf('HTTP %d: %s', $httpCode, substr((string) $response, 0, 200));
         $this->logApiError($ip, $httpCode, 'API request failed', (string) $response);
 
-        // Transient server-side failures (5xx, 408, 499) get a backoff so an
-        // overloaded API isn't hammered. Permanent 4xx rejections do not —
-        // the queue drops those entries instead of retrying.
-        if (self::isTransientFailureCode($httpCode)) {
+        // Everything that stays queued gets a backoff: transient failures
+        // (5xx, 408, 499) and unexpected answers such as a redirect. Permanent
+        // 4xx rejections do not, the queue drops those entries.
+        if (!self::isPermanentRejectionCode($httpCode)) {
             $this->applyBackoff();
         }
 
@@ -517,7 +516,8 @@ final class ReportClient
     private function loadRateLimitState(): void
     {
         $file = $this->getRateLimitFilePath();
-        if ($file === null || !is_file($file)) {
+        // A file we cannot write to would throw away the requests counted in memory
+        if ($file === null || !is_file($file) || !is_writable($file)) {
             return;
         }
 

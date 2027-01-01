@@ -49,12 +49,11 @@ spl_autoload_register(static function (string $class) use ($baseDir): void {
     }
 });
 
-use ReportedIp\Honeypot\Api\ReportClient;
-use ReportedIp\Honeypot\Api\ReportQueue;
+use ReportedIp\Honeypot\Api\QueueRunner;
 use ReportedIp\Honeypot\Core\Config;
+use ReportedIp\Honeypot\Persistence\Cleanup;
 use ReportedIp\Honeypot\Persistence\Database;
 use ReportedIp\Honeypot\Persistence\Logger;
-use ReportedIp\Honeypot\Persistence\VisitorLogger;
 use ReportedIp\Honeypot\Persistence\Whitelist;
 use ReportedIp\Honeypot\Update\UpdateChecker;
 use ReportedIp\Honeypot\Update\UpdateManager;
@@ -174,91 +173,63 @@ function commandStats(Database $db, Config $config): void
 
 function commandProcessQueue(Database $db, Config $config): void
 {
-    $client = new ReportClient($config);
-    $queue = new ReportQueue($db, $client, $config);
+    $pending = (int) $db->query('SELECT COUNT(*) FROM honeypot_logs WHERE sent = 0')->fetchColumn();
+    echo sprintf("Queue size: %d pending reports\n", $pending);
 
-    $queueSize = $queue->getQueueSize();
-    echo sprintf("Queue size: %d pending reports\n", $queueSize);
+    // Stop before the next run of the recommended 5-minute cron job starts
+    $result = (new QueueRunner($db, $config))->run('cron', 240);
 
-    if ($queueSize === 0) {
-        echo "Nothing to process.\n";
-        return;
-    }
-
-    $result = $queue->process();
-    echo sprintf(
-        "Processed: %d sent, %d failed, %d skipped\n",
-        $result['sent'],
-        $result['failed'],
-        $result['skipped']
-    );
-
-    if (($result['whitelisted'] ?? 0) > 0) {
+    if ($result === null) {
+        echo "Another process is already working on the queue.\n";
+    } else {
         echo sprintf(
-            "Whitelisted locally: %d IP(s) the API reported as whitelisted" . PHP_EOL,
-            $result['whitelisted']
+            "Processed: %d sent, %d failed, %d skipped\n",
+            $result['sent'],
+            $result['failed'],
+            $result['skipped']
         );
-    }
 
-    if (!empty($result['errors'])) {
-        echo "\nErrors:\n";
-        foreach ($result['errors'] as $error) {
-            echo sprintf("  - %s\n", $error);
+        if ($result['whitelisted'] > 0) {
+            echo sprintf("Whitelisted locally: %d IP(s) the API reported as whitelisted\n", $result['whitelisted']);
         }
-        echo sprintf("\nSee data/api_errors.log for full details.\n");
+
+        if ($result['errors'] !== []) {
+            echo "\nErrors:\n";
+            foreach ($result['errors'] as $error) {
+                echo sprintf("  - %s\n", $error);
+            }
+            echo "\nSee data/api_errors.log for full details.\n";
+        }
+
+        if ($result['remaining'] > 0) {
+            echo sprintf("Remaining: %d reports still pending\n", $result['remaining']);
+        }
+
+        printCleanup($result['cleanup'] ?? []);
     }
 
-    $remaining = $queue->getQueueSize();
-    if ($remaining > 0) {
-        echo sprintf("Remaining: %d reports still pending\n", $remaining);
+    // Cron mode has no web request that would do this. Last step, because an
+    // automatic update replaces the files this script is running from.
+    try {
+        (new UpdateChecker($config))->maybeCheck();
+    } catch (\Throwable $e) {
+        fwrite(STDERR, sprintf("Update check failed: %s\n", $e->getMessage()));
     }
-
-    // Auto-cleanup old entries
-    $retentionDays = (int) $config->get('log_retention_days', 90);
-    $logger = new Logger($db, $config);
-    $cleaned = $logger->cleanup($retentionDays);
-    if ($cleaned > 0) {
-        echo sprintf("Cleanup: %d log entries older than %d days removed.\n", $cleaned, $retentionDays);
-    }
-
-    // Auto-cleanup old visitor entries
-    $visitorLogger = new VisitorLogger($db);
-    $visitorsCleaned = $visitorLogger->cleanup($retentionDays);
-    if ($visitorsCleaned > 0) {
-        echo sprintf("Cleanup: %d visitor entries older than %d days removed.\n", $visitorsCleaned, $retentionDays);
-    }
-
-    // Drop whitelist entries mirrored from the API whose expiry has passed
-    $expiredWhitelist = (new Whitelist($db))->purgeExpired();
-    if ($expiredWhitelist > 0) {
-        echo sprintf("Cleanup: %d expired whitelist entries removed.\n", $expiredWhitelist);
-    }
-
-    // Auto-rotate log files if exceeding 2 MB
-    $dataDir = dirname((string) $config->get('db_path', __DIR__ . '/data/honeypot.sqlite'));
-    if (rotateLogFile($dataDir . '/cron.log')) {
-        echo "Log rotation: data/cron.log exceeded 2 MB and was trimmed.\n";
-    }
-    if (rotateLogFile($dataDir . '/api_errors.log')) {
-        echo "Log rotation: data/api_errors.log exceeded 2 MB and was trimmed.\n";
-    }
-
-    // Save cron run status for the admin dashboard
-    saveCronStatus($config, $result, $remaining, $cleaned);
 }
 
 function commandCleanup(Database $db, Config $config, int $days): void
 {
-    $logger = new Logger($db, $config);
-    $deleted = $logger->cleanup($days);
-    echo sprintf("Cleaned up: %d entries older than %d days removed.\n", $deleted, $days);
+    echo sprintf("Removing entries older than %d days.\n", $days);
+    printCleanup((new Cleanup($db, $config))->run($days));
+}
 
-    $dataDir = dirname((string) $config->get('db_path', __DIR__ . '/data/honeypot.sqlite'));
-    if (rotateLogFile($dataDir . '/cron.log')) {
-        echo "Log rotation: data/cron.log trimmed.\n";
-    }
-    if (rotateLogFile($dataDir . '/api_errors.log')) {
-        echo "Log rotation: data/api_errors.log trimmed.\n";
+/**
+ * @param array<string, int> $removed Result of Cleanup::run().
+ */
+function printCleanup(array $removed): void
+{
+    foreach (array_filter($removed) as $what => $count) {
+        echo sprintf("Cleanup: %d %s\n", $count, $what);
     }
 }
 
@@ -389,77 +360,6 @@ function getOption(array $argv, string $option, string $default): string
         }
     }
     return $default;
-}
-
-function rotateLogFile(string $filePath, int $maxBytes = 2097152, int $keepLines = 500): bool
-{
-    if (!file_exists($filePath) || filesize($filePath) <= $maxBytes) {
-        return false;
-    }
-
-    $lines = @file($filePath, FILE_IGNORE_NEW_LINES);
-    if ($lines === false || empty($lines)) {
-        return false;
-    }
-
-    $retained = array_slice($lines, -$keepLines);
-    $content = implode("\n", $retained) . "\n";
-
-    return @file_put_contents($filePath, $content, LOCK_EX) !== false;
-}
-
-/**
- * Save cron run status to a JSON file for the admin dashboard.
- *
- * @param array{sent: int, failed: int, skipped: int, whitelisted?: int, errors: string[]} $result
- */
-function saveCronStatus(Config $config, array $result, int $remaining, int $cleaned = 0): void
-{
-    $dbPath = $config->get('db_path', '');
-    $dataDir = $dbPath !== '' ? dirname($dbPath) : __DIR__ . '/data';
-
-    if (!is_dir($dataDir)) {
-        return;
-    }
-
-    $statusFile = $dataDir . '/cron_status.json';
-
-    // Load existing history
-    $existing = [];
-    if (file_exists($statusFile)) {
-        $existing = @json_decode((string) file_get_contents($statusFile), true) ?: [];
-    }
-
-    // Update current status
-    $existing['last_run'] = date('Y-m-d H:i:s');
-    $existing['queue_mode'] = 'cron';
-    $existing['last_result'] = [
-        'sent'        => $result['sent'],
-        'failed'      => $result['failed'],
-        'skipped'     => $result['skipped'],
-        'whitelisted' => $result['whitelisted'] ?? 0,
-        'remaining'   => $remaining,
-        'cleaned'   => $cleaned,
-        'had_errors' => !empty($result['errors']),
-    ];
-
-    // Keep last 24 runs
-    if (!isset($existing['history'])) {
-        $existing['history'] = [];
-    }
-    array_unshift($existing['history'], [
-        'time'   => date('Y-m-d H:i:s'),
-        'sent'   => $result['sent'],
-        'failed' => $result['failed'],
-    ]);
-    $existing['history'] = array_slice($existing['history'], 0, 24);
-
-    // Count totals
-    $existing['total_sent'] = ($existing['total_sent'] ?? 0) + $result['sent'];
-    $existing['total_failed'] = ($existing['total_failed'] ?? 0) + $result['failed'];
-    $existing['runs_count'] = ($existing['runs_count'] ?? 0) + 1;
-
-    @file_put_contents($statusFile, json_encode($existing, JSON_PRETTY_PRINT), LOCK_EX);
 }
 
 function commandCheckUpdate(Config $config): void

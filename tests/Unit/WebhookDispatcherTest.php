@@ -259,4 +259,13 @@ final class WebhookDispatcherTest extends TestCase
 
         $this->t->assertEquals(0, $delivered);
     }
+
+    public function testDispatchSkipsCrossSiteRequests(): void
+    {
+        $id = $this->repo->add(['name' => 'All', 'url' => 'https://unreachable.invalid/hook']);
+
+        $request = $this->createRequest(['headers' => ['Sec-Fetch-Site' => 'cross-site']]);
+        $this->t->assertEquals(0, $this->dispatcher->dispatch($request, [$this->makeResult()]));
+        $this->t->assertEquals('', (string) $this->repo->getById($id)['last_status']);
+    }
 }

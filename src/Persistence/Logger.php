@@ -4,9 +4,11 @@ declare(strict_types=1);
 
 namespace ReportedIp\Honeypot\Persistence;
 
+use ReportedIp\Honeypot\Api\ReportComment;
 use ReportedIp\Honeypot\Core\Config;
 use ReportedIp\Honeypot\Core\Request;
 use ReportedIp\Honeypot\Detection\DetectionResult;
+use ReportedIp\Honeypot\Network\IpResolver;
 
 /**
  * Honeypot event logger.
@@ -16,6 +18,19 @@ use ReportedIp\Honeypot\Detection\DetectionResult;
  */
 final class Logger
 {
+    /** Values of honeypot_logs.sent. Only STATUS_PENDING rows are in the queue. */
+    public const STATUS_PENDING = 0;
+    public const STATUS_SENT = 1;
+    /** IP is whitelisted, or the API refused the report for good. */
+    public const STATUS_REJECTED = 2;
+    /** Private, loopback, link-local or reserved address: never reported. */
+    public const STATUS_NOT_PUBLIC = 3;
+    /** Another website made the visitor's browser send it: never reported. */
+    public const STATUS_CROSS_SITE = 4;
+
+    /** Larger POST data is cut before it is stored. */
+    private const MAX_POST_BYTES = 65536;
+
     private Database $db;
     private Config $config;
 
@@ -41,12 +56,16 @@ final class Logger
             return;
         }
 
+        $status = match (true) {
+            $request->isCrossSite()     => self::STATUS_CROSS_SITE,
+            !IpResolver::isPublic($ip)  => self::STATUS_NOT_PUBLIC,
+            default                     => self::STATUS_PENDING,
+        };
+
         // Merge categories from all results
         $allCategories = [];
-        $comments = [];
         foreach ($detectionResults as $result) {
             $allCategories = array_merge($allCategories, $result->getCategories());
-            $comments[] = sprintf('[%s] %s', $result->getAnalyzerName(), $result->getComment());
         }
 
         $allCategories = array_unique($allCategories);
@@ -55,38 +74,56 @@ final class Logger
         // Category cooldown: skip categories already logged for this IP recently
         $cooldownMinutes = (int) $this->config->get('category_cooldown_minutes', 15);
         if ($cooldownMinutes > 0) {
-            $alreadyLogged = $this->getRecentCategoriesForIp($ip, $cooldownMinutes);
+            $alreadyLogged = $this->getRecentCategoriesForIp($ip, $cooldownMinutes, $status !== self::STATUS_CROSS_SITE);
             $allCategories = array_values(array_diff($allCategories, $alreadyLogged));
 
             if (empty($allCategories)) {
                 return;
             }
 
-            // Filter comments to only keep results that contribute new categories
-            $comments = [];
-            foreach ($detectionResults as $result) {
-                $newFromResult = array_diff($result->getCategories(), $alreadyLogged);
-                if (!empty($newFromResult)) {
-                    $comments[] = sprintf('[%s] %s', $result->getAnalyzerName(), $result->getComment());
-                }
-            }
+            // Only keep results that contribute new categories
+            $detectionResults = array_filter(
+                $detectionResults,
+                static fn (DetectionResult $r): bool => array_diff($r->getCategories(), $alreadyLogged) !== []
+            );
         }
+
+        usort($detectionResults, static fn (DetectionResult $a, DetectionResult $b): int => $b->getScore() <=> $a->getScore());
 
         $postData = $request->getPostData();
         $postJson = null;
         if (!empty($postData)) {
             $encoded = json_encode($postData, JSON_UNESCAPED_SLASHES);
             $postJson = $encoded !== false ? $encoded : '{"error":"encoding failed"}';
+            if (strlen($postJson) > self::MAX_POST_BYTES) {
+                $postJson = (string) json_encode([
+                    'truncated' => mb_strcut($postJson, 0, self::MAX_POST_BYTES, 'UTF-8'),
+                ], JSON_UNESCAPED_SLASHES);
+            }
         }
 
         $this->db->insert('honeypot_logs', [
             'ip'             => $ip,
             'categories'     => implode(',', $allCategories),
-            'comment'        => implode(' | ', $comments),
+            'comment'        => ReportComment::join(array_map(
+                static fn (DetectionResult $r): string => $r->getComment(),
+                $detectionResults
+            )),
             'user_agent'     => $request->getUserAgent(),
             'request_uri'    => $request->getUri(),
             'request_method' => $request->getMethod(),
             'post_data'      => $postJson,
+            'severity'       => max(array_map(static fn (DetectionResult $r): int => $r->getScore(), $detectionResults)),
+            'analyzers'      => implode(',', array_unique(array_map(
+                static fn (DetectionResult $r): string => $r->getAnalyzerName(),
+                $detectionResults
+            ))),
+            'cve'            => implode(',', array_unique(array_merge(...array_map(
+                static fn (DetectionResult $r): array => $r->getCves(),
+                $detectionResults
+            )))),
+            'host'           => substr($request->getHeader('Host') ?? '', 0, 255),
+            'sent'           => $status,
         ]);
 
         // Track for rate limiting
@@ -267,12 +304,15 @@ final class Logger
     /**
      * Get category IDs already logged for an IP within the given time window.
      *
+     * @param bool $ignoreCrossSite Leave out rows that are never reported, so
+     *                              they cannot hide a later genuine attack.
      * @return int[]
      */
-    private function getRecentCategoriesForIp(string $ip, int $minutes): array
+    private function getRecentCategoriesForIp(string $ip, int $minutes, bool $ignoreCrossSite): array
     {
         $stmt = $this->db->query(
-            'SELECT categories FROM honeypot_logs WHERE ip = ? AND timestamp >= datetime(\'now\', ?)',
+            'SELECT categories FROM honeypot_logs WHERE ip = ? AND timestamp >= datetime(\'now\', ?)'
+                . ($ignoreCrossSite ? ' AND sent <> ' . self::STATUS_CROSS_SITE : ''),
             [$ip, '-' . $minutes . ' minutes']
         );
 

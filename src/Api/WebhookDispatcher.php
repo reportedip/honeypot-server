@@ -87,12 +87,15 @@ final class WebhookDispatcher
     /**
      * Dispatch detections to all matching enabled webhooks.
      *
+     * Requests another website triggered are left out: webhooks can forward to
+     * abuse databases, and the visitor is not the attacker.
+     *
      * @param DetectionResult[] $results
      * @return int Number of successfully delivered webhooks.
      */
     public function dispatch(Request $request, array $results): int
     {
-        if (empty($results)) {
+        if (empty($results) || $request->isCrossSite()) {
             return 0;
         }
 
@@ -209,7 +212,7 @@ final class WebhookDispatcher
                 'name'    => 'reportedip-honeypot-server',
                 'version' => $this->getVersion(),
             ],
-            'message'      => 'Test delivery from ReportedIP Honeypot webhook configuration.',
+            'message'      => 'Test delivery from reportedIP Honeypot webhook configuration.',
         ];
 
         // Beispieldaten für form/custom-Templates. Die Loopback-IP sorgt
@@ -220,7 +223,7 @@ final class WebhookDispatcher
             'ip'                   => '127.0.0.1',
             'categories'           => '15,21',
             'abuseipdb_categories' => '15,21',
-            'comment'              => '[Test] Test delivery from ReportedIP Honeypot webhook configuration.',
+            'comment'              => '[Test] Test delivery from reportedIP Honeypot webhook configuration.',
             'severity'             => '50',
             'analyzers'            => 'Test',
             'uri'                  => '/test',
@@ -464,7 +467,6 @@ final class WebhookDispatcher
         $response = curl_exec($ch);
         $httpCode = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
         $curlError = curl_error($ch);
-        curl_close($ch);
 
         if ($curlError !== '') {
             return ['success' => false, 'status' => 'cURL error: ' . $curlError];
