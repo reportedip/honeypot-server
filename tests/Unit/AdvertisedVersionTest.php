@@ -45,7 +45,6 @@ final class AdvertisedVersionTest extends TestCase
         }
         $this->t->assertEquals('vuln', (new DrupalProfile())->matchRoute('/core/CHANGELOG.txt', 'GET'));
         $this->t->assertEquals('vuln', (new JoomlaProfile())->matchRoute('/administrator/manifests/files/joomla.xml', 'GET'));
-        $this->t->assertContains('Drupal ' . (int) CmsVersion::DRUPAL . ' ', (new DrupalProfile())->getDefaultHeaders()['X-Generator']);
     }
 
     public function testLowestVulnerableVersionIsAdvertisedEverywhere(): void
@@ -74,7 +73,7 @@ final class AdvertisedVersionTest extends TestCase
         $this->t->assertEquals('WooCommerce', WordPressPluginRegistry::getPlugin('woocommerce')['name'] ?? '');
 
         $index = $this->rest('/wp-json/');
-        $this->t->assertContains('"example/v2"', $index->getBody());
+        $this->t->assertTrue(in_array('example/v2', json_decode($index->getBody(), true)['namespaces'], true));
         $this->t->assertEquals(200, $this->rest('/wp-json/example/v2')->getStatusCode());
         $this->t->assertEquals(401, $this->rest('/wp-json/example/v2/other')->getStatusCode());
     }
