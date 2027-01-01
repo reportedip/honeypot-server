@@ -297,6 +297,18 @@ final class WebhookDispatcherTest extends TestCase
         $this->t->assertFalse(WebhookDispatcher::isPaused($this->repo->getById($id)));
     }
 
+    public function testInvalidUtf8IsDeliveredLikeAnythingElse(): void
+    {
+        $request = $this->createRequest(['headers' => ['User-Agent' => "sqlmap\xff"]]);
+        $json = $this->repo->add(['name' => 'Json', 'url' => 'unsupported://hook']);
+        $this->dispatcher->dispatch($request, [$this->makeResult()]);
+        $this->t->assertContains('cURL error', (string) $this->repo->getById($json)['last_status']);
+
+        $fields = $this->dispatcher->buildFields($request, [$this->makeResult()]);
+        $this->t->assertTrue(mb_check_encoding(implode('', $fields), 'UTF-8'));
+        $this->t->assertEquals('sqlmap\ufffd', WebhookDispatcher::renderTemplate('{{ua_json}}', ['ua' => "sqlmap\xff"]));
+    }
+
     public function testDispatchSkipsProxyAddresses(): void
     {
         $id = $this->repo->add(['name' => 'All', 'url' => 'unsupported://hook']);

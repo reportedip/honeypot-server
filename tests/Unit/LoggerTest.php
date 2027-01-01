@@ -256,4 +256,10 @@ final class LoggerTest extends TestCase
         }
         $this->t->assertEquals(0, $this->logger->getStats()['pending']);
     }
+
+    public function testInvalidUtf8InAFormIsKept(): void
+    {
+        $this->logger->log($this->createRequest(['method' => 'POST', 'postData' => ['a' => "x\xff"]]), [new DetectionResult([15], 'probe', 50, 'Probe')]);
+        $this->t->assertEquals(['a' => "x\u{fffd}"], json_decode($this->logger->getRecentLogs(1)[0]['post_data'], true));
+    }
 }

@@ -70,7 +70,7 @@ final class Logger
         $postData = $request->getPostData();
         $postJson = null;
         if (!empty($postData)) {
-            $encoded = json_encode($postData, JSON_UNESCAPED_SLASHES);
+            $encoded = json_encode($postData, JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE);
             $postJson = $encoded !== false ? $encoded : '{"error":"encoding failed"}';
             if (strlen($postJson) > self::MAX_POST_BYTES) {
                 $postJson = (string) json_encode([

@@ -292,7 +292,7 @@ final class WebhookDispatcher
         $analyzers = array_values(array_unique($analyzers));
         sort($analyzers);
 
-        return [
+        return array_map(static fn (string $value): string => mb_scrub($value, 'UTF-8'), [
             'event'                => 'detection',
             'ip'                   => $request->getIp(),
             'categories'           => implode(',', $categories),
@@ -306,7 +306,7 @@ final class WebhookDispatcher
             'host'                 => (string) ($request->getHeader('Host') ?? ''),
             'timestamp'            => gmdate('c'),
             'version'              => $this->getVersion(),
-        ];
+        ]);
     }
 
     /**
@@ -359,8 +359,8 @@ final class WebhookDispatcher
                 } elseif (str_ends_with($key, '_json')) {
                     $base = substr($key, 0, -5);
                     if (array_key_exists($base, $fields)) {
-                        $encoded = json_encode($fields[$base], JSON_UNESCAPED_SLASHES);
-                        return $encoded === false ? '' : substr($encoded, 1, -1);
+                        $encoded = json_encode($fields[$base], JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE);
+                        return substr((string) $encoded, 1, -1);
                     }
                 } elseif (array_key_exists($key, $fields)) {
                     return $fields[$key];
@@ -431,11 +431,8 @@ final class WebhookDispatcher
                 ? 'application/json'
                 : 'application/x-www-form-urlencoded';
         } else {
-            $encoded = json_encode($payload, JSON_UNESCAPED_SLASHES);
-            if ($encoded === false) {
-                return ['success' => false, 'status' => 'JSON encoding failed'];
-            }
-            $body = $encoded;
+            // The client chooses these bytes: they must neither fail nor count against the target
+            $body = (string) json_encode($payload, JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE);
         }
 
         // GET requests carry no body — data goes into the URL template
