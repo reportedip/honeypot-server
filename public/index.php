@@ -36,14 +36,33 @@ spl_autoload_register(static function (string $class): void {
 });
 
 use ReportedIp\Honeypot\Core\{App, Config, ErrorPage};
+use ReportedIp\Honeypot\Update\UpdateChecker;
 
 $cmsProfile = 'wordpress';
+$config = null;
+
+// The regular request ends with the update check. Without it a broken
+// installation (an update cut off halfway) could never repair itself.
+$checkForUpdate = static function () use (&$config): void {
+    if ($config === null) {
+        return;
+    }
+    if (function_exists('fastcgi_finish_request')) {
+        fastcgi_finish_request();
+    }
+    try {
+        (new UpdateChecker($config))->maybeCheck();
+    } catch (\Throwable $e) {
+        error_log('reportedip-honeypot-server: update check failed: ' . $e->getMessage());
+    }
+};
 
 // Out of memory and incompatible declarations never reach the catch below.
-register_shutdown_function(static function () use (&$cmsProfile): void {
+register_shutdown_function(static function () use (&$cmsProfile, $checkForUpdate): void {
     $error = error_get_last();
     if ($error !== null && ($error['type'] & (E_ERROR | E_PARSE | E_CORE_ERROR | E_COMPILE_ERROR)) !== 0) {
         ErrorPage::send($cmsProfile);
+        $checkForUpdate();
     }
 });
 
@@ -61,4 +80,5 @@ try {
     (new App($config))->handle();
 } catch (\Throwable $e) {
     ErrorPage::handle($e, $cmsProfile);
+    $checkForUpdate();
 }
