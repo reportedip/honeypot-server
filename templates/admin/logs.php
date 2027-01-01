@@ -1,184 +1,65 @@
 <?php
 /**
- * Admin Log Viewer Template
+ * Attack logs.
  *
- * Variables: $logs, $total, $page, $pages, $per_page,
- *            $filters, $categories, $methods, $admin_path,
- *            $categoryRegistry (class name for static calls)
+ * Variables: $logs, $total, $page, $pages, $filters
  */
 
-$page_title = 'Attack Logs';
+use ReportedIp\Honeypot\Admin\Html;
+use ReportedIp\Honeypot\Admin\Severity;
+use ReportedIp\Honeypot\Detection\CategoryRegistry;
+
+$page_title = 'Attack logs';
 $active_tab = 'logs';
+$active = array_filter($filters, static fn (string $value): bool => $value !== '');
+
+$severities = [];
+foreach (array_keys(Severity::CLASSES) as $class) {
+    $severities[$class] = ucfirst($class);
+}
+$categories = array_map(static fn (array $category): string => $category['name'], CategoryRegistry::getAll());
+asort($categories);
+$methods = ['GET', 'POST', 'HEAD', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'];
 
 ob_start();
 ?>
-
-<!-- Filters -->
-<div class="rip-card">
-    <form method="get" action="<?= htmlspecialchars($admin_path, ENT_QUOTES, 'UTF-8') ?>/logs" class="rip-filter-bar">
-        <div style="flex:1; min-width:150px;">
-            <label class="rip-label">Search</label>
-            <input type="text" name="search" value="<?= htmlspecialchars($filters['search'] ?? '', ENT_QUOTES, 'UTF-8') ?>" placeholder="IP, URI, comment..." class="rip-input">
-        </div>
-        <div style="min-width:120px;">
-            <label class="rip-label">IP Address</label>
-            <input type="text" name="ip" value="<?= htmlspecialchars($filters['ip'] ?? '', ENT_QUOTES, 'UTF-8') ?>" placeholder="Filter by IP" class="rip-input">
-        </div>
-        <div style="min-width:170px;">
-            <label class="rip-label">Category</label>
-            <select name="category" class="rip-select">
-                <option value="">All</option>
-                <?php foreach ($categories ?? [] as $cat): ?>
-                    <option value="<?= htmlspecialchars($cat['id'], ENT_QUOTES, 'UTF-8') ?>" <?= ($filters['category'] ?? '') === $cat['id'] ? 'selected' : '' ?>>
-                        <?= htmlspecialchars($cat['id'] . ' - ' . $cat['name'], ENT_QUOTES, 'UTF-8') ?>
-                    </option>
-                <?php endforeach; ?>
-            </select>
-        </div>
-        <div style="min-width:110px;">
-            <label class="rip-label">Severity</label>
-            <select name="severity" class="rip-select">
-                <option value="">All</option>
-                <option value="critical" <?= ($filters['severity'] ?? '') === 'critical' ? 'selected' : '' ?>>Critical</option>
-                <option value="high" <?= ($filters['severity'] ?? '') === 'high' ? 'selected' : '' ?>>High</option>
-                <option value="medium" <?= ($filters['severity'] ?? '') === 'medium' ? 'selected' : '' ?>>Medium</option>
-                <option value="low" <?= ($filters['severity'] ?? '') === 'low' ? 'selected' : '' ?>>Low</option>
-            </select>
-        </div>
-        <div style="min-width:80px;">
-            <label class="rip-label">Method</label>
-            <select name="method" class="rip-select">
-                <option value="">All</option>
-                <?php foreach ($methods ?? [] as $m): ?>
-                    <option value="<?= htmlspecialchars($m, ENT_QUOTES, 'UTF-8') ?>" <?= ($filters['method'] ?? '') === $m ? 'selected' : '' ?>>
-                        <?= htmlspecialchars($m, ENT_QUOTES, 'UTF-8') ?>
-                    </option>
-                <?php endforeach; ?>
-            </select>
-        </div>
-        <div style="min-width:100px;">
-            <label class="rip-label">Status</label>
-            <select name="sent" class="rip-select">
-                <option value="">All</option>
-                <option value="0" <?= ($filters['sent'] ?? '') === '0' ? 'selected' : '' ?>>Pending</option>
-                <option value="1" <?= ($filters['sent'] ?? '') === '1' ? 'selected' : '' ?>>Sent</option>
-                <option value="2" <?= ($filters['sent'] ?? '') === '2' ? 'selected' : '' ?>>Whitelisted</option>
-            </select>
-        </div>
-        <button type="submit" class="rip-button rip-button--primary">Filter</button>
-        <a href="<?= htmlspecialchars($admin_path, ENT_QUOTES, 'UTF-8') ?>/logs" class="rip-button rip-button--ghost">Clear</a>
-    </form>
-</div>
-
-<!-- Results -->
-<div class="rip-card">
-    <div class="rip-card__header">
-        <?= number_format($total) ?> log entries found
-        <?php if ($pages > 1): ?>
-            &mdash; Page <?= $page ?> of <?= $pages ?>
-        <?php endif; ?>
+<form class="rip-box rip-filter" method="get" action="<?= Html::e($admin_path) ?>/logs" aria-label="Filter the log">
+    <div class="rip-field"><label for="f-period">Period</label>
+        <select class="rip-input" id="f-period" name="period"><?= Html::options(['' => 'All entries', '24h' => 'Last 24 hours', '7d' => 'Last 7 days', '30d' => 'Last 30 days'], $filters['period']) ?></select></div>
+    <div class="rip-field"><label for="f-severity">Severity</label>
+        <select class="rip-input" id="f-severity" name="severity"><?= Html::options(['' => 'Any'] + $severities, $filters['severity']) ?></select></div>
+    <div class="rip-field"><label for="f-category">Category</label>
+        <select class="rip-input" id="f-category" name="category"><?= Html::options(['' => 'Any'] + $categories, $filters['category']) ?></select></div>
+    <div class="rip-field"><label for="f-sent">Report</label>
+        <select class="rip-input" id="f-sent" name="sent"><?= Html::options(['' => 'Any'] + array_map(static fn (array $s): string => $s[0], Html::STATUS), $filters['sent']) ?></select></div>
+    <div class="rip-field"><label for="f-method">Method</label>
+        <select class="rip-input" id="f-method" name="method"><?= Html::options(['' => 'Any'] + array_combine($methods, $methods), $filters['method']) ?></select></div>
+    <div class="rip-field"><label for="f-cve">CVE ID</label>
+        <input class="rip-input" id="f-cve" name="cve" value="<?= Html::e($filters['cve']) ?>" placeholder="CVE-2026-0740"></div>
+    <div class="rip-field"><label for="f-ip">IP address</label>
+        <input class="rip-input" id="f-ip" name="ip" value="<?= Html::e($filters['ip']) ?>" placeholder="203.0.113.5"></div>
+    <div class="rip-field"><label for="f-search">Text in the request</label>
+        <input class="rip-input" type="search" id="f-search" name="search" value="<?= Html::e($filters['search']) ?>" placeholder="wp-login"></div>
+    <div class="rip-filter__actions">
+        <button type="submit" class="rip-btn rip-btn--primary">Apply filters</button>
+        <?php if ($active !== []): ?><a class="rip-btn" href="<?= Html::e($admin_path) ?>/logs">Reset</a><?php endif; ?>
     </div>
-    <div style="overflow-x:auto;">
-        <table class="rip-table">
-            <thead>
-                <tr>
-                    <th>ID</th>
-                    <th>IP</th>
-                    <th>Categories</th>
-                    <th>Comment</th>
-                    <th>URI</th>
-                    <th>Method</th>
-                    <th>User-Agent</th>
-                    <th>Timestamp</th>
-                    <th>Status</th>
-                </tr>
-            </thead>
-            <tbody>
-            <?php if (!empty($logs)): ?>
-                <?php foreach ($logs as $log): ?>
-                    <tr>
-                        <td style="color:var(--rip-gray-400); font-size:var(--rip-font-size-sm);">
-                            <a href="<?= htmlspecialchars($admin_path, ENT_QUOTES, 'UTF-8') ?>/logs/view/<?= (int)$log['id'] ?>" class="rip-link--muted" style="text-decoration:none;"><?= (int)$log['id'] ?></a>
-                        </td>
-                        <td style="font-family:var(--rip-font-mono); white-space:nowrap;">
-                            <a href="<?= htmlspecialchars($admin_path, ENT_QUOTES, 'UTF-8') ?>/logs?ip=<?= urlencode($log['ip']) ?>" class="rip-link"><?= htmlspecialchars($log['ip'], ENT_QUOTES, 'UTF-8') ?></a>
-                            <a href="https://reportedip.com/ip/<?= urlencode($log['ip']) ?>/" target="_blank" rel="noopener" class="rip-ip-external" title="View on reportedip.com">&#8599;</a>
-                        </td>
-                        <td><?= $categoryRegistry::formatBadges($log['categories'] ?? '', htmlspecialchars($admin_path, ENT_QUOTES, 'UTF-8') . '/logs?category=') ?></td>
-                        <td class="rip-cell--expandable" onclick="this.classList.toggle('rip-cell--expanded')" title="Click to expand: <?= htmlspecialchars($log['comment'] ?? '', ENT_QUOTES, 'UTF-8') ?>">
-                            <?= htmlspecialchars($log['comment'] ?? '', ENT_QUOTES, 'UTF-8') ?>
-                        </td>
-                        <td class="rip-cell--expandable" onclick="this.classList.toggle('rip-cell--expanded')" style="font-family:var(--rip-font-mono);" title="Click to expand: <?= htmlspecialchars($log['request_uri'] ?? '', ENT_QUOTES, 'UTF-8') ?>">
-                            <?= htmlspecialchars($log['request_uri'] ?? '', ENT_QUOTES, 'UTF-8') ?>
-                        </td>
-                        <td><span class="rip-badge rip-badge--method"><?= htmlspecialchars($log['request_method'] ?? 'GET', ENT_QUOTES, 'UTF-8') ?></span></td>
-                        <td class="rip-cell--expandable" onclick="this.classList.toggle('rip-cell--expanded')" style="font-size:var(--rip-font-size-xs); color:var(--rip-gray-500);" title="Click to expand: <?= htmlspecialchars($log['user_agent'] ?? '', ENT_QUOTES, 'UTF-8') ?>">
-                            <?= htmlspecialchars($log['user_agent'] ?? '', ENT_QUOTES, 'UTF-8') ?>
-                        </td>
-                        <td style="white-space:nowrap; font-size:var(--rip-font-size-sm); color:var(--rip-gray-500);"><?= htmlspecialchars($log['timestamp'] ?? '', ENT_QUOTES, 'UTF-8') ?></td>
-                        <td>
-                            <?php $sent = (int)($log['sent'] ?? 0); ?>
-                            <?php if ($sent === 1): ?>
-                                <span class="rip-badge rip-badge--sent">Sent</span>
-                            <?php elseif ($sent === 2): ?>
-                                <span class="rip-badge rip-badge--whitelisted">Whitelisted</span>
-                            <?php else: ?>
-                                <span class="rip-badge rip-badge--pending">Pending</span>
-                            <?php endif; ?>
-                        </td>
-                    </tr>
-                <?php endforeach; ?>
-            <?php else: ?>
-                <tr><td colspan="9" class="rip-empty-state__text" style="text-align:center; padding:24px;">No log entries match your filters.</td></tr>
-            <?php endif; ?>
-            </tbody>
-        </table>
+</form>
+
+<div class="rip-box">
+    <div class="rip-box__head">
+        <h2><?= number_format($total) ?> <?= $total === 1 ? 'entry' : 'entries' ?></h2>
+        <?php if ($pages > 1): ?><span class="rip-box__note">Page <?= number_format($page) ?> of <?= number_format($pages) ?></span><?php endif; ?>
     </div>
-
-    <!-- Pagination -->
-    <?php if ($pages > 1): ?>
-        <div class="rip-pagination">
-            <?php
-            // Build query string preserving filters
-            $queryBase = [];
-            foreach ($filters as $k => $v) {
-                if ($v !== '' && $v !== null) {
-                    $queryBase[$k] = $v;
-                }
-            }
-
-            $buildUrl = function (int $p) use ($admin_path, $queryBase): string {
-                $queryBase['page'] = $p;
-                return htmlspecialchars($admin_path . '/logs?' . http_build_query($queryBase), ENT_QUOTES, 'UTF-8');
-            };
-            ?>
-
-            <?php if ($page > 1): ?>
-                <a href="<?= $buildUrl(1) ?>">&laquo;</a>
-                <a href="<?= $buildUrl($page - 1) ?>">&lsaquo;</a>
-            <?php endif; ?>
-
-            <?php
-            $start = max(1, $page - 3);
-            $end = min($pages, $page + 3);
-            ?>
-            <?php for ($i = $start; $i <= $end; $i++): ?>
-                <?php if ($i === $page): ?>
-                    <span class="current"><?= $i ?></span>
-                <?php else: ?>
-                    <a href="<?= $buildUrl($i) ?>"><?= $i ?></a>
-                <?php endif; ?>
-            <?php endfor; ?>
-
-            <?php if ($page < $pages): ?>
-                <a href="<?= $buildUrl($page + 1) ?>">&rsaquo;</a>
-                <a href="<?= $buildUrl($pages) ?>">&raquo;</a>
-            <?php endif; ?>
-        </div>
+    <?php if ($logs !== []): ?>
+        <?php $rows = $logs; $caption = 'Log entries'; require __DIR__ . '/log_table.php'; ?>
+        <?= Html::pager($admin_path . '/logs', $filters, $page, $pages) ?>
+    <?php elseif ($active !== []): ?>
+        <?= Html::empty('Nothing matches these filters', 'Choose a longer period or remove a filter.') ?>
+    <?php else: ?>
+        <?= Html::empty('No attacks recorded yet', 'Scanners usually find a new site within hours. Their requests appear here.') ?>
     <?php endif; ?>
 </div>
-
 <?php
 $content = ob_get_clean();
-include __DIR__ . '/layout.php';
-?>
+require __DIR__ . '/layout.php';

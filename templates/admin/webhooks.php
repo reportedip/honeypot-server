@@ -1,262 +1,134 @@
 <?php
 /**
- * Admin Webhooks Template — external report targets
+ * Webhooks: external targets for detections.
  *
- * Variables: $webhooks, $edit_webhook, $all_categories, $all_analyzers,
- *            $admin_path, $csrf_token, $message, $message_type
+ * Variables: $webhooks, $edit_webhook (null when adding), $all_categories, $all_analyzers
  */
 
-$page_title = 'Webhooks';
+use ReportedIp\Honeypot\Admin\Html;
+use ReportedIp\Honeypot\Core\Version;
+
+$editing = $edit_webhook !== null;
+$page_title = $editing ? 'Edit webhook' : 'Webhooks';
 $active_tab = 'webhooks';
-
-$isEdit = isset($edit_webhook) && $edit_webhook !== null;
-$formAction = $isEdit
-    ? $admin_path . '/webhooks/edit/' . (int) $edit_webhook['id']
-    : $admin_path . '/webhooks';
-
-$selectedCategories = $isEdit && trim((string) $edit_webhook['categories']) !== ''
-    ? array_map('intval', explode(',', (string) $edit_webhook['categories']))
-    : [];
-$selectedAnalyzers = $isEdit && trim((string) $edit_webhook['analyzers']) !== ''
-    ? array_map('trim', explode(',', (string) $edit_webhook['analyzers']))
-    : [];
-
-$currentMethod = $isEdit ? strtoupper((string) ($edit_webhook['method'] ?? 'POST')) : 'POST';
-$currentFormat = $isEdit ? (string) ($edit_webhook['body_format'] ?? 'json') : 'json';
-$currentHeaders = $isEdit ? (string) ($edit_webhook['headers'] ?? '') : '';
-$currentTemplate = $isEdit ? (string) ($edit_webhook['body_template'] ?? '') : '';
+$field = static fn (string $name, string $default = ''): string => (string) ($edit_webhook[$name] ?? $default);
+$chosen = static fn (string $name): array => array_filter(array_map('trim', explode(',', $field($name))), 'strlen');
 
 ob_start();
 ?>
+<?php if ($editing): ?>
+    <a class="rip-back" href="<?= Html::e($admin_path) ?>/webhooks">Back to the webhooks</a>
+<?php else: ?>
+<p class="rip-lead">Send every detection to your own systems as it happens, for example to a log server, a chat or another abuse database.</p>
 
-<!-- Webhook list -->
-<div class="rip-card">
-    <div class="rip-card__header">External Report Targets</div>
-    <p style="font-size:var(--rip-font-size-base); color:var(--rip-gray-500); margin-bottom:14px;">
-        Forward detections to your own logging/SIEM systems or third-party abuse databases
-        (e.g. AbuseIPDB) in real time. Body format, HTTP method, and headers are configurable
-        per endpoint &mdash; use the presets below for common targets. Leave both filters empty
-        to receive all detections; with filters set, the webhook triggers when the category
-        <em>or</em> the analyzer matches.
-    </p>
-
-    <?php if (empty($webhooks)): ?>
-        <div class="rip-empty-state">
-            <div class="rip-empty-state__title">No webhooks configured</div>
-            <div class="rip-empty-state__text">Add an endpoint below to forward detections to your own systems.</div>
-        </div>
+<div class="rip-box">
+    <div class="rip-box__head"><h2>Targets</h2></div>
+    <?php if ($webhooks === []): ?>
+        <?= Html::empty('No webhooks yet', 'Add a target below. Without one, detections are only reported to reportedip.com.') ?>
     <?php else: ?>
-        <table class="rip-table">
-            <thead>
-                <tr>
-                    <th>Name</th>
-                    <th>URL</th>
-                    <th>Filter</th>
-                    <th>Status</th>
-                    <th>Last Delivery</th>
-                    <th>Actions</th>
-                </tr>
-            </thead>
-            <tbody>
+        <div class="rip-scroll" role="region" aria-label="Webhook targets" tabindex="0">
+            <table class="rip-table">
+                <caption class="rip-sr">Webhook targets, times in UTC</caption>
+                <thead><tr><th scope="col">Target</th><th scope="col">Receives</th><th scope="col">State</th><th scope="col">Last delivery (UTC)</th><th scope="col">Actions</th></tr></thead>
+                <tbody>
                 <?php foreach ($webhooks as $webhook): ?>
                     <?php
-                        $whId = (int) $webhook['id'];
-                        $whEnabled = (int) $webhook['enabled'] === 1;
-                        $whCategories = trim((string) $webhook['categories']);
-                        $whAnalyzers = trim((string) $webhook['analyzers']);
-                        $whFailures = (int) $webhook['failure_count'];
+                    $id = (int) $webhook['id'];
+                    $enabled = (int) $webhook['enabled'] === 1;
+                    $failures = (int) $webhook['failure_count'];
+                    $name = '<span class="rip-sr"> ' . Html::e($webhook['name']) . '</span>';
                     ?>
                     <tr>
-                        <td>
-                            <strong><?= htmlspecialchars((string) $webhook['name'], ENT_QUOTES, 'UTF-8') ?></strong><br>
-                            <span class="rip-badge rip-badge--method"><?= htmlspecialchars(strtoupper((string) ($webhook['method'] ?? 'POST')), ENT_QUOTES, 'UTF-8') ?> &middot; <?= htmlspecialchars((string) ($webhook['body_format'] ?? 'json'), ENT_QUOTES, 'UTF-8') ?></span>
-                        </td>
-                        <td style="max-width:260px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;" title="<?= htmlspecialchars((string) $webhook['url'], ENT_QUOTES, 'UTF-8') ?>">
-                            <span style="font-family:var(--rip-font-mono); font-size:var(--rip-font-size-sm);"><?= htmlspecialchars((string) $webhook['url'], ENT_QUOTES, 'UTF-8') ?></span>
-                        </td>
-                        <td>
-                            <div class="rip-badge-group">
-                                <?php if ($whCategories === '' && $whAnalyzers === ''): ?>
-                                    <span class="rip-badge rip-badge--cat">All detections</span>
-                                <?php else: ?>
-                                    <?php if ($whCategories !== ''): ?>
-                                        <span class="rip-badge rip-badge--cat">Categories: <?= htmlspecialchars($whCategories, ENT_QUOTES, 'UTF-8') ?></span>
-                                    <?php endif; ?>
-                                    <?php if ($whAnalyzers !== ''): ?>
-                                        <span class="rip-badge rip-badge--method">Analyzers: <?= htmlspecialchars($whAnalyzers, ENT_QUOTES, 'UTF-8') ?></span>
-                                    <?php endif; ?>
-                                <?php endif; ?>
-                            </div>
-                        </td>
-                        <td>
-                            <?php if ($whEnabled): ?>
-                                <span class="rip-badge rip-badge--sent">Enabled</span>
-                            <?php else: ?>
-                                <span class="rip-badge rip-badge--pending">Disabled</span>
-                            <?php endif; ?>
-                        </td>
-                        <td style="font-size:var(--rip-font-size-sm); color:var(--rip-gray-500);">
-                            <?php if (!empty($webhook['last_triggered_at'])): ?>
-                                <?= htmlspecialchars((string) $webhook['last_triggered_at'], ENT_QUOTES, 'UTF-8') ?><br>
-                                <span style="color:<?= $whFailures > 0 ? 'var(--rip-danger)' : 'var(--rip-success)' ?>;">
-                                    <?= htmlspecialchars((string) $webhook['last_status'], ENT_QUOTES, 'UTF-8') ?>
-                                    <?= $whFailures > 0 ? ' (' . $whFailures . ' failures)' : '' ?>
-                                </span>
-                            <?php else: ?>
-                                Never triggered
-                            <?php endif; ?>
-                        </td>
-                        <td style="white-space:nowrap;">
-                            <form method="post" action="<?= htmlspecialchars($admin_path, ENT_QUOTES, 'UTF-8') ?>/webhooks/test/<?= $whId ?>" style="display:inline;">
-                                <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf_token, ENT_QUOTES, 'UTF-8') ?>">
-                                <button type="submit" class="rip-button rip-button--secondary rip-button--sm">Test</button>
-                            </form>
-                            <a href="<?= htmlspecialchars($admin_path, ENT_QUOTES, 'UTF-8') ?>/webhooks/edit/<?= $whId ?>" class="rip-button rip-button--ghost rip-button--sm">Edit</a>
-                            <form method="post" action="<?= htmlspecialchars($admin_path, ENT_QUOTES, 'UTF-8') ?>/webhooks/toggle/<?= $whId ?>" style="display:inline;">
-                                <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf_token, ENT_QUOTES, 'UTF-8') ?>">
-                                <button type="submit" class="rip-button rip-button--ghost rip-button--sm"><?= $whEnabled ? 'Disable' : 'Enable' ?></button>
-                            </form>
-                            <form method="post" action="<?= htmlspecialchars($admin_path, ENT_QUOTES, 'UTF-8') ?>/webhooks/delete/<?= $whId ?>" style="display:inline;">
-                                <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf_token, ENT_QUOTES, 'UTF-8') ?>">
-                                <button type="submit" class="rip-button rip-button--danger rip-button--sm">Delete</button>
-                            </form>
-                        </td>
+                        <th scope="row"><?= Html::e($webhook['name']) ?><span class="rip-sub rip-clip rip-mono"><?= Html::e(($webhook['method'] ?? 'POST') . ' ' . $webhook['url']) ?></span></th>
+                        <td><?php if (trim($webhook['categories'] . $webhook['analyzers']) === ''): ?>All detections<?php else: ?>
+                            <?php if ($webhook['categories'] !== ''): ?>Categories <?= Html::e(str_replace(',', ', ', $webhook['categories'])) ?><?php endif; ?>
+                            <?php if ($webhook['analyzers'] !== ''): ?><span class="rip-sub">Analyzers <?= Html::e(str_replace(',', ', ', $webhook['analyzers'])) ?></span><?php endif; ?>
+                        <?php endif; ?></td>
+                        <td><?= $enabled ? Html::badge('Enabled', 'ok') : Html::badge('Disabled') ?></td>
+                        <td><?= Html::time($webhook['last_triggered_at'] ?? null) ?>
+                            <?php if (($webhook['last_triggered_at'] ?? null) !== null): ?><span class="rip-sub rip-break"><?= Html::e($webhook['last_status']) ?><?= $failures > 0 ? ', failed ' . ($failures === 1 ? 'once' : $failures . ' times in a row') : '' ?></span><?php endif; ?></td>
+                        <td><div class="rip-actions rip-actions--row">
+                            <form method="post" action="<?= Html::e($admin_path) ?>/webhooks/test/<?= $id ?>"><?= Html::token($csrf_token) ?><button type="submit" class="rip-btn rip-btn--sm">Send test<?= $name ?></button></form>
+                            <a class="rip-btn rip-btn--sm" href="<?= Html::e($admin_path) ?>/webhooks/edit/<?= $id ?>">Edit<?= $name ?></a>
+                            <form method="post" action="<?= Html::e($admin_path) ?>/webhooks/toggle/<?= $id ?>"><?= Html::token($csrf_token) ?><button type="submit" class="rip-btn rip-btn--sm"><?= $enabled ? 'Disable' : 'Enable' ?><?= $name ?></button></form>
+                            <form method="post" action="<?= Html::e($admin_path) ?>/webhooks/delete/<?= $id ?>" data-confirm="Delete the webhook &quot;<?= Html::e($webhook['name']) ?>&quot;?"><?= Html::token($csrf_token) ?><button type="submit" class="rip-btn rip-btn--sm rip-btn--danger">Delete<?= $name ?></button></form>
+                        </div></td>
                     </tr>
                 <?php endforeach; ?>
-            </tbody>
-        </table>
+                </tbody>
+            </table>
+        </div>
     <?php endif; ?>
 </div>
+<?php endif; ?>
 
-<!-- Add / Edit form -->
-<div class="rip-card">
-    <div class="rip-card__header"><?= $isEdit ? 'Edit Webhook' : 'Add Webhook' ?></div>
-    <form method="post" action="<?= htmlspecialchars($formAction, ENT_QUOTES, 'UTF-8') ?>">
-        <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf_token, ENT_QUOTES, 'UTF-8') ?>">
-
-        <div style="display:grid; grid-template-columns: 1fr 2fr; gap:16px;">
-            <div class="rip-form-group">
-                <label class="rip-label" for="wh-name">Name</label>
-                <input type="text" id="wh-name" name="name" class="rip-input" required
-                       value="<?= $isEdit ? htmlspecialchars((string) $edit_webhook['name'], ENT_QUOTES, 'UTF-8') : '' ?>"
-                       placeholder="e.g. Company SIEM">
+<div class="rip-box">
+    <div class="rip-box__head"><h2><?= $editing ? Html::e($edit_webhook['name']) : 'Add a webhook' ?></h2></div>
+    <div class="rip-box__body">
+        <form class="rip-form" method="post" action="<?= Html::e($admin_path) ?>/webhooks<?= $editing ? '/edit/' . (int) $edit_webhook['id'] : '' ?>">
+            <?= Html::token($csrf_token) ?>
+            <fieldset class="rip-field">
+                <legend>Fill in the form for</legend>
+                <div class="rip-actions">
+                    <button type="button" class="rip-btn rip-btn--sm" data-preset="generic">Generic JSON</button>
+                    <button type="button" class="rip-btn rip-btn--sm" data-preset="abuseipdb">AbuseIPDB</button>
+                    <button type="button" class="rip-btn rip-btn--sm" data-preset="slack">Slack</button>
+                    <button type="button" class="rip-btn rip-btn--sm" data-preset="discord">Discord</button>
+                </div>
+            </fieldset>
+            <div class="rip-row">
+                <div class="rip-field"><label for="wh-name">Name</label>
+                    <input class="rip-input" id="wh-name" name="name" value="<?= Html::e($field('name')) ?>" required></div>
+                <div class="rip-field"><label for="wh-url">Address (URL)</label>
+                    <input class="rip-input" id="wh-url" name="url" value="<?= Html::e($field('url')) ?>" required placeholder="https://logs.example.com/honeypot"></div>
             </div>
-            <div class="rip-form-group">
-                <label class="rip-label" for="wh-url">Endpoint URL</label>
-                <input type="text" id="wh-url" name="url" class="rip-input" required
-                       value="<?= $isEdit ? htmlspecialchars((string) $edit_webhook['url'], ENT_QUOTES, 'UTF-8') : '' ?>"
-                       placeholder="https://logs.example.com/honeypot-webhook">
-                <div class="rip-help-text">Placeholders like <span style="font-family:var(--rip-font-mono);">{{ip_url}}</span> are allowed in the URL (useful for GET-style APIs).</div>
+            <div class="rip-row">
+                <div class="rip-field"><label for="wh-method">HTTP method</label>
+                    <select class="rip-input" id="wh-method" name="method"><?= Html::options(['POST' => 'POST', 'PUT' => 'PUT', 'PATCH' => 'PATCH', 'GET' => 'GET'], $field('method', 'POST')) ?></select></div>
+                <div class="rip-field"><label for="wh-format">Content</label>
+                    <select class="rip-input" id="wh-format" name="body_format"><?= Html::options(['json' => 'JSON with all details', 'form' => 'Form fields', 'custom' => 'My own template'], $field('body_format', 'json')) ?></select></div>
             </div>
-        </div>
+            <div class="rip-field"><label for="wh-headers">HTTP headers (optional)</label>
+                <textarea class="rip-input rip-input--code" id="wh-headers" name="headers" rows="3" aria-describedby="wh-headers-hint"><?= Html::e($field('headers')) ?></textarea>
+                <p class="rip-field__hint" id="wh-headers-hint">One per line, for example <code>Authorization: Bearer YOUR_TOKEN</code></p></div>
+            <div class="rip-field"><label for="wh-template">Template (only for "My own template")</label>
+                <textarea class="rip-input rip-input--code" id="wh-template" name="body_template" rows="3" aria-describedby="wh-template-hint"><?= Html::e($field('body_template')) ?></textarea>
+                <p class="rip-field__hint" id="wh-template-hint">Placeholders: <code>{{ip}} {{categories}} {{abuseipdb_categories}} {{comment}} {{severity}} {{analyzers}} {{uri}} {{method}} {{user_agent}} {{host}} {{timestamp}} {{version}} {{event}}</code>. Append <code>_url</code> or <code>_json</code> to a name to get it encoded, for example <code>{{comment_json}}</code>. They also work in the address.</p></div>
+            <div class="rip-field"><label for="wh-secret">Secret (optional)</label>
+                <input class="rip-input" id="wh-secret" name="secret" value="<?= Html::e($field('secret')) ?>" autocomplete="off" aria-describedby="wh-secret-hint">
+                <p class="rip-field__hint" id="wh-secret-hint">Signs each request: the header <code>X-ReportedIP-Signature</code> then contains <code>sha256=</code> and the HMAC of the body.</p></div>
 
-        <div class="rip-form-group">
-            <label class="rip-label">Quick Presets</label>
-            <div style="display:flex; gap:8px; flex-wrap:wrap;">
-                <button type="button" class="rip-button rip-button--secondary rip-button--sm" data-preset="generic">Generic JSON</button>
-                <button type="button" class="rip-button rip-button--secondary rip-button--sm" data-preset="abuseipdb">AbuseIPDB</button>
-                <button type="button" class="rip-button rip-button--secondary rip-button--sm" data-preset="slack">Slack</button>
-                <button type="button" class="rip-button rip-button--secondary rip-button--sm" data-preset="discord">Discord</button>
+            <details class="rip-more"<?= $chosen('categories') !== [] || $chosen('analyzers') !== [] ? ' open' : '' ?>>
+                <summary>Send only some detections</summary>
+                <div class="rip-form">
+                    <p class="rip-box__note">Without a selection, everything is sent. With one, a detection is sent when its category or its analyzer is selected.</p>
+                    <fieldset class="rip-field"><legend>Categories</legend>
+                        <div class="rip-checks">
+                            <?php foreach ($all_categories as $id => $category): ?>
+                                <label class="rip-check"><input type="checkbox" name="categories[]" value="<?= (int) $id ?>"<?= in_array((string) $id, $chosen('categories'), true) ? ' checked' : '' ?>><?= Html::e($category['name']) ?> (<?= (int) $id ?>)</label>
+                            <?php endforeach; ?>
+                        </div></fieldset>
+                    <fieldset class="rip-field"><legend>Analyzers</legend>
+                        <div class="rip-checks">
+                            <?php foreach ($all_analyzers as $analyzer): ?>
+                                <label class="rip-check"><input type="checkbox" name="analyzers[]" value="<?= Html::e($analyzer) ?>"<?= in_array($analyzer, $chosen('analyzers'), true) ? ' checked' : '' ?>><?= Html::e($analyzer) ?></label>
+                            <?php endforeach; ?>
+                        </div></fieldset>
+                </div>
+            </details>
+
+            <div class="rip-actions">
+                <button type="submit" class="rip-btn rip-btn--primary"><?= $editing ? 'Save webhook' : 'Add webhook' ?></button>
+                <?php if ($editing): ?><a class="rip-btn" href="<?= Html::e($admin_path) ?>/webhooks">Cancel</a><?php endif; ?>
             </div>
-            <div class="rip-help-text">Presets fill in URL, method, headers, and body template — adjust the API key afterwards.</div>
-        </div>
-
-        <div style="display:grid; grid-template-columns: 1fr 1fr; gap:16px;">
-            <div class="rip-form-group">
-                <label class="rip-label" for="wh-method">HTTP Method</label>
-                <select id="wh-method" name="method" class="rip-select">
-                    <?php foreach (['POST', 'PUT', 'PATCH', 'GET'] as $m): ?>
-                        <option value="<?= $m ?>" <?= $currentMethod === $m ? 'selected' : '' ?>><?= $m ?></option>
-                    <?php endforeach; ?>
-                </select>
-            </div>
-            <div class="rip-form-group">
-                <label class="rip-label" for="wh-format">Body Format</label>
-                <select id="wh-format" name="body_format" class="rip-select">
-                    <option value="json" <?= $currentFormat === 'json' ? 'selected' : '' ?>>JSON (full detection payload)</option>
-                    <option value="form" <?= $currentFormat === 'form' ? 'selected' : '' ?>>Form (flat key/value fields)</option>
-                    <option value="custom" <?= $currentFormat === 'custom' ? 'selected' : '' ?>>Custom (body template with placeholders)</option>
-                </select>
-            </div>
-        </div>
-
-        <div class="rip-form-group">
-            <label class="rip-label" for="wh-headers">Custom HTTP Headers (optional, one per line)</label>
-            <textarea id="wh-headers" name="headers" class="rip-textarea" rows="3"
-                      placeholder="Key: YOUR_API_KEY&#10;Accept: application/json"><?= htmlspecialchars($currentHeaders, ENT_QUOTES, 'UTF-8') ?></textarea>
-            <div class="rip-help-text">Format <span style="font-family:var(--rip-font-mono);">Name: Value</span>. Custom headers override the defaults (e.g. Content-Type).</div>
-        </div>
-
-        <div class="rip-form-group" id="wh-template-group">
-            <label class="rip-label" for="wh-template">Body Template (used with format "Custom")</label>
-            <textarea id="wh-template" name="body_template" class="rip-textarea" rows="3"
-                      placeholder="ip={{ip_url}}&amp;categories={{abuseipdb_categories}}&amp;comment={{comment_url}}"><?= htmlspecialchars($currentTemplate, ENT_QUOTES, 'UTF-8') ?></textarea>
-            <div class="rip-help-text">
-                Placeholders: <span style="font-family:var(--rip-font-mono);">{{ip}} {{categories}} {{abuseipdb_categories}} {{comment}} {{severity}} {{analyzers}} {{uri}} {{method}} {{user_agent}} {{host}} {{timestamp}} {{version}} {{event}}</span>
-                &mdash; each also as <span style="font-family:var(--rip-font-mono);">{{name_url}}</span> (URL-encoded) and <span style="font-family:var(--rip-font-mono);">{{name_json}}</span> (JSON-escaped).
-            </div>
-        </div>
-
-        <div class="rip-form-group">
-            <label class="rip-label" for="wh-secret">Secret (optional)</label>
-            <input type="text" id="wh-secret" name="secret" class="rip-input"
-                   value="<?= $isEdit ? htmlspecialchars((string) $edit_webhook['secret'], ENT_QUOTES, 'UTF-8') : '' ?>"
-                   placeholder="Shared secret for HMAC signature">
-            <div class="rip-help-text">
-                When set, each request carries an <span style="font-family:var(--rip-font-mono);">X-ReportedIP-Signature: sha256=&lt;HMAC&gt;</span>
-                header computed over the JSON body.
-            </div>
-        </div>
-
-        <div class="rip-form-group">
-            <label class="rip-label">Category Filter (optional &mdash; none selected = all categories)</label>
-            <div style="display:grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap:4px; max-height:220px; overflow-y:auto; border:var(--rip-border); border-radius:var(--rip-radius-md); padding:10px;">
-                <?php foreach ($all_categories as $catId => $cat): ?>
-                    <label style="display:flex; align-items:center; gap:6px; font-size:var(--rip-font-size-sm); color:var(--rip-gray-600); cursor:pointer;">
-                        <input type="checkbox" name="categories[]" value="<?= (int) $catId ?>"
-                               <?= in_array((int) $catId, $selectedCategories, true) ? 'checked' : '' ?>>
-                        <span><?= (int) $catId ?> &middot; <?= htmlspecialchars($cat['name'], ENT_QUOTES, 'UTF-8') ?></span>
-                    </label>
-                <?php endforeach; ?>
-            </div>
-        </div>
-
-        <div class="rip-form-group">
-            <label class="rip-label">Analyzer Filter (optional &mdash; none selected = all analyzers)</label>
-            <div style="display:grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap:4px; max-height:180px; overflow-y:auto; border:var(--rip-border); border-radius:var(--rip-radius-md); padding:10px;">
-                <?php foreach ($all_analyzers as $analyzerName): ?>
-                    <label style="display:flex; align-items:center; gap:6px; font-size:var(--rip-font-size-sm); color:var(--rip-gray-600); cursor:pointer;">
-                        <input type="checkbox" name="analyzers[]" value="<?= htmlspecialchars($analyzerName, ENT_QUOTES, 'UTF-8') ?>"
-                               <?= in_array($analyzerName, $selectedAnalyzers, true) ? 'checked' : '' ?>>
-                        <span><?= htmlspecialchars($analyzerName, ENT_QUOTES, 'UTF-8') ?></span>
-                    </label>
-                <?php endforeach; ?>
-            </div>
-        </div>
-
-        <div style="display:flex; gap:10px;">
-            <button type="submit" class="rip-button rip-button--primary"><?= $isEdit ? 'Save Changes' : 'Add Webhook' ?></button>
-            <?php if ($isEdit): ?>
-                <a href="<?= htmlspecialchars($admin_path, ENT_QUOTES, 'UTF-8') ?>/webhooks" class="rip-button rip-button--secondary">Cancel</a>
-            <?php endif; ?>
-        </div>
-    </form>
-</div>
-
-<!-- Payload reference -->
-<div class="rip-card">
-    <div class="rip-card__header">Payload Format</div>
-    <p style="font-size:var(--rip-font-size-base); color:var(--rip-gray-500); margin-bottom:10px;">
-        Every delivery carries an <span style="font-family:var(--rip-font-mono);">X-ReportedIP-Event</span> header
-        (<span style="font-family:var(--rip-font-mono);">detection</span> or <span style="font-family:var(--rip-font-mono);">test</span>).
-        HTTP method, headers, and body depend on the configuration above &mdash; with the default format
-        <span style="font-family:var(--rip-font-mono);">JSON</span>, an HTTP POST with
-        <span style="font-family:var(--rip-font-mono);">Content-Type: application/json</span> and the following body is sent:
-    </p>
-    <pre style="background:var(--rip-bg-code); border:var(--rip-border); border-radius:var(--rip-radius-md); padding:14px; font-family:var(--rip-font-mono); font-size:var(--rip-font-size-sm); overflow-x:auto;">{
+        </form>
+    </div>
+    <details class="rip-more">
+        <summary>Example of the JSON content</summary>
+        <div class="rip-box__body"><pre class="rip-pre" tabindex="0" aria-label="Example of the JSON content">{
   "event": "detection",
-  "generated_at": "2026-06-12T14:00:00+00:00",
-  "honeypot": { "name": "reportedip-honeypot-server", "version": "<?= htmlspecialchars(\ReportedIp\Honeypot\Core\Version::current(), ENT_QUOTES, 'UTF-8') ?>", "host": "example.com", "profile": "wordpress" },
+  "generated_at": "<?= gmdate('Y-m-d\TH:i:sP') ?>",
+  "honeypot": { "name": "reportedip-honeypot-server", "version": "<?= Html::e(Version::current()) ?>", "host": "example.com", "profile": "wordpress" },
   "request": { "ip": "203.0.113.50", "method": "POST", "uri": "/wp-login.php", "user_agent": "..." },
   "detections": [
     {
@@ -267,60 +139,9 @@ ob_start();
       "severity": 85
     }
   ]
-}</pre>
+}</pre></div>
+    </details>
 </div>
-
-<script>
-(function () {
-    var presets = {
-        generic: {
-            method: 'POST',
-            format: 'json',
-            headers: '',
-            template: '',
-            url: ''
-        },
-        abuseipdb: {
-            method: 'POST',
-            format: 'custom',
-            headers: 'Key: YOUR_ABUSEIPDB_API_KEY\nAccept: application/json',
-            template: 'ip={{ip_url}}&categories={{abuseipdb_categories}}&comment={{comment_url}}',
-            url: 'https://api.abuseipdb.com/api/v2/report'
-        },
-        slack: {
-            method: 'POST',
-            format: 'custom',
-            headers: '',
-            template: '{"text":"Honeypot detection from {{ip_json}} (severity {{severity}}): {{comment_json}}"}',
-            url: 'https://hooks.slack.com/services/YOUR/WEBHOOK/PATH'
-        },
-        discord: {
-            method: 'POST',
-            format: 'custom',
-            headers: '',
-            template: '{"content":"Honeypot detection from {{ip_json}} (severity {{severity}}): {{comment_json}}"}',
-            url: 'https://discord.com/api/webhooks/YOUR/WEBHOOK-PATH'
-        }
-    };
-
-    document.querySelectorAll('[data-preset]').forEach(function (btn) {
-        btn.addEventListener('click', function () {
-            var p = presets[btn.getAttribute('data-preset')];
-            if (!p) { return; }
-            document.getElementById('wh-method').value = p.method;
-            document.getElementById('wh-format').value = p.format;
-            document.getElementById('wh-headers').value = p.headers;
-            document.getElementById('wh-template').value = p.template;
-            var urlField = document.getElementById('wh-url');
-            if (p.url !== '') {
-                urlField.value = p.url;
-            }
-        });
-    });
-})();
-</script>
-
 <?php
 $content = ob_get_clean();
-include __DIR__ . '/layout.php';
-?>
+require __DIR__ . '/layout.php';

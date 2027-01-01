@@ -25,7 +25,7 @@ final class LogViewerTest extends TestCase
         $this->db->initialize();
         $config = new Config(['rate_limit_per_ip' => 100]);
         $this->logger = new Logger($this->db, $config);
-        $this->viewer = new LogViewer($this->db, $this->logger);
+        $this->viewer = new LogViewer($this->db);
 
         $req1 = $this->createRequest(['ip' => '1.1.1.1', 'uri' => '/?id=1']);
         $this->logger->log($req1, [new DetectionResult([16], 'SQLi', 90, 'SqlInjection')]);
