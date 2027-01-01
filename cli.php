@@ -11,11 +11,13 @@ declare(strict_types=1);
  * Commands:
  *   stats                          Show attack statistics
  *   process-queue                  Send pending reports to API
- *   cleanup [--days=90]            Remove old log entries
+ *   cleanup [--days=N]             Remove log entries older than N days
  *   whitelist-add <ip> [desc]      Add IP to whitelist
  *   whitelist-remove <ip>          Remove IP from whitelist
  *   whitelist-list                 Show all whitelist entries
  *   test-api                       Test API connectivity
+ *   check-update                   Check for new versions
+ *   update [--rollback]            Apply the available update or restore the last backup
  */
 
 if (PHP_SAPI !== 'cli') {
@@ -82,6 +84,10 @@ switch ($command) {
 
     case 'cleanup':
         $days = getOption($argv, '--days', '90');
+        if (!ctype_digit($days) || (int) $days < 1) {
+            fwrite(STDERR, "Error: --days needs a whole number of at least 1, e.g. --days 30\n");
+            exit(1);
+        }
         commandCleanup($db, $config, (int) $days);
         break;
 
@@ -124,9 +130,13 @@ switch ($command) {
     case 'help':
     case '--help':
     case '-h':
-    default:
         showHelp();
         break;
+
+    default:
+        fwrite(STDERR, "Error: Unknown command: {$command}\n");
+        showHelp();
+        exit(1);
 }
 
 exit(0);
@@ -348,7 +358,6 @@ function commandTestApi(Config $config): void
     curl_exec($ch);
     $httpCode = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
     $error = curl_error($ch);
-    curl_close($ch);
 
     if (!empty($error)) {
         echo sprintf("  Connection failed: %s\n", $error);
@@ -365,12 +374,17 @@ function commandTestApi(Config $config): void
 }
 
 /**
- * Extract a --option=value from argv.
+ * Extract "--option=value" or "--option value" from argv.
+ *
+ * An option without a value comes back as an empty string.
  */
 function getOption(array $argv, string $option, string $default): string
 {
-    foreach ($argv as $arg) {
-        if (strpos($arg, $option . '=') === 0) {
+    foreach ($argv as $i => $arg) {
+        if ($arg === $option) {
+            return $argv[$i + 1] ?? '';
+        }
+        if (str_starts_with($arg, $option . '=')) {
             return substr($arg, strlen($option) + 1);
         }
     }
@@ -465,6 +479,10 @@ function commandCheckUpdate(Config $config): void
         exit(1);
     }
 
+    if ($result['error'] !== '') {
+        echo sprintf("  Check failed: %s\n", $result['error']);
+    }
+
     if ($result['available']) {
         echo sprintf("  Latest version:  %s (update available!)\n", $result['latest_version']);
         echo sprintf("  Published:       %s\n", $result['published_at'] !== '' ? substr($result['published_at'], 0, 10) : 'unknown');
@@ -475,10 +493,14 @@ function commandCheckUpdate(Config $config): void
             }
         }
         echo "\n  Run 'php cli.php update' to apply the update.\n";
-    } else {
+    } elseif ($result['error'] === '') {
         echo "  You are running the latest version.\n";
     }
     echo "\n";
+
+    if ($result['error'] !== '') {
+        exit(1);
+    }
 }
 
 function commandUpdate(Config $config, bool $rollback): void
@@ -501,26 +523,21 @@ function commandUpdate(Config $config, bool $rollback): void
     }
 
     $checker = new UpdateChecker($config);
-    $status = $checker->loadStatus();
-
-    // If no recent check, force one
-    if (empty($status['latest_version'])) {
-        echo "Checking for updates...\n";
-        $checkResult = $checker->forceCheck();
-        if (!$checkResult['available']) {
-            echo "Already running the latest version.\n";
-            exit(0);
-        }
-        $status = $checker->loadStatus();
+    echo "Checking for updates...\n";
+    $check = $checker->forceCheck();
+    if ($check['error'] !== '') {
+        echo sprintf("Check failed: %s\n", $check['error']);
     }
-
-    if (!($status['update_available'] ?? false)) {
-        echo "No update available. Run 'php cli.php check-update' first.\n";
+    if (!$check['available']) {
+        if ($check['error'] !== '') {
+            exit(1);
+        }
+        echo "Already running the latest version.\n";
         exit(0);
     }
 
-    $downloadUrl = $status['latest_download_url'] ?? '';
-    $targetVersion = $status['latest_version'] ?? '';
+    $downloadUrl = $check['download_url'];
+    $targetVersion = $check['latest_version'];
 
     if ($downloadUrl === '' || $targetVersion === '') {
         echo "Error: Missing download URL or target version.\n";
@@ -572,14 +589,14 @@ function showHelp(): void
     echo "Commands:\n";
     echo "  stats                          Show attack statistics\n";
     echo "  process-queue                  Send pending reports to API\n";
-    echo "  cleanup [--days=90]            Remove old log entries\n";
+    echo "  cleanup [--days=N]             Remove log entries older than N days (default 90)\n";
     echo "  whitelist-add <ip> [desc]      Add IP to whitelist\n";
     echo "  whitelist-remove <ip>          Remove IP from whitelist\n";
     echo "  whitelist-list                 Show all whitelist entries\n";
     echo "  test-api                       Test API connectivity\n";
     echo "  check-update                   Check for new versions\n";
     echo "  update                         Apply available update\n";
-    echo "  update --rollback              Restore most recent backup\n";
+    echo "  update --rollback              Restore most recent backup and turn auto-update off\n";
     echo "  help                           Show this help message\n";
     echo "\n";
 }
