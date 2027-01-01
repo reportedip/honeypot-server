@@ -4,6 +4,49 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [1.4.4] - 2027-01-01
+
+The largest release so far: reporting, detection, admin panel and the emulated websites have been reworked. Settings and data of existing installations stay as they are.
+
+### Please check after the update
+- **nginx:** the old `config/nginx.conf.example` sent the source code of `index.php` to visitors. If you copied it, replace your configuration with the current example. The self-update does not touch your web server.
+- **Cloudflare with your own `trusted_proxies` list:** add the Cloudflare networks to it. `CF-Connecting-IP` is only believed when the request comes from a trusted network. The default list contains them.
+- **Cron mode:** run `process-queue` as the user PHP runs as. It now also cleans up and installs updates.
+
+### Reporting
+- **No more duplicate reports.** Parallel PHP processes used to send the same waiting entries. Only one process sends at a time now, and all waiting detections of an address go out as one report.
+- **Readable comments:** the most severe finding and its CVE first, then the number of requests with method and path. Passwords, tokens, cookies, e-mail addresses and your own host name are removed.
+- **Nothing is lost when the API refuses the access key or cannot be reached.** Reports stay in the queue, attempts are made at growing intervals of up to one hour. After 48 hours a report expires instead of being sent as a current attack.
+- Private and reserved addresses are never reported, and neither are requests that another website triggers in a visitor's browser.
+- Behind a reverse proxy, a forged `X-Forwarded-For` header can no longer put the blame on someone else.
+- A webhook target that fails three times in a row is paused for 15 minutes.
+
+### Detection
+- **Catalogue of 124 known vulnerabilities:** WordPress core, 71 plugins, 4 themes, Drupal, Joomla and 40 other products such as SharePoint, FortiWeb and Magento. Attacks are reported with their CVE ID. Four entries are listed only, because no attack pattern has been published.
+- Exploit attempts get a plausible answer and their payload is kept as evidence. Nothing is executed.
+- **Fewer false reports:** author pages, login and registration views, comments with a website address, ordinary search terms, analytics cookies, link previews, uptime monitors, feed readers and WordPress pingbacks are no longer reported. A test follows every link of the three emulated systems as such a visitor.
+- Attacks no longer slip through with array parameters, a crawler name in the user agent, a file ending such as `.png` or an unusual order of form fields. Uploaded files are checked.
+- New decoys with traceable credentials: `/.aws/credentials`, `/.git-credentials`, `/.npmrc`, `docker-compose.yml` and the Joomla configuration leak. They are also recognised in HTTP Basic logins and as AWS access keys.
+- Some detections use a more fitting category than before. Check your webhooks if they filter by category.
+
+### Emulated websites
+- WordPress, Drupal and Joomla look like current installations, with matching login and admin area, and advertise one consistent version everywhere: WordPress 7.0.1, Drupal 11.4.12, Joomla 6.2.1, with plugins and themes to match.
+- Headers, redirects, error pages, feeds, sitemaps and APIs follow the real systems. Unknown plugins and themes answer 404, so invented names no longer expose the decoy.
+- Installations without content of their own start with a few pages and news in English or German. Your own content is never changed.
+
+### Admin panel and installer
+- **New panel** in the reportedIP design, for phones and keyboard too: a dashboard that says whether reports arrive and what needs attention, filters and a detail page for every log entry, the vulnerability catalogue, and a page for the whitelist.
+- The dashboard warns when the access key is refused or a proxy is missing in `trusted_proxies`, and names the address to add.
+- **The installer asks for a setup token** from `data/setup-token.txt`, so nobody else can take over a new installation. With a database but no `config.php` the site answers 503 instead of starting the installer again.
+- Panel logins are limited per address or IPv6 /64 network and in total. Parallel attempts no longer get around the limit.
+
+### Operation
+- Captured payloads and honeytokens are deleted after `log_retention_days` like log entries. Payloads are limited to 20 per address and hour and 100 MB in total. Log files are trimmed in web mode as well.
+- Unexpected input no longer ends in an empty page or an error text with class names.
+- PHP 8.5 and 8.6 are supported. The Docker quick start works on Linux, and the image contains the zip extension.
+- `php cli.php cleanup --days 30` works, not only `--days=30`. Invalid values are refused.
+- The unused option `whitelist_own_ip` is gone from the example configuration.
+
 ## [1.4.3] - 2027-01-01
 
 This release only makes the self-update safe. Install it before the next, larger release; installations with auto-update do that on their own.

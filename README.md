@@ -85,9 +85,9 @@ The installer writes `config/config.php`. [`config/config.example.php`](config/c
 | `db_path` | `data/honeypot.sqlite` | SQLite database. Status files, backups and logs go to the same folder |
 | `trusted_proxies` | Cloudflare networks | Networks whose `X-Forwarded-For` and similar headers are believed. Use `[]` without a proxy |
 | `rate_limit_per_ip` | `10` | Log entries per IP address and minute |
-| `category_cooldown_minutes` | `15` | The same IP address is not logged again for the same category within this time |
+| `category_cooldown_minutes` | `15` | The same IP address is not logged again for the same category within this time, unless it attacks another known vulnerability |
 | `report_rate_limit` | `60` | Reports to the API per minute |
-| `report_batch_size` | `10` | Reports per batch in cron mode |
+| `report_batch_size` | `10` | Addresses read from the queue at a time |
 | `queue_mode` | `'web'` | `web` or `cron`, see [Sending reports](#sending-reports) |
 | `log_retention_days` | `90` | Older data is deleted |
 | `tarpit_enabled` | `true` | Answer time-based SQL injection (`SLEEP`, `BENCHMARK` and so on) with a delay |
@@ -104,7 +104,7 @@ The installer writes `config/config.php`. [`config/config.example.php`](config/c
 
 ## Sending reports
 
-**Web mode** (default) needs no setup: after a page has been delivered, the same PHP process sends a few waiting reports. This works on shared hosting.
+**Web mode** (default) needs no setup: after a page has been delivered, the same PHP process sends waiting reports for up to ten seconds. This works on shared hosting.
 
 **Cron mode** suits busy installations. Set `'queue_mode' => 'cron'` and add a cron job for the user PHP runs as:
 
@@ -112,7 +112,9 @@ The installer writes `config/config.php`. [`config/config.example.php`](config/c
 */5 * * * * php /var/www/honeypot-server/cli.php process-queue > /dev/null 2>&1
 ```
 
-In both modes the same run deletes old data, trims the log files and checks for updates.
+In both modes only one process sends at a time, and all waiting detections of an address become one report. The same run deletes old data, trims the log files and checks for updates.
+
+If the API refuses the access key or cannot be reached, reports stay in the queue and are sent later. The pause between attempts grows to at most one hour. After 48 hours a report expires, because it would no longer describe a current attack. The dashboard shows when something is wrong.
 
 When the API refuses a report because the address belongs to a verified crawler or is exempt for another reason, the honeypot puts it on the local whitelist for 7 days. Entries you add yourself never expire.
 
@@ -138,15 +140,17 @@ In Docker the update lives in the container. After recreating it, build the imag
 
 - Injection: SQL, cross-site scripting, code, path traversal, server-side request forgery, encoding tricks
 - Logins: brute force, credential stuffing, user enumeration, password reset abuse
-- Known vulnerabilities in the CMS, its plugins and themes, and in foreign software such as Tomcat, Jenkins or VPN appliances
+- Known vulnerabilities in the CMS, its plugins and themes, and in foreign software such as SharePoint or VPN appliances, reported with their CVE ID. The admin panel lists the whole catalogue
 - Uploads of malware and calls of webshells
 - Searches for backups, configuration files and version numbers
 - Spam in comments, forms, registrations and trackbacks
 - Tools and bots by their headers and behaviour
 
+**Leaves ordinary visitors alone.** People, search engines, feed readers, uptime monitors, link previews and WordPress pingbacks are not reported. A test checks this on all three systems.
+
 **Keeps attackers busy.**
 
-- **Honeytokens:** Fake `.env`, `.git/config` and phpMyAdmin pages contain credentials made for that one visitor. Whoever uses them later, from any address, is an attacker beyond doubt.
+- **Honeytokens:** Fake `.env`, `.git/config`, `.git-credentials`, `.aws/credentials`, `.npmrc`, `docker-compose.yml` and phpMyAdmin pages contain credentials made for that one visitor. Whoever uses them later, from any address, is an attacker beyond doubt.
 - **Fake admin area:** Some logins succeed. Uploaded plugins and themes are stored as evidence and never run.
 - **Webshell and database logins:** Known webshell names and database tools answer, and record what is entered.
 - **Spider trap:** Paths that only appear in `robots.txt`, in the sitemap or in a hidden link. Only a bot that ignores the rules gets there.

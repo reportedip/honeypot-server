@@ -78,7 +78,7 @@ Custom headers configured on the webhook override the defaults (e.g. a custom `C
     {
       "analyzer": "SqlInjection",
       "categories": [16, 45],
-      "category_names": ["SQL Injection", "Code Injection"],
+      "category_names": ["SQL Injection", "WP Database Injection"],
       "comment": "SQL injection attempt detected: ...",
       "severity": 85
     }
