@@ -36,7 +36,7 @@ final class ReportComment
         '/((?:passw(?:or)?d|pwd|secret|token|api[_-]?key|authorization|cookie|sess(?:ion)?[_-]?id|nonce|wordpress_)[\w-]{0,64}'
             . '|(?<![a-z])pass(?![a-z]))(["\'\]]*\s*[=:]\s*)'
             . '(?:"[^"]*"?|\'[^\']*\'?|(?:(?:Basic|Bearer)\s+)?[^\s&;,"\')]+)/i' => '$1$2[redacted]',
-        '/[\w.+%-]+(?:@|%40)[\w-]+(?:\.[\w-]+)+/u' => '[email]',
+        '/[\w.+%-]{1,64}(?:@|%40)[\w-]{1,63}(?:\.[\w-]{1,63}){1,8}/u' => '[email]',
         // JWT, honeytokens, AWS keys, hashes, other long random strings
         '/\beyJ[\w-]+\.[\w-]+(?:\.[\w-]*)?/' => '[redacted]',
         '/HPt[0-9a-f]{16}|AKIA[0-9A-Z]{16}|[0-9a-f]{32,}/i' => '[redacted]',

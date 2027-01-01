@@ -29,11 +29,11 @@ final class SsrfAnalyzer implements AnalyzerInterface
         $maxScore = 0;
 
         $targets = ['path' => $request->getPath()];
-        foreach ($request->getFlatQuery() as $name => $value) {
+        foreach (RequestInput::query($request) as $name => $value) {
             $targets["query param '{$name}'"] = '?' . $name . '=' . $value;
         }
-        foreach ($request->getFlatPost() as $name => $value) {
-            $targets["POST field '{$name}'"] = RequestInput::excerpt($value);
+        foreach (RequestInput::post($request) as $name => $value) {
+            $targets["POST field '{$name}'"] = $value;
         }
         // An address has no spaces; a comment or search that mentions localhost does.
         $targets = array_filter($targets, static fn (string $v): bool => preg_match('/\s/', trim($v)) !== 1);
@@ -62,7 +62,7 @@ final class SsrfAnalyzer implements AnalyzerInterface
 
         // Additional check: URL-valued parameters pointing to internal resources
         $urlParamNames = ['url', 'redirect', 'next', 'target', 'dest', 'return', 'goto', 'link', 'proxy', 'site', 'path', 'uri', 'callback'];
-        foreach ($request->getFlatQuery() as $key => $val) {
+        foreach (RequestInput::query($request) as $key => $val) {
             if (in_array(strtolower((string) $key), $urlParamNames, true) && $val !== '') {
                 $decodedVal = urldecode($val);
                 if ($this->isInternalUrl($decodedVal)) {

@@ -35,6 +35,8 @@ final class Honeytoken
     /** Regex that extracts candidate honeytoken values from a request string. */
     private const EXTRACT_REGEX = '/HPt[0-9a-f]{16}/';
 
+    private const MAX_CANDIDATES = 200;
+
     /** AWS key IDs are written in A-Z and 2-7 only, so these four digits need a stand-in. */
     private const AWS_DIGITS = ['0' => 'W', '1' => 'X', '8' => 'Y', '9' => 'Z'];
 
@@ -118,7 +120,8 @@ final class Honeytoken
             return null;
         }
 
-        $candidates = array_unique($matches[0]);
+        // Every candidate costs a query; nobody replays hundreds of stolen tokens
+        $candidates = array_slice(array_unique($matches[0]), 0, self::MAX_CANDIDATES);
 
         foreach ($candidates as $candidate) {
             try {

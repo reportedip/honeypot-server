@@ -34,7 +34,7 @@ final class FormSpamAnalyzer implements AnalyzerInterface
             return null;
         }
 
-        $postData = $request->getFlatPost();
+        $postData = RequestInput::post($request);
         if (empty($postData)) {
             return null;
         }
@@ -63,18 +63,20 @@ final class FormSpamAnalyzer implements AnalyzerInterface
 
         // Analyze all text fields
         $combinedText = '';
-        foreach ($postData as $key => $value) {
-            if (!is_string($value) || $value === '') {
+        foreach ($request->getFlatPost() as $key => $fullValue) {
+            // Check for excessively long field values
+            $length = mb_strlen($fullValue);
+            if ($length > self::MAX_FIELD_LENGTH) {
+                $findings[] = sprintf('Excessively long form field "%s" (%d chars)', $key, $length);
+                $spamScore += 15;
+            }
+
+            $value = $postData[$key];
+            if ($value === '') {
                 continue;
             }
 
-            $combinedText .= ' ' . RequestInput::excerpt($value);
-
-            // Check for excessively long field values
-            if (mb_strlen($value) > self::MAX_FIELD_LENGTH) {
-                $findings[] = sprintf('Excessively long form field "%s" (%d chars)', $key, mb_strlen($value));
-                $spamScore += 15;
-            }
+            $combinedText .= ' ' . $value;
 
             // Check for HTML/BBCode in non-HTML fields
             if ($key !== 'content' && $key !== 'body' && $key !== 'message' && $key !== 'description') {
@@ -165,19 +167,8 @@ final class FormSpamAnalyzer implements AnalyzerInterface
      */
     private function nonAsciiRatio(string $text): float
     {
-        $total = mb_strlen($text);
-        if ($total === 0) {
-            return 0.0;
-        }
+        $ascii = strlen((string) preg_replace('/[\x80-\xFF]+/', '', $text));
 
-        $asciiCount = 0;
-        for ($i = 0; $i < $total; $i++) {
-            $char = mb_substr($text, $i, 1);
-            if (strlen($char) === 1) {
-                $asciiCount++;
-            }
-        }
-
-        return 1.0 - ($asciiCount / $total);
+        return 1.0 - $ascii / max(1, mb_strlen($text));
     }
 }

@@ -78,7 +78,7 @@ final class PathScanningAnalyzer implements AnalyzerInterface
             '/\/wp-cron\.php$/i' => ['WordPress system file probe', 50],
             '/\/server-(status|info)$/i' => ['Server status page probe', 55],
             // security.txt, ACME and app links live under .well-known, scripts do not.
-            '/\/\.well-known\/.*\.(?:php\d?|phtml|phar|aspx?|jsp|cgi|pl|sh)$/i' => ['Script under .well-known', 65],
+            '/\/\.well-known\/.{0,1000}\.(?:php\d?|phtml|phar|aspx?|jsp|cgi|pl|sh)$/i' => ['Script under .well-known', 65],
             '/\/(crossdomain\.xml|clientaccesspolicy\.xml)$/i' => ['Policy file probe', 40],
             '/\/actuator(\/|$)|^\/(?:api\/(?:v\d\/)?|minio\/)?(healthz?|healthcheck|metrics|prometheus)(\/|$)/i'
                 => ['Application monitoring endpoint probe', 55],

@@ -92,9 +92,9 @@ final class JavaScriptInjectionAnalyzer implements AnalyzerInterface
 
     /** Template injection patterns for Angular, Vue, React. */
     private const TEMPLATE_INJECTION_PATTERNS = [
-        '/\{\{.*?constructor.*?constructor/is',
-        '/\{\{.*?constructor\s*\(\s*[\'"].*?[\'"].*?\)\s*\(\s*\)/is',
-        '/\{\{.*?\.constructor\s*\(/is',
+        '/\{\{.{0,300}?constructor.{0,300}?constructor/is',
+        '/\{\{.{0,300}?constructor\s*\(\s*[\'"]/is',
+        '/\{\{.{0,300}?\.constructor\s*\(/is',
         '/ng-app\s*=/i',
         '/ng-init\s*=/i',
         '/ng-click\s*=/i',
@@ -107,7 +107,7 @@ final class JavaScriptInjectionAnalyzer implements AnalyzerInterface
         '/@click\s*=/i',
         '/@load\s*=/i',
         '/dangerouslySetInnerHTML/i',
-        '/\$\{.*?constructor/is',
+        '/\$\{.{0,300}?constructor/is',
     ];
 
     /** Node.js specific patterns. */
@@ -245,7 +245,7 @@ final class JavaScriptInjectionAnalyzer implements AnalyzerInterface
 
         $targets += RequestInput::parameters($request);
 
-        $body = RequestInput::excerpt($request->getBody());
+        $body = RequestInput::body($request);
         if ($body !== '' && empty($request->getFlatPost())) {
             $targets['request body'] = $body;
         }

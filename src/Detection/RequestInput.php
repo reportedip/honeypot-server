@@ -14,9 +14,26 @@ final class RequestInput
     /** Bytes of one value that the regex analyzers search; keeps a 1 MB form from taking 200 ms. */
     private const INSPECTED_BYTES = 16384;
 
+    /** The same for all query and POST values together: a form may have a thousand fields. */
+    private const INSPECTED_BYTES_TOTAL = 65536;
+
     /**
-     * Start and end of a long value. Both, because padding in front of a payload
-     * is the usual way around a size limit.
+     * Traces of a payload that are looked for in the parts no regex sees. Plain
+     * lowercase text, which takes milliseconds even for the largest request.
+     */
+    private const MARKERS = [
+        '../', '..\\', '/etc/passwd', 'php://', '<?php', '<script', '<!entity', 'onerror=', '${jndi:', '__proto__',
+        'information_schema', 'load_file(', 'sleep(', 'benchmark(', '/**/', 'eval(', 'system(', 'exec(', 'base64_decode(',
+    ];
+    private const UNION_SELECT = '/union\s{1,20}(?:all\s{1,20})?select/';
+    private const MARKER_CONTEXT_BYTES = 600;
+
+    /** @var \WeakMap<Request, array<string, string|array<string, string>>>|null What was cut already, per request. */
+    private static ?\WeakMap $cut = null;
+
+    /**
+     * Start and end of a long value, and the surroundings of every marker in
+     * between. Padding around a payload is the usual way around a size limit.
      */
     public static function excerpt(string $value): string
     {
@@ -24,7 +41,35 @@ final class RequestInput
 
         return strlen($value) <= self::INSPECTED_BYTES
             ? $value
-            : substr($value, 0, $half) . "\n" . substr($value, -$half);
+            : substr($value, 0, $half) . "\n" . self::aroundMarkers(substr($value, $half, -$half)) . substr($value, -$half);
+    }
+
+    /**
+     * The raw body, cut like a long value.
+     */
+    public static function body(Request $request): string
+    {
+        return self::once($request, 'body', static fn (): string => self::excerpt($request->getBody()));
+    }
+
+    /**
+     * Query values as the analyzers search them.
+     *
+     * @return array<string, string>
+     */
+    public static function query(Request $request): array
+    {
+        return self::once($request, 'query', static fn (): array => self::cutAll($request->getFlatQuery()));
+    }
+
+    /**
+     * POST values as the analyzers search them.
+     *
+     * @return array<string, string>
+     */
+    public static function post(Request $request): array
+    {
+        return self::once($request, 'post', static fn (): array => self::cutAll($request->getFlatPost()));
     }
 
     /**
@@ -35,14 +80,81 @@ final class RequestInput
     public static function parameters(Request $request): array
     {
         $targets = [];
-        foreach ($request->getFlatQuery() as $key => $value) {
-            $targets["query param '{$key}'"] = self::excerpt($value);
+        foreach (self::query($request) as $key => $value) {
+            $targets["query param '{$key}'"] = $value;
         }
-        foreach ($request->getFlatPost() as $key => $value) {
-            $targets["POST field '{$key}'"] = self::excerpt($value);
+        foreach (self::post($request) as $key => $value) {
+            $targets["POST field '{$key}'"] = $value;
         }
 
         return $targets;
+    }
+
+    /**
+     * Cut every value, and all of them together. Short values come first, so a
+     * payload cannot hide behind a few large fields. What exceeds the total is
+     * searched for markers only.
+     *
+     * @param array<string, string> $values
+     * @return array<string, string>
+     */
+    private static function cutAll(array $values): array
+    {
+        $lengths = array_map('strlen', $values);
+        asort($lengths);
+        $total = 0;
+        foreach (array_keys($lengths) as $name) {
+            if ($total < self::INSPECTED_BYTES_TOTAL) {
+                $values[$name] = self::excerpt($values[$name]);
+            } else {
+                $values[$name] = $total < 2 * self::INSPECTED_BYTES_TOTAL ? self::aroundMarkers($values[$name]) : '';
+            }
+            $total += strlen($values[$name]);
+        }
+
+        return $values;
+    }
+
+    /**
+     * The surroundings of the first occurrence of every marker, one per line.
+     */
+    private static function aroundMarkers(string $value): string
+    {
+        $lower = strtolower($value);
+        $found = [];
+        foreach (self::MARKERS as $marker) {
+            $found[] = strpos($lower, $marker);
+        }
+        if (preg_match(self::UNION_SELECT, $lower, $match, PREG_OFFSET_CAPTURE) === 1) {
+            $found[] = $match[0][1];
+        }
+        $found = array_filter($found, 'is_int');
+        sort($found);
+
+        $text = '';
+        $end = 0;
+        foreach ($found as $offset) {
+            $start = max($end, $offset - intdiv(self::MARKER_CONTEXT_BYTES, 4));
+            $end = max($end, $offset + self::MARKER_CONTEXT_BYTES);
+            $text .= substr($value, $start, $end - $start) . "\n";
+        }
+
+        return $text;
+    }
+
+    /**
+     * @template T of string|array<string, string>
+     * @param \Closure(): T $cut
+     * @return T
+     */
+    private static function once(Request $request, string $part, \Closure $cut): string|array
+    {
+        self::$cut ??= new \WeakMap();
+        $parts = self::$cut[$request] ?? [];
+        $parts[$part] ??= $cut();
+        self::$cut[$request] = $parts;
+
+        return $parts[$part];
     }
 
     /**

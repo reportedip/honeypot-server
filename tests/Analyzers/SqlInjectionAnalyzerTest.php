@@ -142,4 +142,15 @@ final class SqlInjectionAnalyzerTest extends TestCase
         ]);
         $this->t->assertNotNull($this->analyzer->analyze($request));
     }
+
+    public function testDetectsLoginBypassWithAConstant(): void
+    {
+        $analyzer = new SqlInjectionAnalyzer();
+        foreach (["' or true-- ", "') OR 1 -- -", "' || true#", '" and not false/*'] as $value) {
+            $this->t->assertNotNull($analyzer->analyze($this->createRequest(['uri' => '/?id=1' . rawurlencode($value)])), $value);
+        }
+        foreach (["it's 'good' or not, true", "'yes' or true story -- he said"] as $value) {
+            $this->t->assertNull($analyzer->analyze($this->createRequest(['uri' => '/?s=' . rawurlencode($value)])), $value);
+        }
+    }
 }

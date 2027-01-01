@@ -82,7 +82,7 @@ final class HeaderAnomalyAnalyzer implements AnalyzerInterface
 
         // Check for Connection header manipulation
         $connection = $request->getHeader('Connection');
-        if ($connection !== null && preg_match('/keep-alive.*?,.*?keep-alive/i', $connection)) {
+        if ($connection !== null && preg_match('/keep-alive.{0,100}?,.{0,100}?keep-alive/i', $connection)) {
             $findings[] = 'Connection header manipulation detected';
             $maxScore = max($maxScore, 35);
         }

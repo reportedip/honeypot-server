@@ -51,7 +51,7 @@ final class PatternLibrary
             '#/\*!\d*|/\*\*/(?!\*)|[\w)\'"]/\*[^*]{1,40}\*/[\w(\'"]#',
             '/[\'"][\s);]*--[\s+\-]*$/',
             '/\d\)*(?:--|;--)[\s+\-]*$/',
-            '/\b(?:null|select\b[^\r\n]*\bfrom)\b[^\r\n]*--[\s+\-]*$/i',
+            '/\b(?:null|select\b[^\r\n]{0,200}?\bfrom)\b[^\r\n]{0,200}--[\s+\-]{0,50}$/i',
 
             // Error-based injection
             '/\bhaving\b\s+\d+\s*[=<>]/i',
@@ -70,8 +70,10 @@ final class PatternLibrary
             '/\bgroup_concat\s*\(/i',
 
             // Breaking out of a quoted value (callers also pass the decoded input)
-            '/[\'"]\s*\)*\s*(?:\b(?:or|and)\b|\|\||&&)\s*\(*\s*[\w\'"@.]+\s*[\'"]?\s*(?:=|<|>|\b(?:r?like|between)\s*[\'"\d])/i',
-            '/[\d\'")]\s*\)*\s+(?:or|and)\s+[\w\'"]+\s*[=<>]+\s*(?:cast|convert|\()/i',
+            '/[\'"][\s)]*(?:\b(?:or|and)\b|\|\||&&)[\s(]*[\w\'"@.]{1,64}\s*(?:[\'"]\s*)?(?:=|<|>|\b(?:r?like|between)\s*[\'"\d])/i',
+            // A true or false value on its own needs the comment that cuts off the rest of the query
+            '/[\'"][\s)]*(?:\b(?:or|and)\b|\|\||&&)[\s(]*(?:not\s+)?(?:true|false|\d{1,9})[\s;)]*(?:--|#|\/\*)/i',
+            '/[\d\'")][\s)]{0,20}\s(?:or|and)\s+[\w\'"]{1,64}\s*[=<>]+\s*(?:cast|convert|\()/i',
             '/[=<>,(|+]\s*\(\s*select\b|\b(?:or|and|not|in|exists)\s*\(\s*select\b[^)]*(?:[@(=\d]|\bfrom\b)/i',
             '/\bselect\b.{1,200}?\bfrom\s+`?\w+_\w+/is',
 
@@ -106,7 +108,7 @@ final class PatternLibrary
             '/<\s*\/\s*script\s*>/i',
 
             // Event handler injection
-            '/\bon\w+\s*=\s*["\']?[^"\']*(?:alert|confirm|prompt|eval|function|javascript)/i',
+            '/\bon\w+\s*=\s*["\']?[^"\']{0,100}(?:alert|confirm|prompt|eval|function|javascript)/i',
             '/\bonerror\s*=/i',
             '/\bonload\s*=/i',
             '/\bonmouseover\s*=/i',
@@ -123,15 +125,15 @@ final class PatternLibrary
 
             // Data URI with script content
             '/data\s*:\s*text\/html/i',
-            '/data\s*:\s*[^;]*;base64/i',
+            '/data\s*:\s*[^;]{0,100};base64/i',
 
             // SVG-based XSS
-            '/<\s*svg[\s\/].*?on\w+\s*=/is',
+            '/<\s*svg[\s\/].{0,300}?on\w{1,30}\s*=/is',
             '/<\s*svg\s/i',
 
             // IMG-based XSS
-            '/<\s*img[^>]+on\w+\s*=/i',
-            '/<\s*img[^>]+src\s*=\s*["\']?\s*x/i',
+            '/<\s*img[^>]{1,300}on\w{1,30}\s*=/i',
+            '/<\s*img[^>]{1,300}src\s*=\s*["\']?\s*x/i',
 
             // Iframe injection
             '/<\s*iframe/i',
@@ -144,8 +146,8 @@ final class PatternLibrary
             '#\bsetInterval\s*\(\s*["\'\/]#i',
 
             // Template injection
-            '/\{\{.*?\}\}/s',
-            '/\$\{.*?\}/s',
+            '/\{\{.{0,300}?\}\}/s',
+            '/\$\{.{0,300}?\}/s',
 
             // Object/embed/applet tags
             '/<\s*object[\s>]/i',
@@ -552,14 +554,14 @@ final class PatternLibrary
             '/\/wp-content\/plugins\/contact-form-7\/readme\.txt/i',
 
             // WordPress - Direct PHP execution in uploads
-            '/\/wp-content\/uploads\/.*\.php/i',
+            '/\/wp-content\/uploads\/.{0,1000}\.php/i',
 
             // WordPress - Theme shell upload targets
             '/\/wp-content\/themes\/[^\/]+\/404\.php/i',
 
             // WordPress - TimThumb
-            '/\/wp-content\/themes\/.*timthumb/i',
-            '/\/wp-content\/plugins\/.*timthumb/i',
+            '/\/wp-content\/themes\/.{0,1000}timthumb/i',
+            '/\/wp-content\/plugins\/.{0,1000}timthumb/i',
 
             // WordPress - Gravity Forms
             '/\/wp-content\/plugins\/gravityforms/i',
@@ -568,11 +570,11 @@ final class PatternLibrary
             '/\/wp-content\/debug\.log/i',
 
             // Drupal - Drupalgeddon (CVE-2018-7600)
-            '/\/user\/register\?.*element_parents.*ajax_form/i',
-            '/\/user\/password\?.*[\[\]]/i',
+            '/\/user\/register\?.{0,300}element_parents.{0,300}ajax_form/i',
+            '/\/user\/password\?.{0,1000}[\[\]]/i',
 
             // Drupal - Drupalgeddon 2 (CVE-2019-6340)
-            '/\/node\/\d+\?.*_format=hal_json/i',
+            '/\/node\/\d+\?.{0,1000}_format=hal_json/i',
             '/\/_format=hal_json/i',
 
             // Drupal - Module scanning
@@ -586,7 +588,7 @@ final class PatternLibrary
             '/\/components\/com_fields/i',
 
             // Joomla - Libraries
-            '/\/libraries\/joomla\/.*\.php/i',
+            '/\/libraries\/joomla\/.{0,1000}\.php/i',
 
             // Joomla - com_media
             '/\/components\/com_media\/helpers/i',
@@ -693,8 +695,8 @@ final class PatternLibrary
             '/\bcheap\s*(meds|medication|pills|drugs)/i',
             '/\bbuy\s*(followers|likes|views)/i',
             '/\bfree\s*(iphone|ipad|gift\s*card|money)/i',
-            '/\b(make|earn)\s*\$?\d+.*?(day|hour|week|month)/i',
-            '/\bwork\s*from\s*home.*?\$\d+/i',
+            '/\b(make|earn)\s*\$?\d{1,10}.{0,100}?(day|hour|week|month)/i',
+            '/\bwork\s*from\s*home.{0,100}?\$\d/i',
             '/\bweight\s*loss\s*(pill|supplement|miracle)/i',
             '/\bsex(ual)?\s*(enhancement|pill|supplement)/i',
             '/\benlarge(ment)?\s*(pill|supplement)/i',
@@ -727,14 +729,14 @@ final class PatternLibrary
             '/class%2emodule%2eclassLoader/i',
 
             // ThinkPHP RCE
-            '/index\.php\?s=\/Index\/.*\\\\think/i',
+            '/index\.php\?s=\/Index\/.{0,300}\\\\think/i',
             '/invokefunction/i',
 
             // PHPUnit RCE (CVE-2017-9841)
             '/vendor\/phpunit\/phpunit\/src\/Util\/PHP\/eval-stdin\.php/i',
 
             // Apache Struts (CVE-2017-5638)
-            '/%\{.*?\}/i',
+            '/%\{.{0,300}?\}/i',
 
             // Shellshock (CVE-2014-6271)
             '/\(\)\s*\{\s*:;\s*\}\s*;/i',
@@ -759,10 +761,10 @@ final class PatternLibrary
             // Exchange ProxyShell/ProxyLogon
             '/\/autodiscover\/autodiscover\.json/i',
             '/\/mapi\/nspi/i',
-            '/\/ecp\/.*\.js/i',
+            '/\/ecp\/.{0,300}\.js/i',
 
             // Atlassian Confluence OGNL (CVE-2022-26134)
-            '/\$\{.*?Runtime.*?exec/i',
+            '/\$\{.{0,300}?Runtime.{0,300}?exec/i',
         ];
     }
 
@@ -798,7 +800,7 @@ final class PatternLibrary
             '/base64_decode\s*\(\s*["\'][A-Za-z0-9+\/=]{20,}/i',
 
             // PHP code in various parameters
-            '/\bphp\s*\/\/.*?(eval|exec|system|passthru)/i',
+            '/\bphp\s*\/\/.{0,200}?(eval|exec|system|passthru)/i',
 
             // File write/upload indicators
             '/file_put_contents\s*\(/i',
@@ -813,9 +815,9 @@ final class PatternLibrary
             '/\/bin\/(bash|sh|zsh|csh|ksh)/i',
             '/\bnc\s+-[elp]/i',
             '/\bncat\s/i',
-            '/\bpython[\d.]*\s+-c\b.*?(import|socket|subprocess)/i',
-            '/\bperl\s+-\w*e\b.*?(socket|exec)/i',
-            '/\bruby\s+-\w*e\b.*?(socket|exec)/i',
+            '/\bpython[\d.]*\s+-c\b.{0,200}?(import|socket|subprocess)/i',
+            '/\bperl\s+-\w*e\b.{0,200}?(socket|exec)/i',
+            '/\bruby\s+-\w*e\b.{0,200}?(socket|exec)/i',
         ];
     }
 

@@ -127,19 +127,11 @@ final class AjaxEndpointAbuseAnalyzer implements AnalyzerInterface
             $maxScore = max($maxScore, 55);
 
             // Check POST data for suspicious content
-            $postData = $request->getFlatPost();
-            $body = $request->getBody();
-
-            if (!empty($postData) || $body !== '') {
-                $allValues = $body . ' ' . implode(' ', $postData);
-
-                $sqlPatterns = PatternLibrary::sqlInjectionPatterns();
-                foreach ($sqlPatterns as $pattern) {
-                    if (preg_match($pattern, $allValues)) {
-                        $findings[] = 'SQL injection payload in admin-post.php data';
-                        $maxScore = max($maxScore, 80);
-                        break;
-                    }
+            foreach ([RequestInput::body($request), ...array_values(RequestInput::post($request))] as $value) {
+                if ($value !== '' && $this->containsSqlInjection($value)) {
+                    $findings[] = 'SQL injection payload in admin-post.php data';
+                    $maxScore = max($maxScore, 80);
+                    break;
                 }
             }
 
@@ -168,23 +160,24 @@ final class AjaxEndpointAbuseAnalyzer implements AnalyzerInterface
      */
     private function checkSqlInjectionInParams(Request $request, array &$findings, int &$maxScore): void
     {
-        $sqlPatterns = PatternLibrary::sqlInjectionPatterns();
-
         foreach (RequestInput::parameters($request) as $label => $value) {
-            if (strlen($value) < 4) {
-                continue;
-            }
-
-            $decoded = urldecode($value);
-
-            foreach ($sqlPatterns as $pattern) {
-                if (preg_match($pattern, $value) || preg_match($pattern, $decoded)) {
-                    $findings[] = sprintf('SQL injection in AJAX %s', $label);
-                    $maxScore = max($maxScore, 80);
-                    return;
-                }
+            if (strlen($value) >= 4 && ($this->containsSqlInjection($value) || $this->containsSqlInjection(urldecode($value)))) {
+                $findings[] = sprintf('SQL injection in AJAX %s', $label);
+                $maxScore = max($maxScore, 80);
+                return;
             }
         }
+    }
+
+    private function containsSqlInjection(string $value): bool
+    {
+        foreach (PatternLibrary::sqlInjectionPatterns() as $pattern) {
+            if (preg_match($pattern, $value) === 1) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**

@@ -162,7 +162,7 @@ final class ResourceExhaustionAnalyzer implements AnalyzerInterface
 
     private function checkXmlEntityExpansion(Request $request, array &$findings, int &$maxScore): void
     {
-        $body = RequestInput::excerpt($request->getBody());
+        $body = RequestInput::body($request);
         if ($body === '') {
             return;
         }

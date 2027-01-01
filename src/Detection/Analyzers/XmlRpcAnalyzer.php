@@ -8,6 +8,7 @@ use ReportedIp\Honeypot\Core\Request;
 use ReportedIp\Honeypot\Detection\AnalyzerInterface;
 use ReportedIp\Honeypot\Detection\DetectionResult;
 use ReportedIp\Honeypot\Detection\PatternLibrary;
+use ReportedIp\Honeypot\Detection\RequestInput;
 
 /**
  * Detects XML-RPC abuse targeting WordPress xmlrpc.php.
@@ -19,6 +20,9 @@ use ReportedIp\Honeypot\Detection\PatternLibrary;
 final class XmlRpcAnalyzer implements AnalyzerInterface
 {
     private const MAX_PAYLOAD_SIZE = 10240; // 10KB
+
+    /** A pingback holds two URLs. */
+    private const MAX_PINGBACK_BYTES = 4096;
 
     public function getName(): string
     {
@@ -47,8 +51,8 @@ final class XmlRpcAnalyzer implements AnalyzerInterface
             $findings[] = 'POST request to xmlrpc.php';
             $maxScore = max($maxScore, 60);
 
-            $body = $request->getBody();
-            $bodyLength = strlen($body);
+            $body = RequestInput::body($request);
+            $bodyLength = strlen($request->getBody());
 
             // Check for large payloads (potential DoS)
             if ($bodyLength > self::MAX_PAYLOAD_SIZE) {
@@ -77,7 +81,7 @@ final class XmlRpcAnalyzer implements AnalyzerInterface
             // Check for system.multicall (amplification)
             if (stripos($body, 'system.multicall') !== false) {
                 // Count the number of methodCall elements
-                $callCount = substr_count(strtolower($body), '<methodcall>');
+                $callCount = substr_count(strtolower($request->getBody()), '<methodcall>');
                 if ($callCount > 1) {
                     $findings[] = sprintf('system.multicall with %d method calls (amplification)', $callCount);
                     $maxScore = max($maxScore, 85);
@@ -137,6 +141,7 @@ final class XmlRpcAnalyzer implements AnalyzerInterface
             . '\s*<param>\s*<value>\s*<string>\s*(https?://[^<\s]+)\s*</string>\s*</value>\s*</param>'
             . '\s*</params>\s*</methodCall>\s*$#i';
         if (!$request->isPost()
+            || strlen($request->getBody()) > self::MAX_PINGBACK_BYTES
             || !preg_match('#\bWordPress/\d#', $request->getUserAgent())
             || !preg_match($call, $request->getBody(), $m)) {
             return false;

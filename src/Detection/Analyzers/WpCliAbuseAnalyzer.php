@@ -73,7 +73,7 @@ final class WpCliAbuseAnalyzer implements AnalyzerInterface
         }
 
         $path = strtolower($request->getPath());
-        $body = RequestInput::excerpt($request->getBody());
+        $body = RequestInput::body($request);
         $postData = $request->getFlatPost();
 
         // Only trigger on admin-ajax.php or wp-admin POST requests
@@ -157,7 +157,7 @@ final class WpCliAbuseAnalyzer implements AnalyzerInterface
             '/s:\d+:"[^"]*";/i',    // String: s:4:"test";
         ];
 
-        $bodyAndValues = $body . ' ' . implode(' ', $postData);
+        $bodyAndValues = $body . ' ' . implode(' ', RequestInput::post($request));
         foreach ($serializedPatterns as $pattern) {
             if (preg_match($pattern, $bodyAndValues)) {
                 $findings[] = 'PHP serialized object detected (object injection)';

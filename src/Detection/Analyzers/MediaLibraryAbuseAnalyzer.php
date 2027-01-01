@@ -41,7 +41,7 @@ final class MediaLibraryAbuseAnalyzer implements AnalyzerInterface
         }
 
         // Access to PHP files under /wp-content/uploads/ (webshell indicator)
-        if (preg_match('/\/wp-content\/uploads\/.*\.php/i', $pathLower)) {
+        if (preg_match('/\/wp-content\/uploads\/.{0,1000}\.php/i', $pathLower)) {
             $findings[] = 'PHP file access in upload directory (webshell indicator)';
             $maxScore = max($maxScore, 70);
         }
@@ -88,7 +88,7 @@ final class MediaLibraryAbuseAnalyzer implements AnalyzerInterface
             $maxScore = max($maxScore, 55);
 
             // PHP file under Drupal files directory
-            if (preg_match('/\/sites\/default\/files\/.*\.php/i', $pathLower)) {
+            if (preg_match('/\/sites\/default\/files\/.{0,1000}\.php/i', $pathLower)) {
                 $findings[] = 'PHP file access in Drupal files directory (webshell indicator)';
                 $maxScore = max($maxScore, 70);
             }

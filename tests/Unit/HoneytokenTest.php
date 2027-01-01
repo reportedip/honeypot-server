@@ -107,4 +107,16 @@ final class HoneytokenTest extends TestCase
         $result = $this->honeytoken->detectReuse('pwd=' . $fake, '10.0.0.2');
         $this->t->assertNull($result);
     }
+
+    public function testThousandsOfMadeUpTokensStayCheap(): void
+    {
+        $haystack = $this->honeytoken->issue('api_key', '9.9.9.9', '/.env');
+        for ($i = 0; $i < 200_000; $i++) {
+            $haystack .= sprintf(' HPt%016x', $i);
+        }
+        $start = microtime(true);
+        $this->t->assertNotNull($this->honeytoken->detectReuse($haystack, '10.0.0.2'));
+        $this->t->assertNull($this->honeytoken->detectReuse(substr($haystack, 20), '10.0.0.2'));
+        $this->t->assertTrue(microtime(true) - $start < 1, (microtime(true) - $start) . ' s');
+    }
 }

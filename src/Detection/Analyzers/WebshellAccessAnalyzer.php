@@ -51,7 +51,7 @@ final class WebshellAccessAnalyzer implements AnalyzerInterface
 
         // Executable dropped into an uploads/media directory — classic post-upload check.
         if ($findings === [] && preg_match(
-            '#/(wp-content/uploads|uploads|images|media|files|tmp|cache)/.*\.(php\d?|phtml|phar|pht|asp|aspx|jsp|jspx|cgi)$#i',
+            '#/(wp-content/uploads|uploads|images|media|files|tmp|cache)/.{0,1000}\.(php\d?|phtml|phar|pht|asp|aspx|jsp|jspx|cgi)$#i',
             $path
         )) {
             $findings[] = 'Executable script in an upload/media directory';

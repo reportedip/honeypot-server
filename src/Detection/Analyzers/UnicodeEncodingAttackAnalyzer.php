@@ -162,7 +162,7 @@ final class UnicodeEncodingAttackAnalyzer implements AnalyzerInterface
             $targets["query key '{$key}'"] = (string) $key;
         }
 
-        $body = RequestInput::excerpt($request->getBody());
+        $body = RequestInput::body($request);
         if ($body !== '') {
             $targets['request body'] = $body;
         }

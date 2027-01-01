@@ -7,6 +7,7 @@ namespace ReportedIp\Honeypot\Detection\Analyzers;
 use ReportedIp\Honeypot\Core\Request;
 use ReportedIp\Honeypot\Detection\AnalyzerInterface;
 use ReportedIp\Honeypot\Detection\DetectionResult;
+use ReportedIp\Honeypot\Detection\RequestInput;
 
 /**
  * Detects open redirect attack attempts.
@@ -49,9 +50,9 @@ final class OpenRedirectAnalyzer implements AnalyzerInterface
 
         // Only the URL can be handed to a victim. In a form body the one field that
         // works is redirect_to of the login form; a comment's "url" is a website.
-        $allParams = $request->getFlatQuery();
+        $allParams = RequestInput::query($request);
         $isLogin = (bool) preg_match('/\/wp-login\.php/i', $request->getPath());
-        $postedRedirect = $request->getPostParam('redirect_to');
+        $postedRedirect = RequestInput::post($request)['redirect_to'] ?? null;
         if ($isLogin && $postedRedirect !== null) {
             $allParams += ['redirect_to' => $postedRedirect];
         }

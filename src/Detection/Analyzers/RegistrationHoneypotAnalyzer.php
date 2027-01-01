@@ -7,6 +7,7 @@ namespace ReportedIp\Honeypot\Detection\Analyzers;
 use ReportedIp\Honeypot\Core\Request;
 use ReportedIp\Honeypot\Detection\AnalyzerInterface;
 use ReportedIp\Honeypot\Detection\DetectionResult;
+use ReportedIp\Honeypot\Detection\RequestInput;
 
 /**
  * Detects automated registration attempts and registration spam.
@@ -84,7 +85,7 @@ final class RegistrationHoneypotAnalyzer implements AnalyzerInterface
             return null;
         }
 
-        $postData = $request->getFlatPost();
+        $postData = RequestInput::post($request);
         $findings = [];
         $maxScore = 0;
 

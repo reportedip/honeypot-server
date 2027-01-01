@@ -8,6 +8,7 @@ use ReportedIp\Honeypot\Core\Request;
 use ReportedIp\Honeypot\Detection\AnalyzerInterface;
 use ReportedIp\Honeypot\Detection\DetectionResult;
 use ReportedIp\Honeypot\Detection\PatternLibrary;
+use ReportedIp\Honeypot\Detection\RequestInput;
 
 /**
  * Detects trackback and pingback spam and abuse.
@@ -33,7 +34,7 @@ final class TrackbackPingbackSpamAnalyzer implements AnalyzerInterface
         }
 
         $path = strtolower($request->getPath());
-        $body = $request->getBody();
+        $body = RequestInput::body($request);
         $bodyLower = strtolower($body);
 
         $findings = [];
@@ -72,7 +73,7 @@ final class TrackbackPingbackSpamAnalyzer implements AnalyzerInterface
         // Check for pingback to external URLs (DDoS amplification)
         if ($isPingback && preg_match('/https?:\/\/[^\s<>"\']+/i', $body)) {
             // Look for external target URL in pingback payload
-            if (preg_match('/<string>\s*(https?:\/\/[^<]+)\s*<\/string>/i', $body, $matches)) {
+            if (preg_match('/<string>\s*(https?:\/\/[^<]+)<\/string>/i', $body, $matches)) {
                 $findings[] = sprintf('Pingback to external URL (DDoS amplification): %s', substr($matches[1], 0, 100));
                 $maxScore = max($maxScore, 75);
             }

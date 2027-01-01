@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace ReportedIp\Honeypot\Tests\Unit;
 
+use ReportedIp\Honeypot\Detection\DetectionPipeline;
 use ReportedIp\Honeypot\Detection\RequestInput;
 use ReportedIp\Honeypot\Tests\TestCase;
 
@@ -39,5 +40,23 @@ final class RequestInputTest extends TestCase
             ["query param 'a[b][0]'" => '1', "query param '2'" => 'x', "POST field 'c[d]'" => 'y'],
             RequestInput::parameters($request)
         );
+    }
+
+    public function testPayloadInTheMiddleOfALongValueIsFound(): void
+    {
+        $pad = str_repeat('lorem ipsum ', 1000);
+        foreach ([
+            'SqlInjection' => "x' UNION  ALL SELECT user_pass FROM wp_users",
+            'XSS' => '<script>alert(1)</script>',
+            'PathTraversal' => '../../../../etc/passwd',
+        ] as $analyzer => $payload) {
+            $request = $this->createRequest(['uri' => '/wp-comments-post.php', 'method' => 'POST', 'postData' => ['comment' => $pad . $payload . $pad]]);
+            $names = array_map(static fn ($result): string => $result->getAnalyzerName(), DetectionPipeline::createDefault()->analyze($request));
+            $this->t->assertTrue(in_array($analyzer, $names, true), $analyzer . ' not in ' . implode(',', $names));
+        }
+
+        // A short field counts, however many large ones come before it
+        $post = array_fill(0, 20, $pad . $pad) + ['q' => "1' or 1=1-- "];
+        $this->t->assertEquals("1' or 1=1-- ", RequestInput::post($this->createRequest(['method' => 'POST', 'postData' => $post]))['q'] ?? null);
     }
 }

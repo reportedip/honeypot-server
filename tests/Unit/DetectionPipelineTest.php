@@ -117,4 +117,30 @@ final class DetectionPipelineTest extends TestCase
         $this->t->assertContains('analyzer Broken failed: LogicException', $message);
         $this->t->assertEquals(1, substr_count($message, 'no luck'), 'logged once, not on every request');
     }
+
+    /**
+     * Inputs made to keep a regex or loop busy. Without limits each of these
+     * took between 3 seconds and several minutes.
+     */
+    public function testHostileRequestsStayFast(): void
+    {
+        $pipeline = DetectionPipeline::createDefault();
+        $form = static fn (string $part, int $fields, int $bytes): array => array_fill(0, $fields, substr(str_repeat($part, intdiv($bytes, strlen($part)) + 1), 0, $bytes));
+        foreach ([
+            'author'         => ['uri' => '/wp-comments-post.php', 'postData' => ['author' => str_repeat('a', 1_000_000), 'comment' => 'x']],
+            'event handlers' => ['postData' => $form('ona=', 100, 32000)],
+            'quotes'         => ['postData' => $form("'or", 900, 8000)],
+            'image tags'     => ['postData' => $form('<img ', 8, 1_000_000)],
+            'templates'      => ['postData' => $form('{{config', 8, 1_000_000)],
+            'strings'        => ['uri' => '/xmlrpc.php', 'body' => str_repeat('<string> http://a', 400_000)],
+            'admin-ajax'     => ['uri' => str_repeat('/wp-admin/admin-ajax.php?a&', 300)],
+            'json'           => ['uri' => '/wp-json/batch/v1', 'body' => str_repeat('"requests":[', 600_000), 'headers' => ['Content-Type' => 'application/json']],
+        ] as $case => $options) {
+            $request = $this->createRequest($options + ['method' => 'POST', 'uri' => '/']);
+            $start = microtime(true);
+            $pipeline->analyze($request);
+            $seconds = microtime(true) - $start;
+            $this->t->assertTrue($seconds < 2, sprintf('%s: %.1f s', $case, $seconds));
+        }
+    }
 }

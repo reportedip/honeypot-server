@@ -29,6 +29,8 @@ final class CredentialStuffingAnalyzer implements AnalyzerInterface
         'user_password', 'secret', 'passw', 'pass_word',
     ];
 
+    private const MAX_JSON_BYTES = 65536;
+
     public function getName(): string
     {
         return 'CredentialStuffing';
@@ -133,7 +135,8 @@ final class CredentialStuffingAnalyzer implements AnalyzerInterface
 
     private function checkJsonCredentials(string $body, array &$findings, int &$maxScore): void
     {
-        $data = @json_decode($body, true);
+        // Decoding a few megabytes of nested arrays exceeds the memory limit
+        $data = strlen($body) <= self::MAX_JSON_BYTES ? json_decode($body, true) : null;
         if (!is_array($data)) {
             return;
         }
