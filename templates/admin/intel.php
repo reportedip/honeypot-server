@@ -18,7 +18,7 @@ ob_start();
     <div class="rip-box__head"><h2>Overview</h2></div>
     <div class="rip-box__body">
         <dl class="rip-figures">
-            <div><dt>Honeytokens handed out</dt><dd><?= number_format($summary['tokens_issued']) ?></dd></div>
+            <div><dt>Honeytokens issued</dt><dd><?= number_format($summary['tokens_issued']) ?></dd></div>
             <div><dt>Honeytokens used</dt><dd><?= number_format($summary['tokens_triggered']) ?></dd></div>
             <div><dt>Captured payloads</dt><dd><?= number_format($summary['captures']) ?></dd></div>
             <div><dt>Size of the payloads</dt><dd><?= Html::bytes($summary['capture_bytes']) ?></dd></div>
@@ -45,7 +45,7 @@ ob_start();
         <?= Html::empty('No honeytokens handed out yet', 'One is created whenever somebody opens a fake configuration file.') ?>
     <?php else: ?>
         <div class="rip-scroll" role="region" aria-label="Honeytokens" tabindex="0">
-            <table class="rip-table">
+            <table class="rip-table rip-table--stack">
                 <caption class="rip-sr">Honeytokens, times in UTC</caption>
                 <thead><tr><th scope="col">State</th><th scope="col">Token</th><th scope="col">Handed out to</th><th scope="col">Used by</th><th scope="col" class="rip-num">Uses</th></tr></thead>
                 <tbody>
@@ -53,11 +53,11 @@ ob_start();
                     <?php $used = (int) $row['triggered'] === 1; ?>
                     <tr>
                         <td><?= $used ? Html::badge('Used', 'danger') : Html::badge('Waiting') ?></td>
-                        <td><span class="rip-mono"><?= Html::e($row['token']) ?></span>
+                        <td class="rip-line"><span class="rip-mono rip-break"><?= Html::e($row['token']) ?></span>
                             <span class="rip-sub"><?= Html::e(str_replace('_', ' ', (string) $row['token_type'])) ?> from <?= Html::e($row['source_path']) ?></span></td>
-                        <td><?= Html::ip($row['issued_to_ip'], $admin_path) ?><span class="rip-sub"><?= Html::time($row['issued_at']) ?></span></td>
-                        <td><?php if ($used): ?><?= Html::ip((string) $row['triggered_by_ip'], $admin_path) ?><span class="rip-sub"><?= Html::time($row['triggered_at']) ?></span><?php else: ?>nobody<?php endif; ?></td>
-                        <td class="rip-num"><?= number_format((int) $row['trigger_count']) ?></td>
+                        <td data-label="Handed out to"><?= Html::ip($row['issued_to_ip'], $admin_path) ?><span class="rip-sub"><?= Html::time($row['issued_at']) ?></span></td>
+                        <td data-label="Used by"><?php if ($used): ?><?= Html::ip((string) $row['triggered_by_ip'], $admin_path) ?><span class="rip-sub"><?= Html::time($row['triggered_at']) ?></span><?php else: ?>nobody<?php endif; ?></td>
+                        <td class="rip-num" data-label="Uses"><?= number_format((int) $row['trigger_count']) ?></td>
                     </tr>
                 <?php endforeach; ?>
                 </tbody>
@@ -70,7 +70,7 @@ ob_start();
         <?= Html::empty('No payloads captured yet', 'Uploads to the fake admin area and requests to fake webshells are stored here.') ?>
     <?php else: ?>
         <div class="rip-scroll" role="region" aria-label="Captured payloads" tabindex="0">
-            <table class="rip-table">
+            <table class="rip-table rip-table--stack">
                 <caption class="rip-sr">Captured payloads, times in UTC</caption>
                 <thead><tr><th scope="col">Time (UTC)</th><th scope="col">Source</th><th scope="col">Payload</th><th scope="col" class="rip-num">Size</th><th scope="col"><span class="rip-sr">Details</span></th></tr></thead>
                 <tbody>
@@ -78,8 +78,8 @@ ob_start();
                     <tr>
                         <td><?= Html::time($row['timestamp']) ?></td>
                         <td><?= Html::ip($row['ip'], $admin_path) ?></td>
-                        <td><?= Html::e(ucfirst(str_replace('_', ' ', (string) $row['capture_type']))) ?><?= ($row['filename'] ?? '') !== '' ? ', ' . Html::e($row['filename']) : '' ?>
-                            <span class="rip-sub rip-clip rip-mono"><?= Html::e($row['request_uri']) ?></span></td>
+                        <td class="rip-fill"><span class="rip-break"><?= Html::e(ucfirst(str_replace('_', ' ', (string) $row['capture_type']))) ?><?= ($row['filename'] ?? '') !== '' ? ', ' . Html::raw($row['filename']) : '' ?></span>
+                            <span class="rip-sub rip-clip rip-mono"><?= Html::raw(mb_strcut((string) $row['request_uri'], 0, 200)) ?></span></td>
                         <td class="rip-num rip-nowrap"><?= Html::bytes((int) $row['size']) ?></td>
                         <td><a href="<?= Html::e($admin_path) ?>/intel/capture/<?= (int) $row['id'] ?>">Details<span class="rip-sr"> of payload <?= (int) $row['id'] ?></span></a></td>
                     </tr>

@@ -17,19 +17,19 @@ ob_start();
 <p class="rip-lead">The posts of the emulated <?= Html::e(CmsProfile::displayName($cms_profile)) ?> site. A site with believable content holds attackers longer.</p>
 
 <div class="rip-box">
-    <div class="rip-box__head"><h2><?= number_format($total) ?> <?= $total === 1 ? 'post' : 'posts' ?></h2></div>
+    <div class="rip-box__head"><h2><?= Html::count($total, 'post') ?></h2></div>
     <?php if ($entries === []): ?>
         <?= Html::empty('No posts yet', 'Visitors see the built-in sample posts until you add your own.') ?>
     <?php else: ?>
         <div class="rip-scroll" role="region" aria-label="Posts" tabindex="0">
-            <table class="rip-table">
+            <table class="rip-table rip-table--stack">
                 <caption class="rip-sr">Posts</caption>
                 <thead><tr><th scope="col">Title</th><th scope="col">Author</th><th scope="col">State</th><th scope="col">Date</th><th scope="col">Actions</th></tr></thead>
                 <tbody>
                 <?php foreach ($entries as $entry): ?>
                     <?php $title = '<span class="rip-sr"> ' . Html::e($entry['title']) . '</span>'; ?>
                     <tr>
-                        <th scope="row"><?= Html::e($entry['title']) ?><span class="rip-sub rip-clip rip-mono"><?= Html::e($entry['slug']) ?></span></th>
+                        <th scope="row" class="rip-line rip-break"><?= Html::e($entry['title']) ?><span class="rip-sub rip-clip rip-mono"><?= Html::e($entry['slug']) ?></span></th>
                         <td><?= Html::e($entry['author']) ?></td>
                         <td><?= $entry['status'] === 'published' ? Html::badge('Published', 'ok') : Html::badge('Draft') ?></td>
                         <td class="rip-nowrap"><?= Html::e(substr((string) $entry['published_date'], 0, 10)) ?></td>

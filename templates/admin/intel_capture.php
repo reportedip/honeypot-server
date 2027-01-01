@@ -30,9 +30,9 @@ ob_start();
         <tbody>
             <tr><th scope="row">Time (UTC)</th><td><?= Html::time($capture['timestamp']) ?></td></tr>
             <tr><th scope="row">Source</th><td><?= Html::ip($capture['ip'], $admin_path) ?></td></tr>
-            <tr><th scope="row">Address</th><td class="rip-mono"><?= Html::e($capture['request_uri']) ?></td></tr>
-            <tr><th scope="row">User agent</th><td class="rip-mono"><?= Html::e(($capture['user_agent'] ?? '') ?: 'none sent') ?></td></tr>
-            <tr><th scope="row">File name</th><td><?= Html::e(($capture['filename'] ?? '') ?: 'none') ?></td></tr>
+            <tr><th scope="row">Requested address</th><td class="rip-mono"><?= Html::raw($capture['request_uri']) ?></td></tr>
+            <tr><th scope="row">User agent</th><td class="rip-mono"><?= Html::raw(($capture['user_agent'] ?? '') ?: 'none sent') ?></td></tr>
+            <tr><th scope="row">File name</th><td><?= Html::raw(($capture['filename'] ?? '') ?: 'none') ?></td></tr>
             <tr><th scope="row">Declared type</th><td><?= Html::e(($capture['content_type'] ?? '') ?: 'none') ?></td></tr>
             <tr><th scope="row">Size</th><td><?= number_format((int) $capture['size']) ?> bytes</td></tr>
         </tbody>
@@ -44,7 +44,7 @@ ob_start();
         <h2>Content</h2>
         <?php if (strlen((string) $capture['content']) > $limit): ?><span class="rip-box__note">First 20 KB, the download contains everything stored</span><?php endif; ?>
     </div>
-    <div class="rip-box__body"><pre class="rip-pre rip-pre--wrap" tabindex="0" aria-label="Content of the payload"><?= Html::e($preview) ?></pre></div>
+    <div class="rip-box__body"><pre class="rip-pre rip-pre--wrap" role="region" tabindex="0" aria-label="Content of the payload"><?= Html::e($preview) ?></pre></div>
 </div>
 <?php
 $content = ob_get_clean();
