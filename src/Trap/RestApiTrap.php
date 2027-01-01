@@ -101,46 +101,29 @@ class RestApiTrap implements TrapInterface, DatabaseAwareInterface
             return $response;
         }
 
-        // /wp-json/wp/v2/posts - Fake posts
-        if (str_starts_with($path, '/wp-json/wp/v2/posts')) {
-            $lang = $data['content_language'] ?? 'en';
-            $isGerman = ($lang === 'de');
-            $posts = $isGerman ? [
-                ['id' => 5, 'slug' => 'responsives-webdesign-2024', 'date' => '2024-09-12T10:30:00', 'title' => 'Warum responsives Webdesign 2024 wichtiger denn je ist', 'excerpt' => 'Mobile Endger&auml;te machen mittlerweile &uuml;ber 60% des weltweiten Web-Traffics aus.', 'author' => 1, 'cat' => 1, 'month' => '09'],
-                ['id' => 4, 'slug' => 'wordpress-sicherheitstipps', 'date' => '2024-08-23T14:15:00', 'title' => '5 h&auml;ufige Sicherheitsl&uuml;cken in WordPress und wie Sie sich sch&uuml;tzen', 'excerpt' => 'WordPress betreibt &uuml;ber 40% aller Websites weltweit.', 'author' => 1, 'cat' => 2, 'month' => '08'],
-                ['id' => 3, 'slug' => 'partnerschaft-cloudsecure', 'date' => '2024-07-05T09:00:00', 'title' => 'Neue Partnerschaft mit CloudSecure f&uuml;r erweiterten DDoS-Schutz', 'excerpt' => 'Wir freuen uns, unsere neue Partnerschaft mit CloudSecure bekannt zu geben.', 'author' => 2, 'cat' => 3, 'month' => '07'],
-                ['id' => 2, 'slug' => 'seo-grundlagen-meta-tags', 'date' => '2024-06-18T11:45:00', 'title' => 'SEO-Grundlagen: Meta-Tags und strukturierte Daten richtig einsetzen', 'excerpt' => 'Suchmaschinenoptimierung beginnt bei den Grundlagen.', 'author' => 1, 'cat' => 4, 'month' => '06'],
-                ['id' => 1, 'slug' => 'sommeraktion-website-analyse', 'date' => '2024-05-02T08:30:00', 'title' => 'Sommeraktion: Kostenlose Website-Analyse f&uuml;r Neukunden', 'excerpt' => 'Nutzen Sie unsere kostenlose Website-Analyse.', 'author' => 2, 'cat' => 5, 'month' => '05'],
-            ] : [
-                ['id' => 5, 'slug' => 'responsive-web-design-2024', 'date' => '2024-09-12T10:30:00', 'title' => 'Why Responsive Web Design Matters More Than Ever in 2024', 'excerpt' => 'Mobile devices now account for over 60% of global web traffic.', 'author' => 1, 'cat' => 1, 'month' => '09'],
-                ['id' => 4, 'slug' => 'wordpress-security-tips', 'date' => '2024-08-23T14:15:00', 'title' => '5 Common WordPress Security Vulnerabilities and How to Protect Your Site', 'excerpt' => 'WordPress powers over 40% of all websites worldwide.', 'author' => 1, 'cat' => 2, 'month' => '08'],
-                ['id' => 3, 'slug' => 'partnership-cloudsecure', 'date' => '2024-07-05T09:00:00', 'title' => 'New Partnership with CloudSecure for Enhanced DDoS Protection', 'excerpt' => 'We are excited to announce our new partnership with CloudSecure.', 'author' => 2, 'cat' => 3, 'month' => '07'],
-                ['id' => 2, 'slug' => 'seo-basics-meta-tags', 'date' => '2024-06-18T11:45:00', 'title' => 'SEO Basics: How to Properly Implement Meta Tags and Structured Data', 'excerpt' => 'Search engine optimization starts with the fundamentals.', 'author' => 1, 'cat' => 4, 'month' => '06'],
-                ['id' => 1, 'slug' => 'summer-special-website-audit', 'date' => '2024-05-02T08:30:00', 'title' => 'Summer Special: Free Website Audit for New Clients', 'excerpt' => 'Take advantage of our free website audit.', 'author' => 2, 'cat' => 5, 'month' => '05'],
-            ];
+        // /wp-json/oembed/1.0/embed - Linked from the head of every post and page
+        if (str_starts_with($path, '/wp-json/oembed/1.0/embed')) {
+            return $this->serveOembed($request, $response, $data);
+        }
 
+        // /wp-json/wp/v2/posts and /pages - The same content the site shows
+        if (preg_match('#^/wp-json/wp/v2/(post|page)s(?:/(\d+))?/?$#', $path, $match) === 1) {
             $jsonPosts = [];
-            foreach ($posts as $p) {
-                $year = substr($p['date'], 0, 4);
-                $link = $siteUrl . "/{$year}/{$p['month']}/{$p['slug']}/";
-                $jsonPosts[] = [
-                    'id'       => $p['id'],
-                    'date'     => $p['date'],
-                    'date_gmt' => $p['date'],
-                    'guid'     => ['rendered' => $siteUrl . '/?p=' . $p['id']],
-                    'modified' => $p['date'],
-                    'slug'     => $p['slug'],
-                    'status'   => 'publish',
-                    'type'     => 'post',
-                    'link'     => $link,
-                    'title'    => ['rendered' => $p['title']],
-                    'content'  => ['rendered' => '<p>' . $p['excerpt'] . '</p>', 'protected' => false],
-                    'excerpt'  => ['rendered' => '<p>' . $p['excerpt'] . '</p>', 'protected' => false],
-                    'author'   => $p['author'],
-                    'categories' => [$p['cat']],
-                    'tags'     => [],
-                ];
+            foreach ($data['site_content'] ?? [] as $entry) {
+                if ($entry['content_type'] === $match[1]) {
+                    $jsonPosts[(int) $entry['id']] = self::restPost($entry, $siteUrl);
+                }
             }
+            if (isset($match[2])) {
+                $post = $jsonPosts[(int) $match[2]] ?? null;
+
+                return $post !== null ? $response->json($post) : $response->json([
+                    'code'    => 'rest_post_invalid_id',
+                    'message' => 'Invalid post ID.',
+                    'data'    => ['status' => 404],
+                ], 404);
+            }
+            $jsonPosts = array_slice(array_values($jsonPosts), 0, 10);
             $response->json($jsonPosts);
             return $response;
         }
@@ -290,6 +273,103 @@ class RestApiTrap implements TrapInterface, DatabaseAwareInterface
         ]);
 
         return $response;
+    }
+
+    /**
+     * One post or page as the REST API returns it.
+     *
+     * @param array<string, mixed> $entry
+     * @return array<string, mixed>
+     */
+    private static function restPost(array $entry, string $siteUrl): array
+    {
+        $id = (int) $entry['id'];
+        $type = $entry['content_type'];
+        $date = date('Y-m-d\TH:i:s', strtotime($entry['published_date']) ?: 0);
+        $api = $siteUrl . '/wp-json/wp/v2/' . $type . 's';
+
+        return [
+            'id'             => $id,
+            'date'           => $date,
+            'date_gmt'       => $date,
+            'guid'           => ['rendered' => $siteUrl . ($type === 'page' ? '/?page_id=' : '/?p=') . $id],
+            'modified'       => $date,
+            'modified_gmt'   => $date,
+            'slug'           => $entry['slug'],
+            'status'         => 'publish',
+            'type'           => $type,
+            'link'           => $siteUrl . $entry['url'],
+            'title'          => ['rendered' => htmlspecialchars($entry['title'], ENT_QUOTES, 'UTF-8')],
+            'content'        => ['rendered' => preg_replace('/<!-- .*? -->\s*/s', '', $entry['content']), 'protected' => false],
+            'excerpt'        => ['rendered' => '<p>' . htmlspecialchars((string) $entry['excerpt'], ENT_QUOTES, 'UTF-8') . "</p>\n", 'protected' => false],
+            'author'         => 1,
+            'featured_media' => 0,
+            'comment_status' => $type === 'page' ? 'closed' : 'open',
+            'ping_status'    => $type === 'page' ? 'closed' : 'open',
+            'template'       => '',
+            'meta'           => ['footnotes' => ''],
+            ...($type === 'page' ? ['parent' => 0, 'menu_order' => 0] : ['sticky' => false, 'format' => 'standard', 'categories' => [1], 'tags' => []]),
+            '_links'         => [
+                'self'       => [['href' => $api . '/' . $id]],
+                'collection' => [['href' => $api]],
+                'author'     => [['embeddable' => true, 'href' => $siteUrl . '/wp-json/wp/v2/users/1']],
+            ],
+        ];
+    }
+
+    /**
+     * oEmbed description of a post or page of this site.
+     *
+     * @param array<string, mixed> $data
+     */
+    private function serveOembed(Request $request, Response $response, array $data): Response
+    {
+        $siteUrl = $data['site_url'] ?: '';
+        $url = $request->getQueryParam('url');
+
+        if ($url === null) {
+            return $response->json([
+                'code'    => 'rest_missing_callback_param',
+                'message' => 'Missing parameter(s): url',
+                'data'    => ['status' => 400, 'params' => ['url']],
+            ], 400);
+        }
+
+        $entry = null;
+        foreach ($data['site_content'] ?? [] as $candidate) {
+            if (rtrim($siteUrl . $candidate['url'], '/') === rtrim($url, '/')) {
+                $entry = $candidate;
+            }
+        }
+        if ($entry === null) {
+            return $response->json(['code' => 'oembed_invalid_url', 'message' => 'Not Found', 'data' => ['status' => 404]], 404);
+        }
+
+        $link = htmlspecialchars($siteUrl . $entry['url'], ENT_QUOTES, 'UTF-8');
+        $title = htmlspecialchars($entry['title'], ENT_QUOTES, 'UTF-8');
+        $embed = [
+            'version'       => '1.0',
+            'provider_name' => $data['site_name'],
+            'provider_url'  => $siteUrl,
+            'author_name'   => $entry['author'],
+            'author_url'    => $siteUrl . '/author/admin/',
+            'title'         => $entry['title'],
+            'type'          => 'rich',
+            'width'         => 600,
+            'height'        => 338,
+            'html'          => '<blockquote class="wp-embedded-content"><a href="' . $link . '">' . $title . '</a></blockquote>',
+        ];
+        if ($request->getQueryParam('format') !== 'xml') {
+            return $response->json($embed);
+        }
+
+        $xml = '<?xml version="1.0"?>' . "\n<oembed>";
+        foreach ($embed as $name => $value) {
+            $xml .= "<{$name}>" . htmlspecialchars((string) $value, ENT_XML1 | ENT_QUOTES, 'UTF-8') . "</{$name}>";
+        }
+        $response->setContentType('text/xml; charset=UTF-8');
+
+        return $response->setBody($xml . '</oembed>');
     }
 
     /**

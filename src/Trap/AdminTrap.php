@@ -44,6 +44,11 @@ class AdminTrap implements TrapInterface, DatabaseAwareInterface
             || str_contains($cookies, 'SESS')
             || str_contains($cookies, 'joomla_user_state');
 
+        // Joomla shows the login form at the requested address instead of redirecting.
+        if (!$isAuthenticated && $request->getPath() === '/administrator/index.php') {
+            return (new LoginTrap())->handle($request, $response, $profile);
+        }
+
         if (!$isAuthenticated) {
             // Redirect to login page like the real CMS would
             $loginPath = $profile->getLoginPath();
@@ -62,15 +67,13 @@ class AdminTrap implements TrapInterface, DatabaseAwareInterface
             if ($this->db !== null) {
                 self::captureUpload($this->db, $request, 'admin_upload');
             }
-            $response->setStatusCode(200);
-            $response->setContentType('text/html; charset=UTF-8');
-            $response->setHeader('X-Robots-Tag', 'noindex, nofollow');
-            $response->setBody($this->uploadFailurePage($request));
-            return $response;
+            $uploadFailed = str_contains($request->getUri(), 'upload-theme') ? 'theme' : 'plugin';
         }
 
         $data = $profile->getTemplateData();
         $data['request_path'] = $request->getPath();
+        $data['request_query'] = $request->getQueryParams();
+        $data['upload_failed'] = $uploadFailed ?? null;
         $templatePath = __DIR__ . '/../../templates/' . $profile->getTemplatePath() . '/admin.php';
 
         $response->setStatusCode(200);
@@ -122,32 +125,5 @@ class AdminTrap implements TrapInterface, DatabaseAwareInterface
         if (!$captured && $body !== '') {
             $capture->store($request, $type . '_body', $body, basename($request->getPath()));
         }
-    }
-
-    /**
-     * A realistic WordPress "install failed" page so the attacker believes the
-     * upload was rejected rather than silently swallowed.
-     */
-    private function uploadFailurePage(Request $request): string
-    {
-        $isTheme = (bool) preg_match('#upload-theme#i', $request->getUri());
-        $what = $isTheme ? 'theme' : 'plugin';
-
-        return <<<HTML
-        <!DOCTYPE html>
-        <html lang="en-US"><head><meta charset="UTF-8">
-        <meta name="viewport" content="width=device-width,initial-scale=1.0">
-        <title>Install {$what} &lsaquo; WordPress</title></head>
-        <body class="wp-admin wp-core-ui">
-        <div class="wrap">
-        <h1>Installing {$what} from uploaded file</h1>
-        <p>Unpacking the package&hellip;</p>
-        <p>Installing the {$what}&hellip;</p>
-        <p>The package could not be installed. <strong>Incompatible Archive.</strong></p>
-        <p>PCLZIP_ERR_BAD_FORMAT (-10) : Unable to find End of Central Dir Record signature.</p>
-        <p>Installation failed.</p>
-        </div>
-        </body></html>
-        HTML;
     }
 }

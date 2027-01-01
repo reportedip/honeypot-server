@@ -17,6 +17,9 @@ namespace ReportedIp\Honeypot\Content;
  */
 final class WordPressDefaults
 {
+    /** Slugs of the default entries. */
+    public const SLUGS = ['hello-world', 'sample-page', 'privacy-policy'];
+
     private const MARKER_FILENAME = '.wp_defaults_seeded';
 
     /**

@@ -31,7 +31,6 @@ class WordPressProfile extends CmsProfile
         return [
             'X-Pingback'              => $base . '/xmlrpc.php',
             'Link'                     => '<' . $base . '/wp-json/>; rel="https://api.w.org/"',
-            'X-Content-Type-Options'   => 'nosniff',
             'Server'                   => 'Apache/2.4.58 (Ubuntu)',
         ];
     }
@@ -91,7 +90,7 @@ class WordPressProfile extends CmsProfile
         if ($path === '/robots.txt' || $path === '/sitemap.xml' || $path === '/wp-sitemap.xml') {
             return 'misc';
         }
-        if ($path === '/feed/' || $path === '/feed') {
+        if (preg_match('#(?:^|/)feed/?$#', $path)) {
             return 'misc';
         }
         if ($path === '/wp-cron.php') {
@@ -148,17 +147,18 @@ class WordPressProfile extends CmsProfile
             return 'contact';
         }
 
-        // Home page (also /index.php like real WP)
-        if ($path === '/' || $path === '' || $path === '/index.php') {
-            return 'home';
-        }
-
-        // Query-style permalinks: /?p=N (post) or /?page_id=N (page)
+        // Query-style permalinks: /?p=N (post) or /?page_id=N (page). Checked
+        // before the home page, which has the same path.
         if (isset($queryParams['p']) && is_numeric($queryParams['p'])) {
             return 'content';
         }
         if (isset($queryParams['page_id']) && is_numeric($queryParams['page_id'])) {
             return 'content';
+        }
+
+        // Home page (also /index.php like real WP)
+        if ($path === '/' || $path === '' || $path === '/index.php') {
+            return 'home';
         }
 
         // Date-based post permalink: /YYYY/MM/slug/
@@ -200,11 +200,12 @@ class WordPressProfile extends CmsProfile
             'site_name'        => $siteName,
             'site_url'         => $this->getSiteUrl(),
             'wp_version'       => $this->getVersion(),
-            'theme'            => 'twentytwentyfour',
+            'theme'            => 'twentytwentyfive',
             'tagline'          => $tagline,
             'admin_email'      => 'admin@example.com',
             'language'         => $isGerman ? 'de-DE' : 'en-US',
             'content_language' => $lang,
+            'site_content'     => $this->getSiteContent(),
         ];
     }
 }

@@ -41,7 +41,7 @@ class LoginTrap implements TrapInterface
 
         // WordPress sets a test cookie on the login page
         if ($profile->getName() === 'wordpress') {
-            $response->setHeader('Set-Cookie', 'wordpress_test_cookie=WP+Cookie+check; path=/; HttpOnly');
+            $response->setHeader('Set-Cookie', 'wordpress_test_cookie=WP%20Cookie%20check; path=/; HttpOnly');
         }
 
         // Handle ?action=lostpassword for WordPress
@@ -61,7 +61,7 @@ class LoginTrap implements TrapInterface
 
             // Occasionally "accept" the login for a known username and hand the
             // attacker a fake, inert admin session (sticky admin).
-            if ($this->shouldGrantStickyAdmin($username)) {
+            if ($this->isAdminLogin($request, $profile) && $this->shouldGrantStickyAdmin($username)) {
                 return $this->grantStickyAdmin($response, $profile, $username);
             }
 
@@ -69,6 +69,8 @@ class LoginTrap implements TrapInterface
             $data['username_value'] = $username;
         }
 
+        $data['request_path'] = $request->getPath();
+        $data['request_query'] = $request->getQueryParams();
         $templatePath = __DIR__ . '/../../templates/' . $profile->getTemplatePath() . '/login.php';
 
         $response->setStatusCode(200);
@@ -76,6 +78,19 @@ class LoginTrap implements TrapInterface
         $response->renderTemplate($templatePath, $data);
 
         return $response;
+    }
+
+    /**
+     * Whether the form leads into the admin area (not a password reset or the
+     * member login of a Joomla site).
+     */
+    private function isAdminLogin(Request $request, CmsProfile $profile): bool
+    {
+        return match ($profile->getName()) {
+            'drupal' => !str_starts_with($request->getPath(), '/user/password'),
+            'joomla' => str_starts_with($request->getPath(), '/administrator'),
+            default  => true,
+        };
     }
 
     /**
@@ -110,11 +125,12 @@ class LoginTrap implements TrapInterface
             ],
             'joomla' => [
                 'joomla_user_state=logged_in; path=/; HttpOnly',
-                '/administrator/',
+                '/administrator/index.php?option=com_cpanel',
             ],
             default => [
                 'wordpress_logged_in_' . $hash . '='
-                    . rawurlencode($username) . '%7C' . (time() + 172800) . '%7Cfake; path=/; HttpOnly',
+                    . rawurlencode($username) . '%7C' . (time() + 172800) . '%7C' . bin2hex(random_bytes(21))
+                    . '%7C' . bin2hex(random_bytes(32)) . '; path=/; HttpOnly',
                 '/wp-admin/',
             ],
         };
@@ -144,63 +160,14 @@ class LoginTrap implements TrapInterface
 
         if ($request->isPost()) {
             usleep(random_int(100000, 300000));
+            $data['lost_password_sent'] = true;
         }
 
-        $siteUrl = htmlspecialchars($data['site_url'] ?? '', ENT_QUOTES, 'UTF-8');
-        $siteName = htmlspecialchars($data['site_name'] ?? 'My WordPress Site', ENT_QUOTES, 'UTF-8');
-
-        $html = <<<HTML
-<!DOCTYPE html>
-<html lang="en-US">
-<head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="robots" content="max-image-preview:large, noindex, noarchive, nofollow">
-<title>{$siteName} &rsaquo; Lost Password</title>
-<style type="text/css">
-*{box-sizing:border-box}
-body{background:#f0f0f1;min-width:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Oxygen-Sans,Ubuntu,Cantarell,"Helvetica Neue",sans-serif;font-size:13px;line-height:1.4;color:#3c434a}
-a{color:#2271b1;text-decoration:none}a:hover{color:#135e96}
-#login{width:320px;padding:5% 0 0;margin:auto}
-#login h1{text-align:center;margin-bottom:24px}
-#login h1 a{display:inline-block;background-color:#3858e9;width:84px;height:84px;border-radius:50%;text-indent:-9999px;overflow:hidden;outline:0}
-.login form{margin-top:20px;padding:26px 24px 34px;background:#fff;border:1px solid #c3c4c7;border-radius:4px;box-shadow:0 1px 3px rgba(0,0,0,.04)}
-.login label{font-size:14px;line-height:1.5;display:block;margin-bottom:3px}
-.login input[type="text"]{font-size:24px;width:100%;padding:3px;margin:2px 6px 16px 0;border:1px solid #8c8f94;border-radius:4px;background:#fff;color:#2c3338;line-height:1.33}
-.login .message{border-left:4px solid #72aee6;padding:12px;margin-bottom:16px;background:#fff;box-shadow:0 1px 1px rgba(0,0,0,.04)}
-.submit .button-primary{float:right;padding:0 12px;min-height:32px;background:#2271b1;border-color:#2271b1;color:#fff;font-size:13px;line-height:2.15;border-radius:3px;border:1px solid;cursor:pointer}
-#nav,#backtoblog{font-size:13px;padding:0 24px;margin:16px 0}
-#nav a,#backtoblog a{color:#50575e}
-.clear{clear:both}
-</style>
-</head>
-<body class="login wp-core-ui">
-<div id="login">
-<h1><a href="https://wordpress.org/" title="Powered by WordPress">{$siteName}</a></h1>
-<p class="message">Please enter your username or email address. You will receive an email message with instructions on how to reset your password.</p>
-<form name="lostpasswordform" id="lostpasswordform" action="{$siteUrl}/wp-login.php?action=lostpassword" method="post">
-<p>
-<label for="user_login">Username or Email Address</label>
-<input type="text" name="user_login" id="user_login" autocapitalize="none" autocomplete="username" value="" size="20">
-</p>
-<input type="hidden" name="redirect_to" value="">
-<p class="submit">
-<input type="submit" name="wp-submit" id="wp-submit" class="button button-primary button-large" value="Get New Password">
-</p>
-</form>
-<p id="nav">
-<a href="{$siteUrl}/wp-login.php">Log in</a> |
-<a href="{$siteUrl}/wp-login.php?action=register">Register</a>
-</p>
-<p id="backtoblog"><a href="{$siteUrl}/">&larr; Go to {$siteName}</a></p>
-</div>
-</body>
-</html>
-HTML;
+        $data['is_lost_password'] = true;
 
         $response->setStatusCode(200);
         $response->setContentType('text/html; charset=UTF-8');
-        $response->setBody($html);
+        $response->renderTemplate(__DIR__ . '/../../templates/' . $profile->getTemplatePath() . '/login.php', $data);
 
         return $response;
     }

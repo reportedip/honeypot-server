@@ -1,414 +1,112 @@
 <?php
+
 /**
- * WordPress homepage template.
+ * WordPress front page, search results, author archive and contact page.
  *
- * Variables: $site_name, $site_url, $wp_version, $tagline, $theme,
- *            $language, $content_language, $request_uri
- *            Optional: $is_search_page, $search_term, $search_results,
- *                      $is_contact_page, $contact_success, $contact_message,
- *                      $show_contact_form, $comment_notice, $message,
- *                      $is_author_page, $author_name,
- *                      $is_user_profile (Drupal), $user_name, $user_id
+ * Variables: see parts/setup.php, plus
+ * $search_term (escaped), $is_search_page, $is_author_page, $author_name,
+ * $is_contact_page, $show_contact_form, $contact_success, $contact_message
  */
 
-$siteUrl = htmlspecialchars($site_url ?? '', ENT_QUOTES, 'UTF-8');
-$siteName = htmlspecialchars($site_name ?? 'My WordPress Site', ENT_QUOTES, 'UTF-8');
-$taglineEsc = htmlspecialchars($tagline ?? 'Just another WordPress site', ENT_QUOTES, 'UTF-8');
-$version = htmlspecialchars($wp_version ?? '6.4.2', ENT_QUOTES, 'UTF-8');
-$lang = $content_language ?? 'en';
-$isGerman = ($lang === 'de');
-$year = date('Y');
+use ReportedIp\Honeypot\Trap\Data\WordPressPluginRegistry;
 
-// Fallback articles - realistic business website content
-if ($isGerman) {
-    $fallbackArticles = [
-        [
-            'title' => 'Warum responsives Webdesign 2024 wichtiger denn je ist',
-            'slug' => 'responsives-webdesign-2024',
-            'url' => $siteUrl . '/2024/09/responsives-webdesign-2024/',
-            'date' => 'September 12, 2024',
-            'date_raw' => '2024-09-12',
-            'author' => 'admin',
-            'category' => 'Webdesign',
-            'excerpt' => 'Mobile Endger&auml;te machen mittlerweile &uuml;ber 60% des weltweiten Web-Traffics aus. Wir erkl&auml;ren, warum ein responsives Design nicht nur f&uuml;r die Nutzererfahrung, sondern auch f&uuml;r Ihr Google-Ranking entscheidend ist.',
-        ],
-        [
-            'title' => '5 h&auml;ufige Sicherheitsl&uuml;cken in WordPress und wie Sie sich sch&uuml;tzen',
-            'slug' => 'wordpress-sicherheitstipps',
-            'url' => $siteUrl . '/2024/08/wordpress-sicherheitstipps/',
-            'date' => 'August 23, 2024',
-            'date_raw' => '2024-08-23',
-            'author' => 'admin',
-            'category' => 'Sicherheit',
-            'excerpt' => 'WordPress betreibt &uuml;ber 40% aller Websites weltweit &ndash; und ist damit ein beliebtes Ziel f&uuml;r Angreifer. Erfahren Sie, welche Schwachstellen am h&auml;ufigsten ausgenutzt werden und wie Sie Ihre Seite effektiv absichern.',
-        ],
-        [
-            'title' => 'Neue Partnerschaft mit CloudSecure f&uuml;r erweiterten DDoS-Schutz',
-            'slug' => 'partnerschaft-cloudsecure',
-            'url' => $siteUrl . '/2024/07/partnerschaft-cloudsecure/',
-            'date' => 'July 5, 2024',
-            'date_raw' => '2024-07-05',
-            'author' => 'editor',
-            'category' => 'Unternehmen',
-            'excerpt' => 'Wir freuen uns, unsere neue Partnerschaft mit CloudSecure bekannt zu geben. Ab sofort profitieren alle unsere Hosting-Kunden von einem erweiterten DDoS-Schutz ohne zus&auml;tzliche Kosten.',
-        ],
-        [
-            'title' => 'SEO-Grundlagen: Meta-Tags und strukturierte Daten richtig einsetzen',
-            'slug' => 'seo-grundlagen-meta-tags',
-            'url' => $siteUrl . '/2024/06/seo-grundlagen-meta-tags/',
-            'date' => 'June 18, 2024',
-            'date_raw' => '2024-06-18',
-            'author' => 'admin',
-            'category' => 'SEO',
-            'excerpt' => 'Suchmaschinenoptimierung beginnt bei den Grundlagen. In diesem Beitrag zeigen wir Ihnen, wie Sie Meta-Tags und Schema.org-Markup korrekt implementieren, um Ihre Sichtbarkeit in den Suchergebnissen zu verbessern.',
-        ],
-        [
-            'title' => 'Sommeraktion: Kostenlose Website-Analyse f&uuml;r Neukunden',
-            'slug' => 'sommeraktion-website-analyse',
-            'url' => $siteUrl . '/2024/05/sommeraktion-website-analyse/',
-            'date' => 'May 2, 2024',
-            'date_raw' => '2024-05-02',
-            'author' => 'editor',
-            'category' => 'Angebote',
-            'excerpt' => 'Nur f&uuml;r begrenzte Zeit: Nutzen Sie unsere kostenlose Website-Analyse und erfahren Sie, wie Sie Performance, Sicherheit und SEO Ihrer bestehenden Website verbessern k&ouml;nnen.',
-        ],
-    ];
-    $fallbackCategories = ['Webdesign', 'Sicherheit', 'Unternehmen', 'SEO', 'Angebote'];
-    $navServices = 'Leistungen';
-    $navAbout = '&Uuml;ber uns';
-    $navBlog = 'Blog';
-    $navContact = 'Kontakt';
+require __DIR__ . '/parts/setup.php';
+
+$isSearch = !empty($is_search_page);
+$isAuthor = !empty($is_author_page);
+$isContact = !empty($is_contact_page);
+$term = $isSearch ? (string) ($search_term ?? '') : '';
+$noindex = $isSearch;
+$canonical = null;
+
+if ($isSearch) {
+    $needle = html_entity_decode($term, ENT_QUOTES, 'UTF-8');
+    $posts = $needle === '' ? $posts : array_values(array_filter(
+        $entries,
+        static fn (array $item): bool => stripos($item['title'] . ' ' . strip_tags($item['content']), $needle) !== false
+    ));
+    $heading = ($posts === [] ? $t('No results found for: ', 'Keine Ergebnisse gefunden für: ') : $t('Search results for: ', 'Suchergebnisse für: '))
+        . $t('&#8220;', '&#8222;') . $term . $t('&#8221;', '&#8220;');
+    $pageTitle = $t('Search Results for &#8220;', 'Suchergebnisse für &#8222;') . $term . $t('&#8221;', '&#8220;') . ' &#8211; ' . $siteName;
+    $bodyClass = 'search ' . ($posts === [] ? 'search-no-results' : 'search-results');
+} elseif ($isAuthor) {
+    $author = $e($author_name ?? 'admin');
+    $heading = $t('Author: ', 'Autor: ') . '<span>' . $author . '</span>';
+    $pageTitle = $author . ' &#8211; ' . $siteName;
+    $bodyClass = 'archive author author-' . $author;
+    $canonical = $base . '/author/' . rawurlencode((string) ($author_name ?? 'admin')) . '/';
+} elseif ($isContact) {
+    $heading = $t('Contact', 'Kontakt');
+    $pageTitle = $heading . ' &#8211; ' . $siteName;
+    $bodyClass = 'wp-singular page-template-default page';
+    $canonical = $base . '/contact/';
 } else {
-    $fallbackArticles = [
-        [
-            'title' => 'Why Responsive Web Design Matters More Than Ever in 2024',
-            'slug' => 'responsive-web-design-2024',
-            'url' => $siteUrl . '/2024/09/responsive-web-design-2024/',
-            'date' => 'September 12, 2024',
-            'date_raw' => '2024-09-12',
-            'author' => 'admin',
-            'category' => 'Web Design',
-            'excerpt' => 'Mobile devices now account for over 60% of global web traffic. We explain why responsive design is crucial not just for user experience, but also for your Google ranking and overall business success.',
-        ],
-        [
-            'title' => '5 Common WordPress Security Vulnerabilities and How to Protect Your Site',
-            'slug' => 'wordpress-security-tips',
-            'url' => $siteUrl . '/2024/08/wordpress-security-tips/',
-            'date' => 'August 23, 2024',
-            'date_raw' => '2024-08-23',
-            'author' => 'admin',
-            'category' => 'Security',
-            'excerpt' => 'WordPress powers over 40% of all websites worldwide, making it a prime target for attackers. Learn about the most commonly exploited vulnerabilities and how to effectively secure your site.',
-        ],
-        [
-            'title' => 'New Partnership with CloudSecure for Enhanced DDoS Protection',
-            'slug' => 'partnership-cloudsecure',
-            'url' => $siteUrl . '/2024/07/partnership-cloudsecure/',
-            'date' => 'July 5, 2024',
-            'date_raw' => '2024-07-05',
-            'author' => 'editor',
-            'category' => 'Company News',
-            'excerpt' => 'We are excited to announce our new partnership with CloudSecure. Starting today, all our hosting clients benefit from enhanced DDoS protection at no additional cost.',
-        ],
-        [
-            'title' => 'SEO Basics: How to Properly Implement Meta Tags and Structured Data',
-            'slug' => 'seo-basics-meta-tags',
-            'url' => $siteUrl . '/2024/06/seo-basics-meta-tags/',
-            'date' => 'June 18, 2024',
-            'date_raw' => '2024-06-18',
-            'author' => 'admin',
-            'category' => 'SEO',
-            'excerpt' => 'Search engine optimization starts with the fundamentals. In this post, we show you how to correctly implement meta tags and Schema.org markup to improve your visibility in search results.',
-        ],
-        [
-            'title' => 'Summer Special: Free Website Audit for New Clients',
-            'slug' => 'summer-special-website-audit',
-            'url' => $siteUrl . '/2024/05/summer-special-website-audit/',
-            'date' => 'May 2, 2024',
-            'date_raw' => '2024-05-02',
-            'author' => 'editor',
-            'category' => 'Offers',
-            'excerpt' => 'For a limited time only: Take advantage of our free website audit and discover how to improve the performance, security, and SEO of your existing website.',
-        ],
-    ];
-    $fallbackCategories = ['Web Design', 'Security', 'Company News', 'SEO', 'Offers'];
-    $navServices = 'Services';
-    $navAbout = 'About';
-    $navBlog = 'Blog';
-    $navContact = 'Contact';
+    $heading = 'Blog';
+    $pageTitle = $siteName . ($siteTagline !== '' ? ' &#8211; ' . $siteTagline : '');
+    $bodyClass = 'home blog';
 }
+
+if ($isContact) {
+    $formVersion = $e(WordPressPluginRegistry::getPlugin('contact-form-7')['version'] ?? '');
+    $formUrl = $base . '/wp-content/plugins/contact-form-7/includes';
+    $extraHead = "<link rel='stylesheet' id='contact-form-7-css' href='{$formUrl}/css/styles.css?ver={$formVersion}' media='all' />\n"
+        . '<style>.wpcf7-form-control:not(.wpcf7-submit){border:1px solid #767676;box-sizing:border-box;font:inherit;font-size:1rem;padding:calc(.667em + 2px);width:100%}.wpcf7 label{display:block}.wpcf7-response-output{border:2px solid #46b450;margin:2em 0 1em;padding:.2em 1em}</style>' . "\n";
+}
+
+require __DIR__ . '/parts/header.php';
 ?>
-<!DOCTYPE html>
-<html lang="<?php echo htmlspecialchars($language ?? 'en-US', ENT_QUOTES, 'UTF-8'); ?>">
-<head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="generator" content="WordPress <?php echo $version; ?>">
-<title><?php
-if (!empty($is_search_page)) {
-    echo 'Search Results for &#8220;' . ($search_term ?? '') . '&#8221; &#8211; ' . $siteName;
-} elseif (!empty($is_contact_page)) {
-    echo 'Contact &#8211; ' . $siteName;
-} elseif (!empty($is_author_page)) {
-    echo htmlspecialchars($author_name ?? 'admin', ENT_QUOTES, 'UTF-8') . ', Author at ' . $siteName;
-} else {
-    echo $siteName . ' &#8211; ' . $taglineEsc;
-}
-?></title>
-<link rel="alternate" type="application/rss+xml" title="<?php echo $siteName; ?> &raquo; Feed" href="<?php echo $siteUrl; ?>/feed/">
-<link rel="alternate" type="application/rss+xml" title="<?php echo $siteName; ?> &raquo; Comments Feed" href="<?php echo $siteUrl; ?>/comments/feed/">
-<link rel="pingback" href="<?php echo $siteUrl; ?>/xmlrpc.php">
-<link rel='stylesheet' id='wp-block-library-css' href='<?php echo $siteUrl; ?>/wp-includes/css/dist/block-library/style.min.css?ver=<?php echo $version; ?>' media='all' />
-<link rel='stylesheet' id='twentytwentyfour-style-css' href='<?php echo $siteUrl; ?>/wp-content/themes/twentytwentyfour/style.css?ver=1.0' media='all' />
-<link rel='stylesheet' id='avada-stylesheet-css' href='<?php echo $siteUrl; ?>/wp-content/themes/Avada/assets/css/style.min.css?ver=7.11.4' media='all' />
-<link rel='stylesheet' id='contact-form-7-css' href='<?php echo $siteUrl; ?>/wp-content/plugins/contact-form-7/includes/css/styles.css?ver=5.8.4' media='all' />
-<link rel='stylesheet' id='woocommerce-layout-css' href='<?php echo $siteUrl; ?>/wp-content/plugins/woocommerce/assets/css/woocommerce-layout.css?ver=8.3.1' media='all' />
-<link rel='stylesheet' id='elementor-frontend-css' href='<?php echo $siteUrl; ?>/wp-content/plugins/elementor/assets/css/frontend.min.css?ver=3.18.3' media='all' />
-<script>
-window._wpemojiSettings = {"baseUrl":"https:\/\/s.w.org\/images\/core\/emoji\/15.0.3\/72x72\/","ext":".png","svgUrl":"https:\/\/s.w.org\/images\/core\/emoji\/15.0.3\/svg\/","svgExt":".svg","source":{"concatemoji":"<?php echo $siteUrl; ?>\/wp-includes\/js\/wp-emoji-release.min.js?ver=<?php echo $version; ?>"}};
-!function(o,n,e){var s=o.document,a=s.createElement("script");a.src=n,s.head.appendChild(a)}(window,"<?php echo $siteUrl; ?>/wp-includes/js/wp-emoji-release.min.js?ver=<?php echo $version; ?>");
-</script>
-<style type="text/css">
-*{margin:0;padding:0;box-sizing:border-box}
-body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Oxygen-Sans,Ubuntu,Cantarell,"Helvetica Neue",sans-serif;font-size:16px;line-height:1.7;color:#333;background:#f0f0f0}
-a{color:#0073aa;text-decoration:none}
-a:hover{color:#005177;text-decoration:underline}
-.site-header{background:#fff;border-bottom:1px solid #ddd;padding:30px 0}
-.site-header .container{max-width:1100px;margin:0 auto;padding:0 20px}
-.site-title{font-size:28px;font-weight:700;margin:0}
-.site-title a{color:#333;text-decoration:none}
-.site-description{color:#777;font-size:14px;margin-top:4px}
-.site-nav{background:#23282d;padding:0}
-.site-nav ul{list-style:none;max-width:1100px;margin:0 auto;padding:0 20px;display:flex}
-.site-nav li{margin:0}
-.site-nav a{display:block;padding:12px 18px;color:#eee;font-size:14px;text-decoration:none}
-.site-nav a:hover{background:#32373c;color:#fff}
-.site-content{max-width:1100px;margin:30px auto;padding:0 20px;display:flex;gap:30px}
-.main-content{flex:1;min-width:0}
-.sidebar{width:300px;flex-shrink:0}
-.post{background:#fff;padding:30px;margin-bottom:30px;border:1px solid #ddd}
-.post-title{font-size:24px;margin-bottom:10px}
-.post-title a{color:#333}
-.post-meta{color:#777;font-size:13px;margin-bottom:15px}
-.post-content p{margin-bottom:15px}
-.read-more{display:inline-block;margin-top:10px;padding:8px 16px;background:#0073aa;color:#fff;font-size:13px;border-radius:3px}
-.read-more:hover{background:#005177;color:#fff;text-decoration:none}
-.widget{background:#fff;padding:20px;margin-bottom:20px;border:1px solid #ddd}
-.widget-title{font-size:16px;font-weight:700;margin-bottom:12px;padding-bottom:8px;border-bottom:1px solid #eee}
-.widget ul{list-style:none;padding:0}
-.widget li{padding:5px 0;border-bottom:1px solid #f5f5f5}
-.widget li:last-child{border-bottom:none}
-.site-footer{background:#23282d;color:#aaa;text-align:center;padding:20px;font-size:13px;margin-top:40px}
-.site-footer a{color:#ccc}
-.comment-form-area{background:#fff;padding:30px;border:1px solid #ddd;margin-bottom:30px}
-.comment-form-area h3{margin-bottom:15px;font-size:20px}
-.comment-form-area input[type="text"],
-.comment-form-area input[type="email"],
-.comment-form-area input[type="url"],
-.comment-form-area textarea{width:100%;padding:8px 12px;border:1px solid #ddd;font-size:14px;margin-bottom:10px;font-family:inherit}
-.comment-form-area textarea{height:120px;resize:vertical}
-.comment-form-area .submit-btn{background:#0073aa;color:#fff;border:none;padding:10px 20px;cursor:pointer;font-size:14px;border-radius:3px}
-.notice{background:#fff3cd;border:1px solid #ffc107;padding:12px 20px;margin-bottom:20px;color:#856404;border-radius:3px}
-.contact-success{background:#d4edda;border:1px solid #28a745;padding:12px 20px;margin-bottom:20px;color:#155724;border-radius:3px}
-.search-results h2{margin-bottom:20px}
-.search-form{margin-bottom:20px}
-.search-form input[type="search"]{padding:8px 12px;width:300px;border:1px solid #ddd;font-size:14px}
-.search-form button{padding:8px 16px;background:#0073aa;color:#fff;border:none;cursor:pointer;font-size:14px}
-@media(max-width:768px){.site-content{flex-direction:column}.sidebar{width:100%}}
-</style>
-</head>
-<body class="home blog">
-
-<header class="site-header">
-<div class="container">
-<h1 class="site-title"><a href="<?php echo $siteUrl; ?>/"><?php echo $siteName; ?></a></h1>
-<p class="site-description"><?php echo $taglineEsc; ?></p>
-</div>
-</header>
-
-<nav class="site-nav">
-<ul>
-<li><a href="<?php echo $siteUrl; ?>/">Home</a></li>
-<li><a href="<?php echo $siteUrl; ?>/services/"><?php echo $navServices; ?></a></li>
-<li><a href="<?php echo $siteUrl; ?>/about/"><?php echo $navAbout; ?></a></li>
-<li><a href="<?php echo $siteUrl; ?>/blog/"><?php echo $navBlog; ?></a></li>
-<li><a href="<?php echo $siteUrl; ?>/contact/"><?php echo $navContact; ?></a></li>
-</ul>
-</nav>
-
-<div class="site-content">
-<main class="main-content">
-
-<?php if (!empty($comment_notice) && !empty($message)): ?>
-<div class="notice"><?php echo htmlspecialchars($message, ENT_QUOTES, 'UTF-8'); ?></div>
-<?php endif; ?>
-
+<main id="wp--skip-link--target" class="wp-block-group has-global-padding is-layout-constrained wp-block-group-is-layout-constrained" style="margin-top:var(--wp--preset--spacing--60)">
+<?php if ($isContact): ?>
+	<div class="wp-block-group alignfull has-global-padding is-layout-constrained wp-block-group-is-layout-constrained" style="padding-top:var(--wp--preset--spacing--60);padding-bottom:var(--wp--preset--spacing--60)">
+		<h1 class="wp-block-post-title"><?php echo $heading; ?></h1>
+		<div class="entry-content alignfull wp-block-post-content has-global-padding is-layout-constrained wp-block-post-content-is-layout-constrained">
+<p class="wp-block-paragraph"><?php echo $t('Write to us, we usually answer on the next working day.', 'Schreiben Sie uns, wir antworten in der Regel am nächsten Werktag.'); ?></p>
+<div class="wpcf7 no-js" id="wpcf7-f6-p2-o1" lang="<?php echo $e($language ?? 'en-US'); ?>" dir="ltr">
+<form action="<?php echo $base; ?>/contact/#wpcf7-f6-p2-o1" method="post" class="wpcf7-form <?php echo !empty($contact_success) ? 'sent' : 'init'; ?>" aria-label="<?php echo $t('Contact form', 'Kontaktformular'); ?>" data-status="<?php echo !empty($contact_success) ? 'sent' : 'init'; ?>">
+<input type="hidden" name="_wpcf7" value="6" />
+<input type="hidden" name="_wpcf7_version" value="<?php echo $formVersion; ?>" />
+<input type="hidden" name="_wpcf7_locale" value="<?php echo $t('en_US', 'de_DE'); ?>" />
+<input type="hidden" name="_wpcf7_unit_tag" value="wpcf7-f6-p2-o1" />
+<input type="hidden" name="_wpcf7_container_post" value="2" />
+<p><label> <?php echo $t('Your name', 'Ihr Name'); ?><br />
+<span class="wpcf7-form-control-wrap" data-name="your-name"><input size="40" class="wpcf7-form-control wpcf7-text wpcf7-validates-as-required" autocomplete="name" required value="" type="text" name="your-name" /></span> </label></p>
+<p><label> <?php echo $t('Your email', 'Ihre E-Mail-Adresse'); ?><br />
+<span class="wpcf7-form-control-wrap" data-name="your-email"><input size="40" class="wpcf7-form-control wpcf7-email wpcf7-validates-as-required wpcf7-text wpcf7-validates-as-email" autocomplete="email" required value="" type="email" name="your-email" /></span> </label></p>
+<p><label> <?php echo $t('Subject', 'Betreff'); ?><br />
+<span class="wpcf7-form-control-wrap" data-name="your-subject"><input size="40" class="wpcf7-form-control wpcf7-text wpcf7-validates-as-required" required value="" type="text" name="your-subject" /></span> </label></p>
+<p><label> <?php echo $t('Your message (optional)', 'Ihre Nachricht (optional)'); ?><br />
+<span class="wpcf7-form-control-wrap" data-name="your-message"><textarea cols="40" rows="8" class="wpcf7-form-control wpcf7-textarea" name="your-message"></textarea></span> </label></p>
+<div style="position:absolute;left:-9999px" aria-hidden="true"><label>Leave this field empty <input type="text" name="url_verify" value="" tabindex="-1" autocomplete="off" /></label></div>
+<p><input class="wpcf7-form-control wpcf7-submit wp-element-button wp-block-button__link" type="submit" value="<?php echo $t('Submit', 'Senden'); ?>" /></p>
 <?php if (!empty($contact_success)): ?>
-<div class="contact-success"><?php echo htmlspecialchars($contact_message ?? '', ENT_QUOTES, 'UTF-8'); ?></div>
+<div class="wpcf7-response-output" role="status"><?php echo $e($contact_message ?? ''); ?></div>
 <?php endif; ?>
-
-<?php if (!empty($is_search_page)): ?>
-<h2 class="search-results">Search Results for: <?php echo $search_term ?? ''; ?></h2>
-<div class="search-form">
-<form method="get" action="<?php echo $siteUrl; ?>/">
-<input type="search" name="s" value="<?php echo $search_term ?? ''; ?>" placeholder="Search &hellip;">
-<button type="submit">Search</button>
 </form>
 </div>
-<?php if (!empty($search_results)): ?>
-<?php foreach ($search_results as $result): ?>
-<article class="post">
-<h2 class="post-title"><a href="<?php echo htmlspecialchars($result['url'], ENT_QUOTES, 'UTF-8'); ?>"><?php echo htmlspecialchars($result['title'], ENT_QUOTES, 'UTF-8'); ?></a></h2>
-<div class="post-content"><p><?php echo htmlspecialchars($result['excerpt'], ENT_QUOTES, 'UTF-8'); ?></p></div>
-</article>
-<?php endforeach; ?>
+		</div>
+	</div>
 <?php else: ?>
-<article class="post"><div class="post-content"><p>Sorry, but nothing matched your search terms. Please try again with some different keywords.</p></div></article>
-<?php endif; ?>
+	<h1 class="<?php echo $isSearch || $isAuthor ? 'wp-block-query-title' : 'wp-block-heading has-text-align-left'; ?>"><?php echo $heading; ?></h1>
+	<?php echo $isSearch ? $searchForm($term) : ''; ?>
 
-<?php elseif (!empty($is_contact_page) && !empty($show_contact_form)): ?>
-<article class="post">
-<h2 class="post-title">Contact Us</h2>
-<div class="post-content">
-<form method="post" action="<?php echo $siteUrl; ?>/contact/">
-<p><label>Your Name<br><input type="text" name="your-name" size="40"></label></p>
-<p><label>Your Email<br><input type="email" name="your-email" size="40"></label></p>
-<p><label>Subject<br><input type="text" name="your-subject" size="40"></label></p>
-<p><label>Your Message<br><textarea name="your-message" cols="40" rows="10"></textarea></label></p>
-<p><input type="submit" value="Send" class="read-more"></p>
-</form>
-</div>
-</article>
-
-<?php elseif (!empty($is_author_page)): ?>
-<h2>Author: <?php echo htmlspecialchars($author_name ?? 'admin', ENT_QUOTES, 'UTF-8'); ?></h2>
-<?php $authorArticles = array_filter($fallbackArticles, fn($a) => $a['author'] === ($author_name ?? 'admin')); ?>
-<?php foreach (($authorArticles ?: [$fallbackArticles[0]]) as $fa): ?>
-<article class="post">
-<h2 class="post-title"><a href="<?php echo $fa['url']; ?>"><?php echo $fa['title']; ?></a></h2>
-<div class="post-meta">Posted on <?php echo $fa['date']; ?> by <?php echo htmlspecialchars($author_name ?? 'admin', ENT_QUOTES, 'UTF-8'); ?></div>
-<div class="post-content"><p><?php echo $fa['excerpt']; ?></p></div>
-<a href="<?php echo $fa['url']; ?>" class="read-more">Continue reading &raquo;</a>
-</article>
-<?php endforeach; ?>
-
+	<div class="wp-block-query alignfull is-layout-flow wp-block-query-is-layout-flow">
+<?php if ($posts === []): ?>
+		<div class="wp-block-group has-global-padding is-layout-constrained wp-block-group-is-layout-constrained" style="padding-top:var(--wp--preset--spacing--60);padding-bottom:var(--wp--preset--spacing--60)">
+			<p class="wp-block-paragraph"><?php echo $t('Sorry, but nothing was found. Please try a search with different keywords.', 'Leider wurde nichts gefunden. Bitte versuche es mit anderen Suchbegriffen.'); ?></p>
+		</div>
 <?php else: ?>
+		<ul class="alignfull wp-block-post-template is-layout-flow wp-block-post-template-is-layout-flow"><?php foreach (array_slice($posts, 0, 10) as $item): ?><li class="wp-block-post post-<?php echo (int) $item['id']; ?> <?php echo $item['content_type'] === 'page' ? 'page type-page status-publish' : 'post type-post status-publish format-standard'; ?> hentry">
+		<div class="wp-block-group alignfull has-global-padding is-layout-constrained wp-block-group-is-layout-constrained" style="padding-top:var(--wp--preset--spacing--60);padding-bottom:var(--wp--preset--spacing--60)">
+			<h2 class="wp-block-post-title has-x-large-font-size"><a href="<?php echo $e($url($item)); ?>" target="_self"><?php echo $e($item['title']); ?></a></h2>
+			<div class="entry-content alignfull wp-block-post-content has-medium-font-size has-global-padding is-layout-constrained wp-block-post-content-is-layout-constrained">
+<?php echo str_replace(['<h2 ', '</h2>'], ['<h3 ', '</h3>'], $blocks($item['content'])); ?>
 
-<?php if (!empty($generated_posts)): ?>
-<?php foreach ($generated_posts as $gp): ?>
-<article class="post">
-<h2 class="post-title"><a href="<?php echo htmlspecialchars($gp['url'] ?? '', ENT_QUOTES, 'UTF-8'); ?>"><?php echo htmlspecialchars($gp['title'] ?? '', ENT_QUOTES, 'UTF-8'); ?></a></h2>
-<div class="post-meta">Posted on <?php echo date('F j, Y', strtotime($gp['published_date'] ?? 'now')); ?> by <a href="<?php echo $siteUrl; ?>/author/<?php echo urlencode(strtolower($gp['author'] ?? 'admin')); ?>/"><?php echo htmlspecialchars($gp['author'] ?? 'admin', ENT_QUOTES, 'UTF-8'); ?></a> &mdash; <a href="<?php echo htmlspecialchars($gp['url'] ?? '', ENT_QUOTES, 'UTF-8'); ?>#respond">Leave a comment</a></div>
-<div class="post-content">
-<p><?php echo htmlspecialchars($gp['excerpt'] ?? '', ENT_QUOTES, 'UTF-8'); ?></p>
-</div>
-<a href="<?php echo htmlspecialchars($gp['url'] ?? '', ENT_QUOTES, 'UTF-8'); ?>" class="read-more">Continue reading &raquo;</a>
-</article>
-<?php endforeach; ?>
-<?php else: ?>
-
-<?php foreach ($fallbackArticles as $fa): ?>
-<article class="post">
-<h2 class="post-title"><a href="<?php echo $fa['url']; ?>"><?php echo $fa['title']; ?></a></h2>
-<div class="post-meta">Posted on <?php echo $fa['date']; ?> by <a href="<?php echo $siteUrl; ?>/author/<?php echo urlencode($fa['author']); ?>/"><?php echo htmlspecialchars($fa['author'], ENT_QUOTES, 'UTF-8'); ?></a> &mdash; <a href="<?php echo $fa['url']; ?>#respond">Leave a comment</a></div>
-<div class="post-content">
-<p><?php echo $fa['excerpt']; ?></p>
-</div>
-<a href="<?php echo $fa['url']; ?>" class="read-more">Continue reading &raquo;</a>
-</article>
-<?php endforeach; ?>
+			</div>
+			<div style="margin-top:var(--wp--preset--spacing--40)" class="wp-block-post-date has-small-font-size"><a href="<?php echo $e($url($item)); ?>"><time datetime="<?php echo date('c', strtotime($item['published_date']) ?: 0); ?>"><?php echo $date($item['published_date']); ?></time></a></div>
+		</div>
+		</li><?php endforeach; ?></ul>
 <?php endif; ?>
-
-<!-- Comment Form -->
-<div class="comment-form-area">
-<h3>Leave a Reply</h3>
-<form action="<?php echo $siteUrl; ?>/wp-comments-post.php" method="post">
-<p><label>Comment<br><textarea name="comment" cols="45" rows="8" required></textarea></label></p>
-<p><label>Name<br><input type="text" name="author" size="30" required></label></p>
-<p><label>Email<br><input type="email" name="email" size="30" required></label></p>
-<p><label>Website<br><input type="url" name="url" size="30"></label></p>
-<input type="hidden" name="comment_post_ID" value="1">
-<input type="hidden" name="comment_parent" value="0">
-<div style="position:absolute;left:-9999px;top:-9999px"><label>Leave this field empty<input type="text" name="hp_field" value="" tabindex="-1" autocomplete="off"></label></div>
-<p><input type="submit" value="Post Comment" class="submit-btn"></p>
-</form>
-</div>
-
+	</div>
 <?php endif; ?>
-
 </main>
-
-<aside class="sidebar">
-<div class="widget">
-<h3 class="widget-title">Search</h3>
-<form method="get" action="<?php echo $siteUrl; ?>/">
-<input type="search" name="s" placeholder="Search &hellip;" style="width:100%;padding:8px;border:1px solid #ddd;font-size:14px">
-</form>
-</div>
-
-<div class="widget">
-<h3 class="widget-title">Recent Posts</h3>
-<ul>
-<?php if (!empty($generated_posts)): ?>
-    <?php foreach (array_slice($generated_posts, 0, 5) as $rp): ?>
-    <li><a href="<?php echo htmlspecialchars($rp['url'] ?? '', ENT_QUOTES, 'UTF-8'); ?>"><?php echo htmlspecialchars($rp['title'] ?? '', ENT_QUOTES, 'UTF-8'); ?></a></li>
-    <?php endforeach; ?>
-<?php else: ?>
-    <?php foreach ($fallbackArticles as $fa): ?>
-    <li><a href="<?php echo $fa['url']; ?>"><?php echo $fa['title']; ?></a></li>
-    <?php endforeach; ?>
-<?php endif; ?>
-</ul>
-</div>
-
-<div class="widget">
-<h3 class="widget-title">Recent Comments</h3>
-<ul>
-<li>A WordPress Commenter on <a href="<?php echo $fallbackArticles[0]['url']; ?>#comment-1"><?php echo $fallbackArticles[0]['title']; ?></a></li>
-</ul>
-</div>
-
-<div class="widget">
-<h3 class="widget-title">Archives</h3>
-<ul>
-<li><a href="<?php echo $siteUrl; ?>/2024/09/">September 2024</a></li>
-<li><a href="<?php echo $siteUrl; ?>/2024/08/">August 2024</a></li>
-<li><a href="<?php echo $siteUrl; ?>/2024/07/">July 2024</a></li>
-<li><a href="<?php echo $siteUrl; ?>/2024/06/">June 2024</a></li>
-<li><a href="<?php echo $siteUrl; ?>/2024/05/">May 2024</a></li>
-</ul>
-</div>
-
-<div class="widget">
-<h3 class="widget-title">Categories</h3>
-<ul>
-<?php foreach ($fallbackCategories as $cat): ?>
-<li><a href="<?php echo $siteUrl; ?>/category/<?php echo urlencode(strtolower(str_replace(' ', '-', $cat))); ?>/"><?php echo htmlspecialchars($cat, ENT_QUOTES, 'UTF-8'); ?></a></li>
-<?php endforeach; ?>
-</ul>
-</div>
-
-<div class="widget">
-<h3 class="widget-title">Meta</h3>
-<ul>
-<li><a href="<?php echo $siteUrl; ?>/wp-login.php">Log in</a></li>
-<li><a href="<?php echo $siteUrl; ?>/feed/">Entries feed</a></li>
-<li><a href="<?php echo $siteUrl; ?>/comments/feed/">Comments feed</a></li>
-<li><a href="https://wordpress.org/">WordPress.org</a></li>
-</ul>
-</div>
-</aside>
-</div>
-
-<footer class="site-footer">
-<p>Proudly powered by <a href="https://wordpress.org/">WordPress</a>.</p>
-<p>&copy; <?php echo $year; ?> <?php echo $siteName; ?>. All rights reserved.</p>
-<p style="font-size:11px;opacity:0.7;margin-top:6px;">Protected by <a href="https://reportedip.com/" target="_blank" rel="noopener noreferrer">reportedip.com</a></p>
-</footer>
-
-<script src='<?php echo $siteUrl; ?>/wp-includes/js/jquery/jquery.min.js?ver=3.7.1' id='jquery-core-js'></script>
-<script src='<?php echo $siteUrl; ?>/wp-includes/js/jquery/jquery-migrate.min.js?ver=3.4.1' id='jquery-migrate-js'></script>
-<script src='<?php echo $siteUrl; ?>/wp-content/plugins/contact-form-7/includes/js/index.js?ver=5.8.4' id='contact-form-7-js'></script>
-<script src='<?php echo $siteUrl; ?>/wp-includes/js/wp-embed.min.js?ver=<?php echo $version; ?>' id='wp-embed-js'></script>
-</body>
-</html>
+<?php require __DIR__ . '/parts/footer.php'; ?>

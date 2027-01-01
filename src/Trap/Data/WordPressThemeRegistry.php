@@ -17,6 +17,19 @@ final class WordPressThemeRegistry
 {
     /** @var array<string, array{name: string, version: string, description: string, author: string, author_uri: string, requires: string, requires_php: string, license: string, text_domain: string, tags: string[]}> */
     private const THEMES = [
+        'twentytwentyfive' => [
+            'name' => 'Twenty Twenty-Five',
+            'version' => '1.5',
+            'description' => 'Twenty Twenty-Five emphasizes simplicity and adaptability. It offers flexible design options, supported by a variety of patterns for different page types.',
+            'author' => 'the WordPress team',
+            'author_uri' => 'https://wordpress.org',
+            'requires' => '6.7',
+            'tested' => CmsVersion::WORDPRESS,
+            'requires_php' => '7.2',
+            'license' => 'GNU General Public License v2 or later',
+            'text_domain' => 'twentytwentyfive',
+            'tags' => ['one-column', 'custom-colors', 'custom-menu', 'custom-logo', 'editor-style', 'featured-images', 'full-site-editing', 'block-patterns', 'rtl-language-support', 'sticky-post', 'threaded-comments', 'translation-ready', 'wide-blocks', 'block-styles', 'style-variations', 'accessibility-ready', 'blog', 'portfolio', 'news'],
+        ],
         'twentytwentyfour' => [
             'name' => 'Twenty Twenty-Four',
             'version' => '1.0',

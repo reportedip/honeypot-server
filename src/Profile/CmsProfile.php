@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 namespace ReportedIp\Honeypot\Profile;
 
+use ReportedIp\Honeypot\Content\ContentRepository;
+use ReportedIp\Honeypot\Content\ContentUrlGenerator;
+
 /**
  * Abstract base class for CMS profiles.
  *
@@ -16,6 +19,8 @@ abstract class CmsProfile
 
     /** @var array<string, mixed> */
     protected array $config = [];
+
+    private ?ContentRepository $content = null;
 
     /**
      * Set the site URL derived from the current request.
@@ -33,6 +38,51 @@ abstract class CmsProfile
     public function setConfig(array $config): void
     {
         $this->config = $config;
+    }
+
+    /**
+     * Set the content store the emulated site takes its pages and posts from.
+     */
+    public function setContentRepository(ContentRepository $content): void
+    {
+        $this->content = $content;
+    }
+
+    /**
+     * Published pages and posts with their URL.
+     *
+     * Every page needs them, not only the home page: a menu, a search result or
+     * a "recent posts" list may only link to content that exists.
+     *
+     * @return array<int, array<string, mixed>>
+     */
+    protected function getSiteContent(): array
+    {
+        if ($this->content === null) {
+            return [];
+        }
+
+        try {
+            $pages = $this->content->getPublishedByType($this->getName(), 'page', 20);
+            usort($pages, static fn (array $a, array $b): int => strcasecmp($a['title'], $b['title']));
+            $entries = array_merge($pages, $this->content->getPublishedByType($this->getName(), 'post', 50));
+        } catch (\Throwable) {
+            return [];
+        }
+
+        foreach ($entries as &$entry) {
+            $entry['url'] = ContentUrlGenerator::getPostUrl($entry);
+        }
+
+        return $entries;
+    }
+
+    /**
+     * Site name from the configuration, or the given default.
+     */
+    protected function getSiteName(string $default): string
+    {
+        return (string) ($this->config['site_name'] ?? '') ?: $default;
     }
 
     /**

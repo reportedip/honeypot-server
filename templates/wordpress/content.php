@@ -1,230 +1,87 @@
 <?php
+
 /**
- * WordPress single post template for AI-generated content.
+ * WordPress single post or page.
  *
- * Variables: $site_name, $site_url, $wp_version, $tagline, $theme,
- *            $language, $content_language, $post, $recent_posts, $request_uri
+ * Variables: see parts/setup.php, plus $post
  */
 
-$siteUrl = htmlspecialchars($site_url ?? '', ENT_QUOTES, 'UTF-8');
-$siteName = htmlspecialchars($site_name ?? 'My WordPress Site', ENT_QUOTES, 'UTF-8');
-$taglineEsc = htmlspecialchars($tagline ?? 'Just another WordPress site', ENT_QUOTES, 'UTF-8');
-$version = htmlspecialchars($wp_version ?? '6.4.2', ENT_QUOTES, 'UTF-8');
-$year = date('Y');
+require __DIR__ . '/parts/setup.php';
 
-$postTitle = htmlspecialchars($post['title'] ?? '', ENT_QUOTES, 'UTF-8');
-$postAuthor = htmlspecialchars($post['author'] ?? 'admin', ENT_QUOTES, 'UTF-8');
-$postCategory = htmlspecialchars($post['category'] ?? 'Uncategorized', ENT_QUOTES, 'UTF-8');
-$postDate = date('F j, Y', strtotime($post['published_date'] ?? 'now'));
-$postDateIso = date('c', strtotime($post['published_date'] ?? 'now'));
-$postContent = $post['content'] ?? '';
-$metaDesc = htmlspecialchars($post['meta_description'] ?? $post['excerpt'] ?? '', ENT_QUOTES, 'UTF-8');
-$canonicalUrl = htmlspecialchars($post['url'] ?? '', ENT_QUOTES, 'UTF-8');
+$entry = $post;
+$id = (int) $entry['id'];
+$isPage = $entry['content_type'] === 'page';
+$pageTitle = $e($entry['title']) . ' &#8211; ' . $siteName;
+$bodyClass = $isPage
+    ? "wp-singular page-template-default page page-id-{$id}"
+    : "wp-singular post-template-default single single-post postid-{$id} single-format-standard";
+
+// Newest first: the previous post is the next one in the list.
+$position = array_search($id, array_map('intval', array_column($posts, 'id')), true);
+$older = $position === false ? null : ($posts[$position + 1] ?? null);
+$newer = $position === false ? null : ($posts[$position - 1] ?? null);
+
+require __DIR__ . '/parts/header.php';
 ?>
-<!DOCTYPE html>
-<html lang="<?= htmlspecialchars($language ?? 'en-US', ENT_QUOTES, 'UTF-8') ?>">
-<head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="generator" content="WordPress <?= $version ?>">
-<meta name="description" content="<?= $metaDesc ?>">
-<meta property="og:title" content="<?= $postTitle ?>">
-<meta property="og:description" content="<?= $metaDesc ?>">
-<meta property="og:type" content="article">
-<meta property="og:url" content="<?= $canonicalUrl ?>">
-<meta property="og:site_name" content="<?= $siteName ?>">
-<meta name="twitter:card" content="summary_large_image">
-<link rel="canonical" href="<?= $canonicalUrl ?>">
-<title><?= $postTitle ?> &#8211; <?= $siteName ?></title>
-<link rel="alternate" type="application/rss+xml" title="<?= $siteName ?> &raquo; Feed" href="<?= $siteUrl ?>/feed/">
-<link rel="pingback" href="<?= $siteUrl ?>/xmlrpc.php">
-<link rel='stylesheet' id='wp-block-library-css' href='<?= $siteUrl ?>/wp-includes/css/dist/block-library/style.min.css?ver=<?= $version ?>' media='all' />
-<link rel='stylesheet' id='twentytwentyfour-style-css' href='<?= $siteUrl ?>/wp-content/themes/twentytwentyfour/style.css?ver=1.0' media='all' />
-<link rel='stylesheet' id='avada-stylesheet-css' href='<?= $siteUrl ?>/wp-content/themes/Avada/assets/css/style.min.css?ver=7.11.4' media='all' />
-<link rel='stylesheet' id='contact-form-7-css' href='<?= $siteUrl ?>/wp-content/plugins/contact-form-7/includes/css/styles.css?ver=5.8.4' media='all' />
-<link rel='stylesheet' id='elementor-frontend-css' href='<?= $siteUrl ?>/wp-content/plugins/elementor/assets/css/frontend.min.css?ver=3.18.3' media='all' />
-<script type="application/ld+json" class="yoast-schema-graph">
-<?= json_encode([
-    '@context' => 'https://schema.org',
-    '@graph' => [
-        [
-            '@type' => 'WebPage',
-            '@id' => ($post['url'] ?? '') . '#webpage',
-            'url' => $post['url'] ?? '',
-            'name' => $post['title'] ?? '',
-            'isPartOf' => ['@id' => ($site_url ?? '') . '/#website'],
-            'datePublished' => $postDateIso,
-            'dateModified' => $postDateIso,
-            'description' => $post['meta_description'] ?? $post['excerpt'] ?? '',
-            'inLanguage' => $language ?? 'en-US',
-        ],
-        [
-            '@type' => 'WebSite',
-            '@id' => ($site_url ?? '') . '/#website',
-            'url' => $site_url ?? '',
-            'name' => $site_name ?? '',
-            'description' => $tagline ?? '',
-            'publisher' => ['@id' => ($site_url ?? '') . '/#organization'],
-            'inLanguage' => $language ?? 'en-US',
-        ],
-        [
-            '@type' => 'Article',
-            '@id' => ($post['url'] ?? '') . '#article',
-            'isPartOf' => ['@id' => ($post['url'] ?? '') . '#webpage'],
-            'author' => ['@type' => 'Person', 'name' => $post['author'] ?? 'admin'],
-            'headline' => $post['title'] ?? '',
-            'datePublished' => $postDateIso,
-            'dateModified' => $postDateIso,
-            'mainEntityOfPage' => ['@id' => ($post['url'] ?? '') . '#webpage'],
-            'wordCount' => str_word_count(strip_tags($post['content'] ?? '')),
-            'publisher' => ['@id' => ($site_url ?? '') . '/#organization'],
-            'articleSection' => [$post['category'] ?? 'Uncategorized'],
-            'inLanguage' => $language ?? 'en-US',
-        ],
-    ],
-], JSON_UNESCAPED_SLASHES | JSON_PRETTY_PRINT) ?>
-</script>
-<script>
-window._wpemojiSettings = {"baseUrl":"https:\/\/s.w.org\/images\/core\/emoji\/15.0.3\/72x72\/","ext":".png","svgUrl":"https:\/\/s.w.org\/images\/core\/emoji\/15.0.3\/svg\/","svgExt":".svg","source":{"concatemoji":"<?= $siteUrl ?>\/wp-includes\/js\/wp-emoji-release.min.js?ver=<?= $version ?>"}};
-!function(o,n,e){var s=o.document,a=s.createElement("script");a.src=n,s.head.appendChild(a)}(window,"<?= $siteUrl ?>/wp-includes/js/wp-emoji-release.min.js?ver=<?= $version ?>");
-</script>
-<style type="text/css">
-*{margin:0;padding:0;box-sizing:border-box}
-body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Oxygen-Sans,Ubuntu,Cantarell,"Helvetica Neue",sans-serif;font-size:16px;line-height:1.7;color:#333;background:#f0f0f0}
-a{color:#0073aa;text-decoration:none}a:hover{color:#005177;text-decoration:underline}
-.site-header{background:#fff;border-bottom:1px solid #ddd;padding:30px 0}
-.site-header .container{max-width:1100px;margin:0 auto;padding:0 20px}
-.site-title{font-size:28px;font-weight:700;margin:0}
-.site-title a{color:#333;text-decoration:none}
-.site-description{color:#777;font-size:14px;margin-top:4px}
-.site-nav{background:#23282d;padding:0}
-.site-nav ul{list-style:none;max-width:1100px;margin:0 auto;padding:0 20px;display:flex}
-.site-nav a{display:block;padding:12px 18px;color:#eee;font-size:14px;text-decoration:none}
-.site-nav a:hover{background:#32373c;color:#fff}
-.site-content{max-width:1100px;margin:30px auto;padding:0 20px;display:flex;gap:30px}
-.main-content{flex:1;min-width:0}
-.sidebar{width:300px;flex-shrink:0}
-.post{background:#fff;padding:30px;margin-bottom:30px;border:1px solid #ddd}
-.post-title{font-size:28px;margin-bottom:10px;line-height:1.3}
-.post-meta{color:#777;font-size:13px;margin-bottom:20px;padding-bottom:15px;border-bottom:1px solid #eee}
-.post-content p{margin-bottom:15px}
-.post-content h2,.post-content h3{margin:20px 0 10px}
-.widget{background:#fff;padding:20px;margin-bottom:20px;border:1px solid #ddd}
-.widget-title{font-size:16px;font-weight:700;margin-bottom:12px;padding-bottom:8px;border-bottom:1px solid #eee}
-.widget ul{list-style:none;padding:0}.widget li{padding:5px 0;border-bottom:1px solid #f5f5f5}
-.widget li:last-child{border-bottom:none}
-.comment-form-area{background:#fff;padding:30px;border:1px solid #ddd;margin-bottom:30px}
-.comment-form-area h3{margin-bottom:15px;font-size:20px}
-.comment-form-area input[type="text"],.comment-form-area input[type="email"],.comment-form-area input[type="url"],.comment-form-area textarea{width:100%;padding:8px 12px;border:1px solid #ddd;font-size:14px;margin-bottom:10px;font-family:inherit}
-.comment-form-area textarea{height:120px;resize:vertical}
-.comment-form-area .submit-btn{background:#0073aa;color:#fff;border:none;padding:10px 20px;cursor:pointer;font-size:14px;border-radius:3px}
-.site-footer{background:#23282d;color:#aaa;text-align:center;padding:20px;font-size:13px;margin-top:40px}
-.site-footer a{color:#ccc}
-.breadcrumb{font-size:13px;color:#777;margin-bottom:20px}
-.breadcrumb a{color:#0073aa}
-@media(max-width:768px){.site-content{flex-direction:column}.sidebar{width:100%}}
-</style>
-</head>
-<body class="single single-post">
-
-<header class="site-header">
-<div class="container">
-<h1 class="site-title"><a href="<?= $siteUrl ?>/"><?= $siteName ?></a></h1>
-<p class="site-description"><?= $taglineEsc ?></p>
-</div>
-</header>
-
-<nav class="site-nav">
-<ul>
-<li><a href="<?= $siteUrl ?>/">Home</a></li>
-<li><a href="<?= $siteUrl ?>/services/">Services</a></li>
-<li><a href="<?= $siteUrl ?>/about/">About</a></li>
-<li><a href="<?= $siteUrl ?>/blog/">Blog</a></li>
-<li><a href="<?= $siteUrl ?>/contact/">Contact</a></li>
-</ul>
-</nav>
-
-<div class="site-content">
-<main class="main-content">
-
-<div class="breadcrumb">
-<a href="<?= $siteUrl ?>/">Home</a> &raquo; <a href="<?= $siteUrl ?>/category/<?= strtolower(str_replace(' ', '-', $postCategory)) ?>/"><?= $postCategory ?></a> &raquo; <?= $postTitle ?>
-</div>
-
-<article class="post">
-<h1 class="post-title"><?= $postTitle ?></h1>
-<div class="post-meta">
-Posted on <?= $postDate ?> by <a href="<?= $siteUrl ?>/author/<?= urlencode(strtolower($post['author'] ?? 'admin')) ?>/"><?= $postAuthor ?></a>
-&mdash; Category: <a href="<?= $siteUrl ?>/category/<?= urlencode(strtolower(str_replace(' ', '-', $postCategory))) ?>/"><?= $postCategory ?></a>
-</div>
-<div class="post-content">
-<?= $postContent ?>
-</div>
-</article>
-
-<div class="comment-form-area">
-<h3>Leave a Reply</h3>
-<form action="<?= $siteUrl ?>/wp-comments-post.php" method="post">
-<p><label>Comment<br><textarea name="comment" cols="45" rows="8" required></textarea></label></p>
-<p><label>Name<br><input type="text" name="author" size="30" required></label></p>
-<p><label>Email<br><input type="email" name="email" size="30" required></label></p>
-<p><label>Website<br><input type="url" name="url" size="30"></label></p>
-<input type="hidden" name="comment_post_ID" value="<?= (int)($post['id'] ?? 1) ?>">
-<div style="position:absolute;left:-9999px;top:-9999px"><label>Leave this field empty<input type="text" name="hp_field" value="" tabindex="-1" autocomplete="off"></label></div>
-<p><input type="submit" value="Post Comment" class="submit-btn"></p>
-</form>
-</div>
-
-</main>
-
-<aside class="sidebar">
-<div class="widget">
-<h3 class="widget-title">Search</h3>
-<form method="get" action="<?= $siteUrl ?>/">
-<input type="search" name="s" placeholder="Search &hellip;" style="width:100%;padding:8px;border:1px solid #ddd;font-size:14px">
-</form>
-</div>
-
-<div class="widget">
-<h3 class="widget-title">Recent Posts</h3>
-<ul>
-<?php if (!empty($recent_posts)): ?>
-    <?php foreach ($recent_posts as $rp): ?>
-    <li><a href="<?= htmlspecialchars($rp['url'] ?? '', ENT_QUOTES, 'UTF-8') ?>"><?= htmlspecialchars($rp['title'] ?? '', ENT_QUOTES, 'UTF-8') ?></a></li>
-    <?php endforeach; ?>
-<?php else: ?>
-    <li><a href="<?= $siteUrl ?>/">Home</a></li>
+<main id="wp--skip-link--target" class="wp-block-group has-global-padding is-layout-constrained wp-block-group-is-layout-constrained" style="margin-top:var(--wp--preset--spacing--60)">
+	<div class="wp-block-group alignfull has-global-padding is-layout-constrained wp-block-group-is-layout-constrained" style="padding-top:var(--wp--preset--spacing--60);padding-bottom:var(--wp--preset--spacing--60)">
+		<h1 class="wp-block-post-title"><?php echo $e($entry['title']); ?></h1>
+<?php if (!$isPage): ?>
+		<div class="wp-block-group has-small-font-size is-layout-flex wp-container-core-group-is-layout-fd1a9a6d wp-block-group-is-layout-flex" style="margin-bottom:var(--wp--preset--spacing--60)">
+			<p class="wp-block-paragraph"><?php echo $t('Written by', 'Geschrieben von'); ?></p>
+			<div class="wp-block-post-author-name"><?php echo $e($entry['author']); ?></div>
+			<p class="wp-block-paragraph"><?php echo $t('on', 'am'); ?></p>
+			<div class="wp-block-post-date"><time datetime="<?php echo date('c', strtotime($entry['published_date']) ?: 0); ?>"><?php echo $date($entry['published_date']); ?></time></div>
+		</div>
 <?php endif; ?>
-</ul>
-</div>
+		<div class="entry-content alignfull wp-block-post-content has-global-padding is-layout-constrained wp-block-post-content-is-layout-constrained">
+<?php echo $blocks($entry['content']); ?>
 
-<div class="widget">
-<h3 class="widget-title">Categories</h3>
-<ul>
-<li><a href="<?= $siteUrl ?>/category/uncategorized/">Uncategorized</a></li>
-</ul>
-</div>
-
-<div class="widget">
-<h3 class="widget-title">Meta</h3>
-<ul>
-<li><a href="<?= $siteUrl ?>/wp-login.php">Log in</a></li>
-<li><a href="<?= $siteUrl ?>/feed/">Entries feed</a></li>
-<li><a href="https://wordpress.org/">WordPress.org</a></li>
-</ul>
-</div>
-</aside>
-</div>
-
-<footer class="site-footer">
-<p>Proudly powered by <a href="https://wordpress.org/">WordPress</a>.</p>
-<p>&copy; <?= $year ?> <?= $siteName ?>. All rights reserved.</p>
-<p style="font-size:11px;opacity:0.7;margin-top:6px;">Protected by <a href="https://reportedip.com/" target="_blank" rel="noopener noreferrer">reportedip.com</a></p>
-</footer>
-
-<script src='<?= $siteUrl ?>/wp-includes/js/jquery/jquery.min.js?ver=3.7.1' id='jquery-core-js'></script>
-<script src='<?= $siteUrl ?>/wp-includes/js/jquery/jquery-migrate.min.js?ver=3.4.1' id='jquery-migrate-js'></script>
-<script src='<?= $siteUrl ?>/wp-content/plugins/contact-form-7/includes/js/index.js?ver=5.8.4' id='contact-form-7-js'></script>
-<script src='<?= $siteUrl ?>/wp-includes/js/wp-embed.min.js?ver=<?= $version ?>' id='wp-embed-js'></script>
-</body>
-</html>
+		</div>
+<?php if (!$isPage): ?>
+		<div class="wp-block-group alignwide is-layout-flow wp-block-group-is-layout-flow" style="margin-top:var(--wp--preset--spacing--60);margin-bottom:var(--wp--preset--spacing--60)">
+			<nav class="wp-block-group alignwide is-content-justification-space-between is-nowrap is-layout-flex wp-block-group-is-layout-flex" aria-label="<?php echo $t('Post navigation', 'Beitragsnavigation'); ?>" style="border-top:1px solid var(--wp--preset--color--accent-6);padding-top:var(--wp--preset--spacing--40);padding-bottom:var(--wp--preset--spacing--40)">
+				<div class="post-navigation-link-previous wp-block-post-navigation-link"><?php if ($older !== null): ?><span class="wp-block-post-navigation-link__arrow-previous is-arrow-arrow" aria-hidden="true">&larr;</span><a href="<?php echo $e($url($older)); ?>" rel="prev"><?php echo $e($older['title']); ?></a><?php endif; ?></div>
+				<div class="post-navigation-link-next wp-block-post-navigation-link"><?php if ($newer !== null): ?><a href="<?php echo $e($url($newer)); ?>" rel="next"><?php echo $e($newer['title']); ?></a><span class="wp-block-post-navigation-link__arrow-next is-arrow-arrow" aria-hidden="true">&rarr;</span><?php endif; ?></div>
+			</nav>
+		</div>
+		<div class="wp-block-comments wp-block-comments-query-loop" style="margin-top:var(--wp--preset--spacing--70);margin-bottom:var(--wp--preset--spacing--70)">
+			<h2 class="wp-block-heading has-x-large-font-size"><?php echo $t('Comments', 'Kommentare'); ?></h2>
+<?php if ($entry['slug'] === 'hello-world'): ?>
+			<h3 id="comments" class="wp-block-comments-title has-large-font-size"><?php echo $t('One response to', 'Eine Antwort zu'), $t(' &#8220;', ' &#8222;'), $e($entry['title']), $t('&#8221;', '&#8220;'); ?></h3>
+			<ol class="wp-block-comment-template"><li id="comment-1" class="comment even thread-even depth-1">
+				<div class="wp-block-comment-date"><time datetime="<?php echo date('c', strtotime($entry['published_date']) ?: 0); ?>"><a href="<?php echo $e($url($entry)); ?>#comment-1"><?php echo $date($entry['published_date']); ?></a></time></div>
+				<div class="wp-block-comment-author-name"><a rel="external nofollow ugc" href="https://wordpress.org/" target="_self"><?php echo $t('A WordPress Commenter', 'Ein WordPress-Kommentator'); ?></a></div>
+				<div class="wp-block-comment-content"><p><?php echo $t(
+                    'Hi, this is a comment.<br />To get started with moderating, editing, and deleting comments, please visit the Comments screen in the dashboard.',
+                    'Hallo, dies ist ein Kommentar.<br />Um mit dem Freischalten, Bearbeiten und Löschen von Kommentaren zu beginnen, besuche bitte die Kommentare-Ansicht im Dashboard.'
+                ); ?></p></div>
+			</li></ol>
+<?php endif; ?>
+			<div id="respond" class="comment-respond wp-block-post-comments-form">
+				<h3 id="reply-title" class="comment-reply-title"><?php echo $t('Leave a Reply', 'Schreibe einen Kommentar'); ?></h3><form action="<?php echo $base; ?>/wp-comments-post.php" method="post" id="commentform" class="comment-form"><p class="comment-notes"><span id="email-notes"><?php echo $t('Your email address will not be published.', 'Deine E-Mail-Adresse wird nicht veröffentlicht.'); ?></span> <span class="required-field-message"><?php echo $t('Required fields are marked', 'Erforderliche Felder sind mit'); ?> <span class="required">*</span><?php echo $t('', ' markiert'); ?></span></p><p class="comment-form-comment"><label for="comment"><?php echo $t('Comment', 'Kommentar'); ?> <span class="required">*</span></label> <textarea id="comment" name="comment" cols="45" rows="8" maxlength="65525" required></textarea></p><p class="comment-form-author"><label for="author">Name <span class="required">*</span></label> <input id="author" name="author" type="text" value="" size="30" maxlength="245" autocomplete="name" required /></p>
+<p class="comment-form-email"><label for="email"><?php echo $t('Email', 'E-Mail-Adresse'); ?> <span class="required">*</span></label> <input id="email" name="email" type="email" value="" size="30" maxlength="100" aria-describedby="email-notes" autocomplete="email" required /></p>
+<p class="comment-form-url"><label for="url">Website</label> <input id="url" name="url" type="url" value="" size="30" maxlength="200" autocomplete="url" /></p>
+<p class="comment-form-cookies-consent"><input id="wp-comment-cookies-consent" name="wp-comment-cookies-consent" type="checkbox" value="yes" /> <label for="wp-comment-cookies-consent"><?php echo $t('Save my name, email, and website in this browser for the next time I comment.', 'Meinen Namen, meine E-Mail-Adresse und meine Website in diesem Browser für die nächste Kommentierung speichern.'); ?></label></p>
+<div style="position:absolute;left:-9999px" aria-hidden="true"><label>Leave this field empty <input type="text" name="url_verify" value="" tabindex="-1" autocomplete="off" /></label></div>
+<p class="form-submit wp-block-button"><input name="submit" type="submit" id="submit" class="wp-block-button__link wp-element-button" value="<?php echo $t('Post Comment', 'Kommentar abschicken'); ?>" /> <input type='hidden' name='comment_post_ID' value='<?php echo $id; ?>' id='comment_post_ID' />
+<input type='hidden' name='comment_parent' id='comment_parent' value='0' />
+</p></form>	</div><!-- #respond -->
+		</div>
+<?php endif; ?>
+	</div>
+<?php if (!$isPage && count($posts) > 1): ?>
+	<div class="wp-block-group alignwide has-global-padding is-layout-constrained wp-block-group-is-layout-constrained" style="padding-top:var(--wp--preset--spacing--60);padding-bottom:var(--wp--preset--spacing--60)">
+		<h2 class="wp-block-heading alignwide has-small-font-size" style="font-style:normal;font-weight:700;letter-spacing:1.4px;text-transform:uppercase"><?php echo $t('More posts', 'Weitere Beiträge'); ?></h2>
+		<div class="wp-block-query alignwide is-layout-flow wp-block-query-is-layout-flow">
+			<ul class="alignfull wp-block-post-template is-layout-flow wp-container-core-post-template-is-layout-b4d04ffe wp-block-post-template-is-layout-flow"><?php foreach (array_slice($posts, 0, 4) as $item): ?><li class="wp-block-post post-<?php echo (int) $item['id']; ?> post type-post status-publish format-standard hentry">
+				<div class="wp-block-group alignfull is-content-justification-space-between is-nowrap is-layout-flex wp-block-group-is-layout-flex" style="border-bottom:1px solid var(--wp--preset--color--accent-6);padding-top:var(--wp--preset--spacing--30);padding-bottom:var(--wp--preset--spacing--30)">
+					<h3 class="wp-block-post-title has-large-font-size"><a href="<?php echo $e($url($item)); ?>" target="_self"><?php echo $e($item['title']); ?></a></h3>
+					<div class="has-text-align-right wp-block-post-date"><a href="<?php echo $e($url($item)); ?>"><time datetime="<?php echo date('c', strtotime($item['published_date']) ?: 0); ?>"><?php echo $date($item['published_date']); ?></time></a></div>
+				</div>
+			</li><?php endforeach; ?></ul>
+		</div>
+	</div>
+<?php endif; ?>
+</main>
+<?php require __DIR__ . '/parts/footer.php'; ?>
