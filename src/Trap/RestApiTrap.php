@@ -19,7 +19,17 @@ use ReportedIp\Honeypot\Trap\Data\WordPressPluginRegistry;
  */
 class RestApiTrap implements TrapInterface, DatabaseAwareInterface
 {
+    /** Content-Type and json_encode() flags of each system. */
+    private const FORMATS = [
+        'wordpress' => ['application/json; charset=UTF-8', 0],
+        'drupal'    => ['application/vnd.api+json', JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_AMP | JSON_HEX_QUOT],
+        'joomla'    => ['application/vnd.api+json; charset=utf-8', 0],
+    ];
+
     private ?Database $db = null;
+
+    /** @var array{string, int} */
+    private array $format = self::FORMATS['wordpress'];
 
     public function setDatabase(Database $db): void
     {
@@ -37,11 +47,7 @@ class RestApiTrap implements TrapInterface, DatabaseAwareInterface
             $response->setHeader($name, $value);
         }
 
-        $response->setContentType('application/json; charset=UTF-8');
-        $response->setHeader('X-Robots-Tag', 'noindex');
-        $response->setHeader('Access-Control-Allow-Headers',
-            'Authorization, Content-Type');
-
+        $this->format = self::FORMATS[$profile->getName()] ?? self::FORMATS['wordpress'];
         $path = $request->getPath();
 
         return match ($profile->getName()) {
@@ -50,6 +56,32 @@ class RestApiTrap implements TrapInterface, DatabaseAwareInterface
             'joomla'    => $this->handleJoomla($path, $request, $response, $profile),
             default     => $this->handleWordPress($path, $request, $response, $profile),
         };
+    }
+
+    /**
+     * @param array<mixed> $data
+     */
+    private function reply(Response $response, array $data, int $status = 200): Response
+    {
+        [$contentType, $flags] = $this->format;
+
+        return $response->setStatusCode($status)->setContentType($contentType)
+            ->setBody((string) json_encode($data, $flags | JSON_INVALID_UTF8_SUBSTITUTE));
+    }
+
+    /**
+     * One page of a collection, with the totals WordPress sends along.
+     *
+     * @param list<array<string, mixed>> $items
+     */
+    private function replyCollection(Request $request, Response $response, array $items): Response
+    {
+        $perPage = min(100, max(1, (int) ($request->getQueryParam('per_page') ?? 10)));
+        $page = max(1, (int) ($request->getQueryParam('page') ?? 1));
+        $response->setHeader('X-WP-Total', (string) count($items));
+        $response->setHeader('X-WP-TotalPages', (string) ceil(count($items) / $perPage));
+
+        return $this->reply($response, array_slice($items, ($page - 1) * $perPage, $perPage));
     }
 
     /**
@@ -69,36 +101,34 @@ class RestApiTrap implements TrapInterface, DatabaseAwareInterface
         $namespaces = ['oembed/1.0', ...WordPressPluginRegistry::getRestNamespaces(), 'wp/v2', 'wp-site-health/v1'];
 
         // /wp-json/wp/v2/users - Fake user enumeration (the honeypot lure)
-        if (str_starts_with($path, '/wp-json/wp/v2/users')) {
-            $response->json([
-                [
-                    'id'          => 1,
-                    'name'        => 'admin',
-                    'url'         => $siteUrl,
+        if (preg_match('#^/wp-json/wp/v2/users(?:/([^/]+))?/?$#', $path, $match) === 1) {
+            $users = [];
+            foreach ([1 => 'admin', 2 => 'editor'] as $id => $name) {
+                $users[] = [
+                    'id'          => $id,
+                    'name'        => $name,
+                    'url'         => $id === 1 ? $siteUrl : '',
                     'description' => '',
-                    'link'        => $siteUrl . '/author/admin/',
-                    'slug'        => 'admin',
-                    'meta'  => [],
-                    '_links' => [
-                        'self'       => [['href' => $siteUrl . '/wp-json/wp/v2/users/1']],
+                    'link'        => $siteUrl . '/author/' . $name . '/',
+                    'slug'        => $name,
+                    'meta'        => [],
+                    '_links'      => [
+                        'self'       => [['href' => $siteUrl . '/wp-json/wp/v2/users/' . $id, 'targetHints' => ['allow' => ['GET']]]],
                         'collection' => [['href' => $siteUrl . '/wp-json/wp/v2/users']],
                     ],
-                ],
-                [
-                    'id'          => 2,
-                    'name'        => 'editor',
-                    'url'         => '',
-                    'description' => '',
-                    'link'        => $siteUrl . '/author/editor/',
-                    'slug'        => 'editor',
-                    'meta'  => [],
-                    '_links' => [
-                        'self'       => [['href' => $siteUrl . '/wp-json/wp/v2/users/2']],
-                        'collection' => [['href' => $siteUrl . '/wp-json/wp/v2/users']],
-                    ],
-                ],
-            ]);
-            return $response;
+                ];
+            }
+            if (!isset($match[1])) {
+                return $this->replyCollection($request, $response, $users);
+            }
+            if ($match[1] === 'me') {
+                return $this->reply($response, ['code' => 'rest_not_logged_in', 'message' => 'You are not currently logged in.', 'data' => ['status' => 401]], 401);
+            }
+            $user = ctype_digit($match[1]) ? ($users[(int) $match[1] - 1] ?? null) : null;
+
+            return $user !== null
+                ? $this->reply($response, $user)
+                : $this->reply($response, ['code' => 'rest_user_invalid_id', 'message' => 'Invalid user ID.', 'data' => ['status' => 404]], 404);
         }
 
         // /wp-json/oembed/1.0/embed - Linked from the head of every post and page
@@ -117,15 +147,13 @@ class RestApiTrap implements TrapInterface, DatabaseAwareInterface
             if (isset($match[2])) {
                 $post = $jsonPosts[(int) $match[2]] ?? null;
 
-                return $post !== null ? $response->json($post) : $response->json([
+                return $post !== null ? $this->reply($response, $post) : $this->reply($response, [
                     'code'    => 'rest_post_invalid_id',
                     'message' => 'Invalid post ID.',
                     'data'    => ['status' => 404],
                 ], 404);
             }
-            $jsonPosts = array_slice(array_values($jsonPosts), 0, 10);
-            $response->json($jsonPosts);
-            return $response;
+            return $this->replyCollection($request, $response, array_values($jsonPosts));
         }
 
         if ($path !== '/wp-json/') {
@@ -133,7 +161,7 @@ class RestApiTrap implements TrapInterface, DatabaseAwareInterface
         }
 
         // /wp-json/ - API index
-        $response->json([
+        $this->reply($response, [
             'name'            => $data['site_name'],
             'description'     => $data['tagline'] ?? '',
             'url'             => $siteUrl,
@@ -179,23 +207,23 @@ class RestApiTrap implements TrapInterface, DatabaseAwareInterface
         $namespace = implode('/', array_slice(explode('/', $route), 0, 2));
 
         if (!in_array($namespace, $namespaces, true)) {
-            return $response->json([
+            return $this->reply($response, [
                 'code'    => 'rest_no_route',
                 'message' => 'No route was found matching the URL and request method.',
                 'data'    => ['status' => 404],
             ], 404);
         }
         if ($route === $namespace) {
-            return $response->json([
+            return $this->reply($response, [
                 'namespace' => $namespace,
                 'routes'    => ['/' . $namespace => ['namespace' => $namespace, 'methods' => ['GET']]],
             ]);
         }
         if (preg_match('#^wp/v2/(?:pages|media|types|statuses|taxonomies|categories|tags|comments|search)\b#', $route) === 1) {
-            return $response->json([]);
+            return $this->reply($response, []);
         }
 
-        return $response->json([
+        return $this->reply($response, [
             'code'    => 'rest_forbidden',
             'message' => 'Sorry, you are not allowed to do that.',
             'data'    => ['status' => 401],
@@ -211,68 +239,115 @@ class RestApiTrap implements TrapInterface, DatabaseAwareInterface
         Response $response,
         CmsProfile $profile
     ): Response {
-        $data = $profile->getTemplateData();
-        $siteUrl = $data['site_url'] ?: '';
+        $siteUrl = $profile->getSiteUrl();
+        $api = $siteUrl . '/jsonapi';
+        $jsonApi = ['version' => '1.1', 'meta' => ['links' => ['self' => ['href' => 'http://jsonapi.org/format/1.1/']]]];
+        $path = rtrim($path, '/');
 
-        // /jsonapi/user/user - User enumeration
-        if (str_starts_with($path, '/jsonapi/user/user')) {
-            $response->json([
-                'jsonapi' => ['version' => '1.0', 'meta' => ['links' => ['self' => ['href' => 'http://jsonapi.org/format/1.0/']]]],
-                'data'    => [
-                    [
-                        'type'       => 'user--user',
-                        'id'         => 'a1b2c3d4-e5f6-7890-abcd-ef1234567890',
-                        'attributes' => [
-                            'display_name' => 'admin',
-                            'drupal_internal__uid' => 1,
-                            'name'    => 'admin',
-                            'status'  => true,
-                            'created' => '2024-01-15T10:30:00+00:00',
-                            'changed' => '2024-06-20T14:22:00+00:00',
-                        ],
-                        'links' => ['self' => ['href' => $siteUrl . '/jsonapi/user/user/a1b2c3d4-e5f6-7890-abcd-ef1234567890']],
-                    ],
-                ],
-                'links' => ['self' => ['href' => $siteUrl . '/jsonapi/user/user']],
+        if ($path === '/jsonapi') {
+            $links = [];
+            foreach (['node--article', 'node--page', 'taxonomy_term--tags', 'user--user'] as $type) {
+                $links[$type] = ['href' => $api . '/' . str_replace('--', '/', $type)];
+            }
+
+            return $this->reply($response, [
+                'jsonapi' => $jsonApi,
+                'data'    => [],
+                'links'   => $links + ['self' => ['href' => $api]],
             ]);
-            return $response;
         }
 
-        // /jsonapi/node/article - Fake articles
-        if (str_starts_with($path, '/jsonapi/node/article')) {
-            $response->json([
-                'jsonapi' => ['version' => '1.0'],
-                'data'    => [
-                    [
-                        'type'       => 'node--article',
-                        'id'         => 'f1e2d3c4-b5a6-7890-fedc-ba0987654321',
-                        'attributes' => [
-                            'title'   => 'Welcome to our Drupal site',
-                            'status'  => true,
-                            'created' => '2024-01-15T10:30:00+00:00',
-                            'body'    => ['value' => '<p>This is our first article.</p>', 'format' => 'basic_html'],
-                        ],
-                    ],
-                ],
-            ]);
-            return $response;
+        if (preg_match('#^/jsonapi/(node/article|node/page|taxonomy_term/tags|user/user)(?:/([^/]+))?$#', $path, $match) !== 1) {
+            return (new NotFoundTrap())->handle($request, $response, $profile);
         }
 
-        // /jsonapi/ - API index
-        $response->json([
-            'jsonapi' => ['version' => '1.0', 'meta' => ['links' => ['self' => ['href' => 'http://jsonapi.org/format/1.0/']]]],
-            'data'    => [],
-            'meta'    => ['links' => ['me' => ['href' => $siteUrl . '/jsonapi/user/user']]],
-            'links'   => [
-                'self'                => ['href' => $siteUrl . '/jsonapi'],
-                'node--article'       => ['href' => $siteUrl . '/jsonapi/node/article'],
-                'node--page'          => ['href' => $siteUrl . '/jsonapi/node/page'],
-                'user--user'          => ['href' => $siteUrl . '/jsonapi/user/user'],
-                'taxonomy_term--tags' => ['href' => $siteUrl . '/jsonapi/taxonomy_term/tags'],
-            ],
-        ]);
+        $resources = match ($match[1]) {
+            'node/article' => $this->drupalNodes($profile, 'post'),
+            'node/page'    => $this->drupalNodes($profile, 'page'),
+            // Without a login Drupal only tells the display names
+            'user/user'    => array_map(
+                fn (int $id, string $name): array => $this->drupalResource($siteUrl, 'user--user', $id, ['display_name' => $name]),
+                [0, 1],
+                ['Anonymous', 'admin']
+            ),
+            default        => [],
+        };
+        $self = ['self' => ['href' => $siteUrl . $request->getUri()]];
 
-        return $response;
+        if (!isset($match[2])) {
+            return $this->reply($response, ['jsonapi' => $jsonApi, 'data' => $resources, 'links' => $self]);
+        }
+        foreach ($resources as $resource) {
+            if ($resource['id'] === $match[2]) {
+                return $this->reply($response, ['jsonapi' => $jsonApi, 'data' => $resource, 'links' => $self]);
+            }
+        }
+
+        return $this->reply($response, [
+            'jsonapi' => $jsonApi,
+            'errors'  => [[
+                'title'  => 'Not Found',
+                'status' => '404',
+                'detail' => 'The "entity" parameter was not converted for the path "/' . substr($path, 1, (int) strrpos($path, '/')) . '{entity}" (route name: "jsonapi.'
+                    . str_replace('/', '--', $match[1]) . '.individual")',
+                'links'  => ['via' => $self['self'], 'info' => ['href' => 'http://www.w3.org/Protocols/rfc2616/rfc2616-sec10.html#sec10.4.5']],
+            ]],
+        ], 404);
+    }
+
+    /**
+     * The posts or pages of the site as JSON:API nodes.
+     *
+     * @return list<array<string, mixed>>
+     */
+    private function drupalNodes(CmsProfile $profile, string $contentType): array
+    {
+        $language = $profile->getTemplateData()['language'];
+        $nodes = [];
+        foreach ($profile->getSiteContent() as $entry) {
+            if ($entry['content_type'] !== $contentType) {
+                continue;
+            }
+            $id = (int) $entry['id'];
+            $date = date('c', strtotime($entry['published_date']) ?: 0);
+            $html = preg_replace('/<!-- .*? -->\s*/s', '', $entry['content']);
+            $nodes[] = $this->drupalResource($profile->getSiteUrl(), $contentType === 'page' ? 'node--page' : 'node--article', $id, [
+                'drupal_internal__nid'          => $id,
+                'drupal_internal__vid'          => $id,
+                'langcode'                      => $language,
+                'revision_timestamp'            => $date,
+                'status'                        => true,
+                'title'                         => $entry['title'],
+                'created'                       => $date,
+                'changed'                       => $date,
+                'promote'                       => $contentType === 'post',
+                'sticky'                        => false,
+                'default_langcode'              => true,
+                'revision_translation_affected' => true,
+                'path'                          => ['alias' => null, 'pid' => null, 'langcode' => $language],
+                'body'                          => ['value' => $html, 'format' => 'basic_html', 'processed' => $html, 'summary' => (string) $entry['excerpt']],
+            ]);
+        }
+
+        return $nodes;
+    }
+
+    /**
+     * @param array<string, mixed> $attributes
+     * @return array<string, mixed>
+     */
+    private function drupalResource(string $siteUrl, string $type, int $id, array $attributes): array
+    {
+        // A UUID that stays the same for the same resource of this site
+        $hex = md5($siteUrl . $type . $id);
+        $uuid = sprintf('%s-%s-4%s-a%s-%s', substr($hex, 0, 8), substr($hex, 8, 4), substr($hex, 13, 3), substr($hex, 17, 3), substr($hex, 20));
+
+        return [
+            'type'       => $type,
+            'id'         => $uuid,
+            'links'      => ['self' => ['href' => $siteUrl . '/jsonapi/' . str_replace('--', '/', $type) . '/' . $uuid]],
+            'attributes' => $attributes,
+        ];
     }
 
     /**
@@ -328,7 +403,7 @@ class RestApiTrap implements TrapInterface, DatabaseAwareInterface
         $url = $request->getQueryParam('url');
 
         if ($url === null) {
-            return $response->json([
+            return $this->reply($response, [
                 'code'    => 'rest_missing_callback_param',
                 'message' => 'Missing parameter(s): url',
                 'data'    => ['status' => 400, 'params' => ['url']],
@@ -342,7 +417,7 @@ class RestApiTrap implements TrapInterface, DatabaseAwareInterface
             }
         }
         if ($entry === null) {
-            return $response->json(['code' => 'oembed_invalid_url', 'message' => 'Not Found', 'data' => ['status' => 404]], 404);
+            return $this->reply($response, ['code' => 'oembed_invalid_url', 'message' => 'Not Found', 'data' => ['status' => 404]], 404);
         }
 
         $link = htmlspecialchars($siteUrl . $entry['url'], ENT_QUOTES, 'UTF-8');
@@ -360,7 +435,7 @@ class RestApiTrap implements TrapInterface, DatabaseAwareInterface
             'html'          => '<blockquote class="wp-embedded-content"><a href="' . $link . '">' . $title . '</a></blockquote>',
         ];
         if ($request->getQueryParam('format') !== 'xml') {
-            return $response->json($embed);
+            return $this->reply($response, $embed);
         }
 
         $xml = '<?xml version="1.0"?>' . "\n<oembed>";
@@ -397,7 +472,7 @@ class RestApiTrap implements TrapInterface, DatabaseAwareInterface
                 'db'       => 'joomla_production',
                 'dbprefix' => 'jml_',
             ];
-            return $response->json([
+            return $this->reply($response, [
                 'links' => ['self' => $siteUrl . '/api/index.php/v1/config/application?public=true'],
                 'data'  => array_map(
                     static fn (string $name, string $value): array => [
@@ -413,55 +488,82 @@ class RestApiTrap implements TrapInterface, DatabaseAwareInterface
         }
 
         // /api/v1/users - User listing (requires auth in real Joomla)
-        if (str_starts_with($path, '/api/v1/users') || str_starts_with($path, '/api/users')) {
-            $response->setStatusCode(401);
-            $response->json([
-                'errors' => [
-                    [
-                        'title'  => 'Forbidden',
-                        'code'   => 403,
-                        'detail' => 'You are not authorised to access this resource.',
-                    ],
-                ],
-            ], 401);
-            return $response;
+        if (preg_match('#^/api/(?:v1/)?users\b#', $path) === 1) {
+            return $this->reply($response, ['errors' => [['title' => 'Forbidden']]], 401);
         }
 
-        // /api/v1/content/articles
-        if (str_starts_with($path, '/api/v1/content/articles') || str_starts_with($path, '/api/content/articles')) {
-            $response->json([
-                'links' => ['self' => $siteUrl . '/api/v1/content/articles'],
-                'data'  => [
-                    [
-                        'type'       => 'articles',
-                        'id'         => '1',
-                        'attributes' => [
-                            'title'     => 'Getting Started',
-                            'alias'     => 'getting-started',
-                            'introtext' => '<p>Welcome to our Joomla website.</p>',
-                            'state'     => 1,
-                            'created'   => '2024-01-15 10:30:00',
-                        ],
-                    ],
-                ],
-                'meta' => ['total-pages' => 1],
-            ]);
-            return $response;
+        // /api/v1/content/articles - The same content the site shows
+        if (preg_match('#^/api/(?:v1/)?content/articles(?:/(\d+))?/?$#', $path, $match) === 1) {
+            $articles = [];
+            foreach ($data['site_content'] as $entry) {
+                if ($entry['content_type'] === 'post') {
+                    $articles[(int) $entry['id']] = self::joomlaArticle($entry, $siteUrl);
+                }
+            }
+            $self = ['self' => $siteUrl . $request->getUri()];
+            if (!isset($match[1])) {
+                return $this->reply($response, ['links' => $self, 'data' => array_values($articles), 'meta' => ['total-pages' => 1]]);
+            }
+            if (isset($articles[(int) $match[1]])) {
+                return $this->reply($response, ['links' => $self, 'data' => $articles[(int) $match[1]]]);
+            }
         }
 
         // /api/ - API index
-        $response->json([
-            'links' => ['self' => $siteUrl . '/api/index.php/v1'],
-            'data'  => [
-                'type'       => 'application',
-                'id'         => 'joomla',
-                'attributes' => [
-                    'title'   => $data['site_name'],
-                    'version' => $data['joomla_version'],
+        if (preg_match('#^/api(?:/(?:index\.php|v1))?/?$#', $path) === 1) {
+            return $this->reply($response, [
+                'links' => ['self' => $siteUrl . '/api/index.php/v1'],
+                'data'  => [
+                    'type'       => 'application',
+                    'id'         => 'joomla',
+                    'attributes' => [
+                        'title'   => $data['site_name'],
+                        'version' => $data['joomla_version'],
+                    ],
                 ],
-            ],
-        ]);
+            ]);
+        }
 
-        return $response;
+        return $this->reply($response, ['errors' => [['title' => 'Resource not found', 'code' => 404]]], 404);
+    }
+
+    /**
+     * @param array<string, mixed> $entry
+     * @return array<string, mixed>
+     */
+    private static function joomlaArticle(array $entry, string $siteUrl): array
+    {
+        $id = (int) $entry['id'];
+
+        return [
+            'type'       => 'articles',
+            'id'         => (string) $id,
+            'attributes' => [
+                'id'               => $id,
+                'typeAlias'        => 'com_content.article',
+                'asset_id'         => 90 + $id,
+                'title'            => $entry['title'],
+                'text'             => preg_replace('/<!-- .*? -->\s*/s', '', $entry['content']),
+                'tags'             => [],
+                'language'         => '*',
+                'state'            => 1,
+                'images'           => ['image_intro' => '', 'image_fulltext' => ''],
+                'metakey'          => '',
+                'metadesc'         => '',
+                'metadata'         => ['robots' => '', 'author' => '', 'rights' => ''],
+                'access'           => 1,
+                'featured'         => 1,
+                'alias'            => $entry['slug'],
+                'note'             => '',
+                'publish_up'       => $entry['published_date'],
+                'publish_down'     => null,
+                'created'          => $entry['published_date'],
+                'created_by_alias' => '',
+                'modified'         => $entry['published_date'],
+                'hits'             => 100 + $id * 37 % 400,
+                'version'          => 1,
+            ],
+            'links'      => ['self' => $siteUrl . '/api/index.php/v1/content/articles/' . $id],
+        ];
     }
 }

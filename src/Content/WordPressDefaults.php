@@ -17,8 +17,10 @@ namespace ReportedIp\Honeypot\Content;
  */
 final class WordPressDefaults
 {
+    public const POST_SLUG = 'hello-world';
+
     /** Slugs of the default entries. */
-    public const SLUGS = ['hello-world', 'sample-page', 'privacy-policy'];
+    public const SLUGS = [self::POST_SLUG, 'sample-page', 'privacy-policy'];
 
     private const MARKER_FILENAME = '.wp_defaults_seeded';
 

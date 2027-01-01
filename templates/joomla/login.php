@@ -4,12 +4,12 @@
  * Joomla administrator login (Atum) and the member forms of the site (Cassiopeia).
  *
  * Variables: see parts/setup.php, plus
- * $error, $username_value, $request_path, $request_query, $is_registration_page, $registration_success
+ * $errors (codes, see LoginTrap), $request_path, $request_query, $is_registration_page, $registration_success
  */
 
 require __DIR__ . '/parts/setup.php';
 
-$failed = ($error ?? '') !== '';
+$failed = !empty($errors);
 $mismatch = $t(
     'Username and password do not match or you do not have an account yet.',
     'Benutzername und Passwort falsch oder das Benutzerkonto existiert noch nicht.'
@@ -73,7 +73,7 @@ if (!str_starts_with((string) ($request_path ?? ''), '/administrator')) {
 <?php else: ?>
 	<form action="/index.php/component/users/login?task=user.login" method="post" id="com-users-login__form" class="com-users-login__form form-validate form-horizontal well">
 		<fieldset>
-			<div class="com-users-login__input control-group"><div class="control-label"><label id="username-lbl" for="username" class="required"><?php echo $t('Username', 'Benutzername'); ?><span class="star" aria-hidden="true">&#160;*</span></label></div><div class="controls"><input type="text" name="username" id="username" value="<?php echo $e($username_value ?? ''); ?>" class="validate-username required form-control" size="25" required autocomplete="username"></div></div>
+			<div class="com-users-login__input control-group"><div class="control-label"><label id="username-lbl" for="username" class="required"><?php echo $t('Username', 'Benutzername'); ?><span class="star" aria-hidden="true">&#160;*</span></label></div><div class="controls"><input type="text" name="username" id="username" value="" class="validate-username required form-control" size="25" required autocomplete="username"></div></div>
 			<?php echo $field('password', 'password', $t('Password', 'Passwort'), 'autocomplete="current-password"'); ?>
 			<button type="submit" class="btn btn-primary"><?php echo $t('Log in', 'Anmelden'); ?></button>
 			<input type="hidden" name="return" value="">
@@ -96,6 +96,8 @@ if (!str_starts_with((string) ($request_path ?? ''), '/administrator')) {
 	<meta name="viewport" content="width=device-width, initial-scale=1">
 	<meta name="generator" content="Joomla! - Open Source Content Management">
 	<title><?php echo $siteName; ?> - Administration</title>
+	<link href="/media/system/images/joomla-favicon.svg" rel="icon" type="image/svg+xml">
+	<link href="/media/system/images/favicon.ico" rel="alternate icon" type="image/vnd.microsoft.icon">
 	<style>:root {
 		--hue: 214;
 		--template-bg-light: #f0f4fb;
@@ -122,8 +124,8 @@ if (!str_starts_with((string) ($request_path ?? ''), '/administrator')) {
 						<form class="form-validate" action="/administrator/index.php" method="post" id="form-login">
 							<fieldset>
 								<legend class="visually-hidden"><?php echo $t('Login Form', 'Anmeldeformular'); ?></legend>
-								<div class="form-group"><label for="mod-login-username"><?php echo $t('Username', 'Benutzername'); ?></label><div class="input-group"><input name="username" id="mod-login-username" type="text" class="form-control" value="<?php echo $e($username_value ?? ''); ?>" required="required" autofocus autocomplete="username"></div></div>
-								<div class="form-group"><label for="mod-login-password"><?php echo $t('Password', 'Passwort'); ?></label><div class="input-group"><input name="passwd" id="mod-login-password" type="password" class="form-control input-full" required="required" autocomplete="current-password"></div></div>
+								<div class="form-group"><label for="mod-login-username"><?php echo $t('Username', 'Benutzername'); ?></label><div class="input-group"><input name="username" id="mod-login-username" type="text" class="form-control" value="" required="required" autofocus autocomplete="username"></div></div>
+								<div class="form-group"><label for="mod-login-password"><?php echo $t('Password', 'Passwort'); ?></label><div class="input-group"><input name="passwd" id="mod-login-password" type="password" class="form-control input-full" required="required" autocomplete="current-password"><button type="button" class="btn btn-secondary input-password-toggle" aria-label="<?php echo $t('Show Password', 'Passwort anzeigen'); ?>" onclick="var i=this.previousElementSibling;i.type=i.type==='password'?'text':'password'"><svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" d="M10 4c4 0 7 3 8.5 6-1.5 3-4.5 6-8.5 6s-7-3-8.5-6C3 7 6 4 10 4zm0 2a4 4 0 1 0 0 8 4 4 0 0 0 0-8zm0 2a2 2 0 1 1 0 4 2 2 0 0 1 0-4z"/></svg></button></div></div>
 								<div class="mt-4">
 									<button type="submit" id="btn-login-submit" class="btn btn-primary w-100 btn-lg"><?php echo $t('Log in', 'Anmelden'); ?></button>
 									<input type="hidden" name="option" value="com_login">

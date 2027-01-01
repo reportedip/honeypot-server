@@ -370,7 +370,9 @@ final class App
         $response = new Response();
 
         $trap = $this->traps[$name] ?? $this->traps['not_found'];
-        $trap->handle($request, $response, $this->profile)->send();
+        $response = $trap->handle($request, $response, $this->profile);
+        $this->profile->applyRouteHeaders($name, $request, $response);
+        $response->send();
     }
 
     /**

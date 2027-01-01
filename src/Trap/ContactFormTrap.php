@@ -28,13 +28,7 @@ class ContactFormTrap implements TrapInterface
 
         $data = $profile->getTemplateData();
 
-        if ($request->isPost()) {
-            $data['contact_success'] = true;
-            $data['contact_message'] = $this->getThankYouMessage($profile->getName());
-        } else {
-            $data['contact_success'] = false;
-            $data['contact_message'] = '';
-        }
+        $data['contact_success'] = $request->isPost();
 
         $data['show_contact_form'] = !$request->isPost();
 
@@ -46,18 +40,5 @@ class ContactFormTrap implements TrapInterface
         $response->renderTemplate($templatePath, $data);
 
         return $response;
-    }
-
-    /**
-     * Get a CMS-appropriate thank-you message.
-     */
-    private function getThankYouMessage(string $cms): string
-    {
-        return match ($cms) {
-            'wordpress' => 'Thank you for your message. It has been sent.',
-            'drupal'    => 'Your message has been sent.',
-            'joomla'    => 'Your message has been successfully sent. Thank you.',
-            default     => 'Thank you, your message has been sent.',
-        };
     }
 }

@@ -6,6 +6,9 @@ namespace ReportedIp\Honeypot\Profile;
 
 use ReportedIp\Honeypot\Content\ContentRepository;
 use ReportedIp\Honeypot\Content\ContentUrlGenerator;
+use ReportedIp\Honeypot\Content\WordPressDefaults;
+use ReportedIp\Honeypot\Core\Request;
+use ReportedIp\Honeypot\Core\Response;
 
 /**
  * Abstract base class for CMS profiles.
@@ -56,7 +59,7 @@ abstract class CmsProfile
      *
      * @return array<int, array<string, mixed>>
      */
-    protected function getSiteContent(): array
+    public function getSiteContent(): array
     {
         if ($this->content === null) {
             return [];
@@ -72,6 +75,18 @@ abstract class CmsProfile
 
         foreach ($entries as &$entry) {
             $entry['url'] = ContentUrlGenerator::getPostUrl($entry);
+            $entry['content'] = str_replace('https://example.com', $this->siteUrl, $entry['content']);
+        }
+        unset($entry);
+
+        // Nobody keeps the default post next to real ones. It is left out
+        // everywhere, so that home page, feed, sitemap and API list the same posts.
+        $isOwnPost = static fn (array $entry): bool => $entry['content_type'] === 'post' && $entry['slug'] !== WordPressDefaults::POST_SLUG;
+        if (array_filter($entries, $isOwnPost) !== []) {
+            $entries = array_values(array_filter(
+                $entries,
+                static fn (array $entry): bool => $entry['content_type'] !== 'post' || $isOwnPost($entry)
+            ));
         }
 
         return $entries;
@@ -120,11 +135,42 @@ abstract class CmsProfile
     abstract public function getLoginPath(): string;
 
     /**
-     * Get default HTTP headers to include in every response.
+     * Get the HTTP headers of the server itself, sent with every response.
      *
      * @return array<string, string>
      */
     abstract public function getDefaultHeaders(): array;
+
+    /**
+     * Add the headers the real system sends with this kind of response.
+     *
+     * The only place that decides headers by route. App calls it once, after the
+     * trap has built its response.
+     *
+     * @param string $trap Name of the trap that answered.
+     */
+    public function applyRouteHeaders(string $trap, Request $request, Response $response): void
+    {
+        // All three systems redirect to absolute addresses.
+        $location = $response->getHeaders()['Location'] ?? '';
+        if (str_starts_with($location, '/')) {
+            $response->setHeader('Location', $this->siteUrl . $location);
+        }
+    }
+
+    /**
+     * Whether the real system renders this response. Files on disk and the
+     * panels next to the CMS are sent by the web server, without CMS headers.
+     */
+    protected function isRendered(string $trap, Request $request, Response $response): bool
+    {
+        return $response->getStatusCode() === 404 || match ($trap) {
+            'source_leak', 'db_admin', 'system_info', 'webshell' => false,
+            'misc'      => preg_match('/\.(txt|ico|svg|css|js)$/', $request->getPath()) !== 1,
+            'fake_vuln' => str_starts_with($request->getPath(), '/user/'),
+            default     => true,
+        };
+    }
 
     /**
      * Get known vulnerability / enumeration paths.

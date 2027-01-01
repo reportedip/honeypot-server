@@ -20,6 +20,27 @@ use ReportedIp\Honeypot\Profile\CmsProfile;
  */
 class AdminTrap implements TrapInterface, DatabaseAwareInterface
 {
+    /** WordPress screens the template can render; all others are refused. */
+    private const WORDPRESS_SCREENS = [
+        'index.php', 'edit.php', 'plugins.php', 'users.php', 'plugin-install.php', 'theme-install.php',
+    ];
+
+    /** Every other PHP file in /wp-admin/. Anything else is not found, as on a real site. */
+    private const WORDPRESS_FILES = [
+        'about.php', 'admin-ajax.php', 'admin-post.php', 'admin.php', 'async-upload.php', 'authorize-application.php',
+        'comment.php', 'contribute.php', 'credits.php', 'custom-background.php', 'custom-header.php', 'customize.php',
+        'edit-comments.php', 'edit-tags.php', 'erase-personal-data.php', 'export-personal-data.php', 'export.php',
+        'freedoms.php', 'import.php', 'install.php', 'link-add.php', 'link-manager.php', 'link.php', 'media-new.php',
+        'media-upload.php', 'media.php', 'moderation.php', 'ms-admin.php', 'ms-delete-site.php', 'ms-edit.php',
+        'ms-options.php', 'ms-sites.php', 'ms-themes.php', 'ms-upgrade-network.php', 'ms-users.php', 'my-sites.php',
+        'nav-menus.php', 'network.php', 'options-discussion.php', 'options-general.php', 'options-media.php',
+        'options-permalink.php', 'options-privacy.php', 'options-reading.php', 'options-writing.php', 'options.php',
+        'plugin-editor.php', 'post-new.php', 'post.php', 'press-this.php', 'privacy-policy-guide.php', 'privacy.php',
+        'profile.php', 'revision.php', 'setup-config.php', 'site-editor.php', 'site-health.php', 'term.php',
+        'theme-editor.php', 'themes.php', 'tools.php', 'update-core.php', 'update.php', 'upgrade.php', 'upload.php',
+        'user-edit.php', 'user-new.php', 'widgets.php',
+    ];
+
     private ?Database $db = null;
 
     public function getName(): string
@@ -40,30 +61,32 @@ class AdminTrap implements TrapInterface, DatabaseAwareInterface
 
         // Check for a fake auth cookie to decide whether to show admin or redirect
         $cookies = $request->getHeader('Cookie') ?? '';
-        $isAuthenticated = str_contains($cookies, 'wordpress_logged_in')
-            || str_contains($cookies, 'SESS')
-            || str_contains($cookies, 'joomla_user_state');
+        $isAuthenticated = preg_match('/(?:^|;\s*)(?:wordpress_logged_in|S?SESS\w*=|joomla_user_state)/', $cookies) === 1;
+        $isUpload = $isAuthenticated && $request->isPost() && $this->isUploadRequest($request);
 
         // Joomla shows the login form at the requested address instead of redirecting.
         if (!$isAuthenticated && $request->getPath() === '/administrator/index.php') {
             return (new LoginTrap())->handle($request, $response, $profile);
         }
 
+        if ($profile->getName() === 'wordpress' && !$isUpload) {
+            $answer = $this->answerWithoutLogin($request, $response, $profile);
+            if ($answer !== null) {
+                return $answer;
+            }
+        }
+
         if (!$isAuthenticated) {
-            // Redirect to login page like the real CMS would
-            $loginPath = $profile->getLoginPath();
-            $redirectParam = match ($profile->getName()) {
-                'wordpress' => '?redirect_to=' . urlencode($request->getPath()),
-                'drupal'    => '?destination=' . urlencode(ltrim($request->getPath(), '/')),
-                'joomla'    => '?return=' . base64_encode($request->getPath()),
-                default     => '',
+            return match ($profile->getName()) {
+                'wordpress' => $response->redirect($profile->getLoginPath()
+                    . '?redirect_to=' . urlencode($profile->getSiteUrl() . $request->getUri()) . '&reauth=1'),
+                'drupal'    => (new NotFoundTrap())->deny($request, $response, $profile),
+                default     => (new NotFoundTrap())->handle($request, $response, $profile),
             };
-            $response->redirect($loginPath . $redirectParam, 302);
-            return $response;
         }
 
         // Authenticated (fake) session: capture plugin/theme upload payloads.
-        if ($request->isPost() && $this->isUploadRequest($request)) {
+        if ($isUpload) {
             if ($this->db !== null) {
                 self::captureUpload($this->db, $request, 'admin_upload');
             }
@@ -74,15 +97,65 @@ class AdminTrap implements TrapInterface, DatabaseAwareInterface
         $data['request_path'] = $request->getPath();
         $data['request_query'] = $request->getQueryParams();
         $data['upload_failed'] = $uploadFailed ?? null;
+        $response->setStatusCode(200);
+
+        if ($profile->getName() === 'wordpress' && !isset($uploadFailed)
+            && !in_array($this->wordPressFile($request), self::WORDPRESS_SCREENS, true)) {
+            $data['die_message'] = '<p>Sorry, you are not allowed to access this page.</p>';
+            $response->setStatusCode(403);
+        }
         $templatePath = __DIR__ . '/../../templates/' . $profile->getTemplatePath() . '/admin.php';
 
-        $response->setStatusCode(200);
         $response->setContentType('text/html; charset=UTF-8');
-        $response->setHeader('Cache-Control', 'no-cache, must-revalidate, max-age=0');
-        $response->setHeader('X-Robots-Tag', 'noindex, nofollow');
         $response->renderTemplate($templatePath, $data);
 
         return $response;
+    }
+
+    /**
+     * Name of the requested file in /wp-admin/, or null for a path that leads nowhere.
+     */
+    private function wordPressFile(Request $request): ?string
+    {
+        return preg_match('#^/wp-admin/(?:(?:network|user)/)?([\w-]+\.php)?$#', $request->getPath(), $match) === 1
+            ? ($match[1] ?? 'index.php')
+            : null;
+    }
+
+    /**
+     * What WordPress answers before it asks for a login, or null if it asks.
+     */
+    private function answerWithoutLogin(Request $request, Response $response, CmsProfile $profile): ?Response
+    {
+        if ($request->getPath() === '/wp-admin') {
+            return $response->redirect('/wp-admin/', 301);
+        }
+
+        $file = $this->wordPressFile($request);
+        if (!in_array($file, [...self::WORDPRESS_SCREENS, ...self::WORDPRESS_FILES], true)) {
+            return (new NotFoundTrap())->handle($request, $response, $profile);
+        }
+
+        $response->setContentType('text/html; charset=UTF-8');
+        if ($file === 'admin-ajax.php') {
+            return $response->setStatusCode(400)->setHeader('X-Robots-Tag', 'noindex')->setBody('0');
+        }
+        if ($file === 'admin-post.php') {
+            return $response->setBody('');
+        }
+
+        $message = match ($file) {
+            'install.php'      => '<h1>Already Installed</h1><p>You appear to have already installed WordPress. To reinstall please clear your old database tables first.</p>'
+                . '<p><a href="' . htmlspecialchars($profile->getSiteUrl(), ENT_QUOTES, 'UTF-8') . '/wp-login.php">Log In</a></p>',
+            'setup-config.php' => '<p>The file <code>wp-config.php</code> already exists. If you need to reset any of the configuration items in this file, please delete it first. You may try <a href="install.php">installing now</a>.</p>',
+            default            => null,
+        };
+        if ($message === null) {
+            return null;
+        }
+
+        return $response->setStatusCode($file === 'install.php' ? 200 : 409)
+            ->renderTemplate(__DIR__ . '/../../templates/wordpress/admin.php', $profile->getTemplateData() + ['die_message' => $message]);
     }
 
     /**

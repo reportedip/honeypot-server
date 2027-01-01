@@ -15,6 +15,8 @@ use ReportedIp\Honeypot\Persistence\Database;
 use ReportedIp\Honeypot\Profile\CmsProfile;
 use ReportedIp\Honeypot\Profile\CmsVersion;
 use ReportedIp\Honeypot\Tests\TestCase;
+use ReportedIp\Honeypot\Trap\Data\WordPressPluginRegistry;
+use ReportedIp\Honeypot\Trap\Data\WordPressThemeRegistry;
 
 /**
  * Renders the pages of all three systems through the real router and traps.
@@ -39,6 +41,9 @@ final class EmulatedPagesTest extends TestCase
 
     /** @var array<string, \ReportedIp\Honeypot\Trap\TrapInterface> */
     private array $traps;
+
+    /** @var array<string, string> HTML of the crawled pages */
+    private array $pages = [];
 
     public function setUp(): void
     {
@@ -85,6 +90,174 @@ final class EmulatedPagesTest extends TestCase
 
         $this->boot('joomla');
         $this->t->assertContains(CmsVersion::JOOMLA, $this->get($this->adminUrl('joomla'), self::ADMIN_COOKIES['joomla'])->getBody());
+    }
+
+    /**
+     * Every version on every page must come from CmsVersion or the registries,
+     * and the files scanners compare must name the same one.
+     */
+    public function testNoPageShowsAnotherVersion(): void
+    {
+        $known = [CmsVersion::WORDPRESS, CmsVersion::DRUPAL, CmsVersion::JOOMLA];
+        foreach ([...WordPressPluginRegistry::getPlugins(), ...WordPressThemeRegistry::getThemes()] as $product) {
+            $known[] = $product['version'];
+        }
+        foreach (array_keys(self::ADMIN_COOKIES) as $cms) {
+            $this->boot($cms);
+            $this->pages = [];
+            $this->crawl('', ['/', $this->profile->getLoginPath(), '/contact', '/?s=x']);
+            $this->crawl(self::ADMIN_COOKIES[$cms], [$this->adminUrl($cms)]);
+            foreach ($this->pages as $uri => $html) {
+                $html = preg_replace(['/<style.*?<\/style>/s', '/\sd=([\'"]).*?\1/s'], '', $html) ?? '';
+                preg_match_all('/(?<![\d.])\d+(?:\.\d+){2,}(?![\d.])/', $html, $matches);
+                $this->t->assertEquals([], array_values(array_diff($matches[0], $known)), "{$cms} {$uri}");
+            }
+            $this->tearDown();
+        }
+
+        $this->boot('wordpress');
+        foreach (array_keys(WordPressPluginRegistry::getPlugins()) as $slug) {
+            $version = WordPressPluginRegistry::getPlugin($slug)['version'];
+            $this->t->assertContains('Stable tag: ' . $version, $this->get("/wp-content/plugins/{$slug}/readme.txt")->getBody(), $slug);
+            foreach ($this->pages as $uri => $html) {
+                preg_match_all("#/plugins/{$slug}/[^'\"]*\?ver=([^'\"&]+)#", $html, $matches);
+                $this->t->assertEquals([], array_values(array_diff($matches[1], [$version])), "{$slug} in {$uri}");
+            }
+        }
+        foreach (array_keys(WordPressThemeRegistry::getThemes()) as $slug) {
+            $this->t->assertContains('Version: ' . WordPressThemeRegistry::getTheme($slug)['version'], $this->get("/wp-content/themes/{$slug}/style.css")->getBody(), $slug);
+        }
+        $this->t->assertContains('<generator>https://wordpress.org/?v=' . CmsVersion::WORDPRESS . '</generator>', $this->get('/feed/')->getBody());
+        $this->t->assertContains('name="generator" content="WordPress ' . CmsVersion::WORDPRESS, $this->get('/')->getBody());
+        $this->t->assertContains('Version ' . CmsVersion::WORDPRESS, $this->get('/wp-admin/', self::ADMIN_COOKIES['wordpress'])->getBody());
+    }
+
+    public function testHeadersMatchTheRoute(): void
+    {
+        $this->boot('wordpress');
+        $post = '/?p=' . json_decode($this->get('/wp-json/wp/v2/posts')->getBody(), true)[0]['id'];
+        $moved = $this->get($post);
+        $this->t->assertEquals(301, $moved->getStatusCode());
+        $this->t->assertEquals('WordPress', $moved->getHeaders()['X-Redirect-By']);
+
+        // The value is a part of the header, null means that it must be absent
+        $single = str_replace(self::HOST, '', $moved->getHeaders()['Location']);
+        foreach ([
+            '/'                => ['X-Pingback' => null, 'Link' => 'rel="https://api.w.org/"', 'Cache-Control' => null, 'X-Frame-Options' => null],
+            $single            => ['X-Pingback' => self::HOST . '/xmlrpc.php', 'Link' => 'rel=shortlink', 'X-Robots-Tag' => null],
+            '/missing'         => ['X-Pingback' => null, 'Cache-Control' => 'no-store'],
+            '/wp-login.php'    => ['Link' => null, 'X-Frame-Options' => 'SAMEORIGIN', 'Content-Security-Policy' => "frame-ancestors 'self'", 'Referrer-Policy' => 'strict-origin', 'Cache-Control' => 'no-store', 'Set-Cookie' => 'wordpress_test_cookie'],
+            '/wp-admin/x.php'  => ['Location' => null],
+            '/wp-admin/edit.php?a=b' => ['X-Redirect-By' => 'WordPress', 'Location' => self::HOST . '/wp-login.php?redirect_to=' . urlencode(self::HOST . '/wp-admin/edit.php?a=b') . '&reauth=1'],
+            '/wp-json/wp/v2/posts' => ['X-WP-Total' => '', 'X-Robots-Tag' => 'noindex', 'Allow' => 'GET'],
+            '/feed/'           => ['Last-Modified' => 'GMT', 'ETag' => '"'],
+        ] as $uri => $expected) {
+            $this->assertHeaders($expected, $this->get($uri), $uri);
+        }
+        $this->t->assertEquals(400, $this->get('/wp-admin/admin-ajax.php')->getStatusCode());
+        $xmlRpc = $this->get('/xmlrpc.php');
+        $this->t->assertEquals(405, $xmlRpc->getStatusCode());
+        $this->t->assertEquals('XML-RPC server accepts POST requests only.', $xmlRpc->getBody());
+        $this->assertHeaders(['Allow' => 'POST'], $xmlRpc, '/xmlrpc.php');
+
+        $this->tearDown();
+        $this->boot('drupal');
+        $this->assertHeaders(['X-Drupal-Cache' => 'HIT', 'X-Generator' => 'Drupal'], $this->get('/'), '/');
+        $this->assertHeaders(['X-Drupal-Cache' => null, 'X-Generator' => null], $this->get('/robots.txt'), '/robots.txt');
+        $denied = $this->get('/admin', 'PHPSESSID=1');
+        $this->t->assertEquals(403, $denied->getStatusCode());
+        $this->t->assertContains('Access denied', $denied->getBody());
+
+        $this->tearDown();
+        $this->boot('joomla');
+        $this->t->assertMatchesRegex('/^[0-9a-f]{32}=[0-9a-f]{32}; path=\/; HttpOnly$/', $this->get('/')->getHeaders()['Set-Cookie'] ?? '');
+        $cookie = explode(';', $this->get('/')->getHeaders()['Set-Cookie'])[0];
+        $this->assertHeaders(['Set-Cookie' => null], $this->get('/', $cookie), '/ with session');
+    }
+
+    public function testApisDescribeTheContentOfTheSite(): void
+    {
+        $titles = fn (string $type): array => array_values(array_map(
+            static fn (array $entry): string => $entry['title'],
+            array_filter($this->profile->getSiteContent(), static fn (array $entry): bool => $entry['content_type'] === $type)
+        ));
+        foreach (['drupal' => '/jsonapi/node/article', 'joomla' => '/api/index.php/v1/content/articles'] as $cms => $uri) {
+            $this->boot($cms);
+            $response = $this->get($uri);
+            $this->t->assertContains('application/vnd.api+json', $response->getHeaders()['Content-Type']);
+            $list = json_decode($response->getBody(), true)['data'];
+            $this->t->assertEquals($titles('post'), array_map(static fn (array $item): string => $item['attributes']['title'], $list), $cms);
+            $this->t->assertEquals($list[0], json_decode($this->get($uri . '/' . $list[0]['id'])->getBody(), true)['data']);
+            $this->t->assertEquals(404, $this->get($uri . '/99999')->getStatusCode());
+            $this->t->assertEquals(404, $this->get(dirname($uri) . '/xq7')->getStatusCode());
+            $this->tearDown();
+        }
+    }
+
+    public function testDefaultPostIsNowhereOnceThereAreOthers(): void
+    {
+        $this->boot('wordpress');
+        $this->t->assertNotNull((new ContentRepository($this->db))->getBySlug('wordpress', 'hello-world'));
+        foreach (['/', '/feed/', '/wp-json/wp/v2/posts?per_page=100', '/wp-sitemap-posts-post-1.xml', '/?s=Hello'] as $uri) {
+            $this->t->assertNotContains('hello-world', $this->get($uri)->getBody(), $uri);
+        }
+    }
+
+    public function testSitemapsAreCompleteAndAbsolute(): void
+    {
+        foreach (['wordpress' => '/wp-sitemap.xml', 'drupal' => '/sitemap.xml', 'joomla' => '/sitemap.xml'] as $cms => $uri) {
+            $this->boot($cms);
+            $this->t->assertContains('Sitemap: ' . self::HOST . $uri, $this->get('/robots.txt')->getBody());
+            $queue = [$uri];
+            $locations = [];
+            while ($queue !== []) {
+                preg_match_all('#<loc>(.*?)</loc>#', $this->get(array_shift($queue))->getBody(), $matches);
+                foreach ($matches[1] as $location) {
+                    $path = str_replace(self::HOST, '', $location);
+                    $this->t->assertTrue(str_starts_with($location, self::HOST . '/'), $location);
+                    str_ends_with($path, '.xml') ? $queue[] = $path : $locations[] = $path;
+                }
+            }
+            foreach ($this->profile->getSiteContent() as $entry) {
+                $this->t->assertTrue(in_array($entry['url'], $locations, true), $cms . ' ' . $entry['url']);
+            }
+            $this->t->assertTrue(in_array(SpiderTrap::sitemapPath(), $locations, true), $cms);
+            $this->tearDown();
+        }
+    }
+
+    public function testIconAndCoreFilesAnswer(): void
+    {
+        $files = [
+            'wordpress' => ['/favicon.ico', '/wp-includes/js/jquery/jquery.min.js', '/wp-includes/css/dashicons.min.css', '/wp-admin/css/login.min.css'],
+            'drupal'    => ['/favicon.ico', '/core/misc/drupal.js'],
+            'joomla'    => ['/favicon.ico', '/media/system/js/core.min.js'],
+        ];
+        foreach ($files as $cms => $uris) {
+            $this->boot($cms);
+            foreach ($uris as $uri) {
+                $response = $this->follow($uri);
+                $this->t->assertEquals(200, $response->getStatusCode(), "{$cms} {$uri}");
+                $this->t->assertNotContains('text/html', $response->getHeaders()['Content-Type'] ?? '', "{$cms} {$uri}");
+            }
+            $this->tearDown();
+        }
+        $this->boot('wordpress');
+        $this->t->assertEquals(404, $this->get('/wp-includes/js/xq7-canary.js')->getStatusCode());
+    }
+
+    public function testGermanSiteHasAGermanLogin(): void
+    {
+        foreach (['wordpress' => 'log', 'drupal' => 'name', 'joomla' => 'username'] as $cms => $field) {
+            $this->boot($cms, 'de');
+            $login = $this->profile->getLoginPath();
+            foreach ([$this->get($login), $this->request($login, 'POST', [$field => 'nobody'])] as $page) {
+                $this->t->assertContains('<html lang="de', $page->getBody(), $cms);
+                $this->t->assertContains('Passwort', $page->getBody(), $cms);
+                $this->t->assertEquals(0, preg_match('/>\s*(?:Username|Password|Log in|Error:|Remember me)/i', $page->getBody()), $cms);
+            }
+            $this->tearDown();
+        }
     }
 
     public function testFormsKeepTheFieldsTheTrapsRead(): void
@@ -190,7 +363,7 @@ final class EmulatedPagesTest extends TestCase
 
     public function testFeedsListThePostsWithAbsoluteLinks(): void
     {
-        foreach (['wordpress' => '/comments/feed/', 'drupal' => '/rss.xml', 'joomla' => '/index.php?format=feed&type=rss'] as $cms => $uri) {
+        foreach (['wordpress' => '/feed/', 'drupal' => '/rss.xml', 'joomla' => '/index.php?format=feed&type=rss'] as $cms => $uri) {
             $this->boot($cms);
             $xml = simplexml_load_string($this->get($uri)->getBody());
             $this->t->assertTrue($xml !== false && count($xml->channel->item) >= 5, "{$cms} feed");
@@ -272,7 +445,24 @@ final class EmulatedPagesTest extends TestCase
             'headers'  => ['Host' => 'www.example.test'] + ($cookie === '' ? [] : ['Cookie' => $cookie]),
         ]);
 
-        return $this->traps[$this->router->route($request)['trap']]->handle($request, new Response(), $this->profile);
+        $trap = $this->router->route($request)['trap'];
+        $response = $this->traps[$trap]->handle($request, new Response(), $this->profile);
+        $this->profile->applyRouteHeaders($trap, $request, $response);
+
+        return $response;
+    }
+
+    /** @param array<string, ?string> $expected */
+    private function assertHeaders(array $expected, Response $response, string $label): void
+    {
+        $headers = $response->getHeaders();
+        foreach ($expected as $name => $value) {
+            if ($value === null) {
+                $this->t->assertFalse(isset($headers[$name]), "{$label} must not send {$name}");
+            } else {
+                $this->t->assertTrue(isset($headers[$name]) && ($value === '' || str_contains($headers[$name], $value)), "{$label} {$name}: " . ($headers[$name] ?? 'missing'));
+            }
+        }
     }
 
     private function follow(string $uri): Response
@@ -302,13 +492,15 @@ final class EmulatedPagesTest extends TestCase
             $seen[$uri] = true;
             $response = $this->get($uri, $cookie);
             $label = $this->profile->getName() . ' ' . $uri;
-            $this->t->assertTrue($response->getStatusCode() < 400, "{$label} answers {$response->getStatusCode()}");
+            // Screens of the fake administration that are not built answer 403, like wp_die()
+            $this->t->assertTrue($response->getStatusCode() < 400 || ($cookie !== '' && $response->getStatusCode() === 403), "{$label} answers {$response->getStatusCode()}");
 
             $html = $response->getBody();
             if (!str_contains($html, '<body')) {
                 continue;
             }
             $pages++;
+            $this->pages[$uri] = $html;
             $this->t->assertContains('</body>', $html, $label);
             $this->t->assertEquals(0, preg_match('/honeypot|reportedip/i', $html . implode(' ', $response->getHeaders())), "{$label} gives itself away");
             $this->t->assertEquals(0, preg_match('#s\.w\.org|gravatar|googleapis|gstatic#i', $html), "{$label} names a foreign host");

@@ -41,6 +41,7 @@ $modules = [
 <meta name="MobileOptimized" content="width" />
 <meta name="HandheldFriendly" content="true" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<link rel="icon" href="/core/misc/favicon.ico" type="image/vnd.microsoft.icon" />
     <title><?php echo $title; ?> | <?php echo $siteName; ?></title>
     <style media="all">
 *,*::before,*::after{box-sizing:border-box}body{background:#fff;color:#232429;font-family:BlinkMacSystemFont,-apple-system,"Segoe UI",Roboto,Oxygen-Sans,Ubuntu,Cantarell,"Helvetica Neue",sans-serif;font-size:16px;line-height:1.5;margin:0}a{color:#003ecc}a:hover{color:#0036b1}:focus-visible{outline:3px solid #26a769;outline-offset:2px}.visually-hidden{clip-path:inset(50%);height:1px;overflow:hidden;position:absolute!important;white-space:nowrap;width:1px}.visually-hidden.focusable:focus{background:#fff;clip-path:none;height:auto;padding:8px;width:auto;z-index:600}

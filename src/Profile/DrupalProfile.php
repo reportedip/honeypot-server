@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 namespace ReportedIp\Honeypot\Profile;
 
+use ReportedIp\Honeypot\Core\Request;
+use ReportedIp\Honeypot\Core\Response;
+
 /**
  * Drupal CMS profile.
  *
@@ -26,17 +29,35 @@ class DrupalProfile extends CmsProfile
      */
     public function getDefaultHeaders(): array
     {
-        return [
-            'X-Generator'  => 'Drupal ' . (int) CmsVersion::DRUPAL . ' (https://www.drupal.org)',
-            'X-Drupal-Cache' => 'HIT',
-            'X-Drupal-Dynamic-Cache' => 'MISS',
-            'Content-language' => ($this->config['content_language'] ?? '') === 'de' ? 'de' : 'en',
+        return ['X-Powered-By' => 'PHP/8.2.14'];
+    }
+
+    public function applyRouteHeaders(string $trap, Request $request, Response $response): void
+    {
+        parent::applyRouteHeaders($trap, $request, $response);
+
+        if (!$this->isRendered($trap, $request, $response)) {
+            return;
+        }
+
+        $headers = [
+            'X-Generator'            => 'Drupal ' . (int) CmsVersion::DRUPAL . ' (https://www.drupal.org)',
+            'Content-language'       => ($this->config['content_language'] ?? '') === 'de' ? 'de' : 'en',
             'X-Content-Type-Options' => 'nosniff',
-            'X-Frame-Options' => 'SAMEORIGIN',
-            'Cache-Control' => 'must-revalidate, no-cache, private',
-            'Expires' => 'Sun, 19 Nov 1978 05:00:00 GMT',
-            'X-Powered-By'  => 'PHP/8.2.14',
+            'X-Frame-Options'        => 'SAMEORIGIN',
+            'Cache-Control'          => 'must-revalidate, no-cache, private',
+            'Expires'                => 'Sun, 19 Nov 1978 05:00:00 GMT',
         ];
+        // The caches only take part in GET, and not for logged-in users.
+        if (!$request->isPost()) {
+            $isOk = $response->getStatusCode() === 200;
+            $isAdmin = $isOk && $trap === 'admin';
+            $headers['X-Drupal-Dynamic-Cache'] = $isAdmin ? 'UNCACHEABLE (poor cacheability)' : 'MISS';
+            $headers['X-Drupal-Cache'] = $isAdmin ? 'UNCACHEABLE (request policy)' : ($isOk ? 'HIT' : 'MISS');
+        }
+        foreach ($headers as $name => $value) {
+            $response->setHeader($name, $value);
+        }
     }
 
     public function getVersion(): string
@@ -116,7 +137,10 @@ class DrupalProfile extends CmsProfile
         }
 
         // Misc files
-        if ($path === '/robots.txt' || $path === '/sitemap.xml') {
+        if ($path === '/robots.txt' || $path === '/sitemap.xml' || $path === '/favicon.ico') {
+            return 'misc';
+        }
+        if (preg_match('#^/core/(misc|assets|themes)/.+\.(ico|css|js)$#', $path)) {
             return 'misc';
         }
         if ($path === '/rss.xml' || $path === '/feed') {
