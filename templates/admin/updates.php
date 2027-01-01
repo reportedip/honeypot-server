@@ -2,7 +2,7 @@
 /**
  * Updates.
  *
- * Variables: $status (update_status.json), $auto_update, $current_version, $preflight, $backups
+ * Variables: $status (update_status.json, history and errors are always lists), $auto_update, $current_version, $preflight, $backups
  */
 
 use ReportedIp\Honeypot\Admin\Html;
@@ -10,6 +10,9 @@ use ReportedIp\Honeypot\Admin\Html;
 $page_title = 'Updates';
 $active_tab = 'updates';
 $latest = (string) ($status['latest_version'] ?? '');
+// Installations and errors in one list, newest first.
+$runs = array_merge(array_slice($status['history'], 0, 20), array_slice($status['errors'], 0, 10));
+usort($runs, static fn (array $a, array $b): int => strcmp((string) ($b['time'] ?? ''), (string) ($a['time'] ?? '')));
 $available = ($status['update_available'] ?? false) && $latest !== '';
 // A run that was killed leaves the flag behind; it counts for ten minutes only.
 $running = ($status['update_in_progress'] ?? false) && (int) ($status['update_in_progress_since'] ?? 0) > time() - 600;
@@ -47,7 +50,7 @@ ob_start();
     <?php if ($available && $notes !== ''): ?>
         <details class="rip-more" open>
             <summary>What is new in <?= Html::e($latest) ?><?= ($status['latest_published_at'] ?? '') !== '' ? ', released ' . Html::e(substr($status['latest_published_at'], 0, 10)) : '' ?></summary>
-            <div class="rip-box__body"><pre class="rip-pre rip-pre--wrap" tabindex="0" aria-label="Release notes"><?= Html::e($notes) ?></pre></div>
+            <div class="rip-box__body"><pre class="rip-pre rip-pre--wrap" role="region" tabindex="0" aria-label="Release notes"><?= Html::e($notes) ?></pre></div>
         </details>
     <?php endif; ?>
 </div>
@@ -71,7 +74,7 @@ ob_start();
         <?= Html::empty('No backups yet', 'One is created before each update, so you can go back.') ?>
     <?php else: ?>
         <div class="rip-scroll" role="region" aria-label="Backups" tabindex="0">
-            <table class="rip-table">
+            <table class="rip-table rip-table--stack">
                 <caption class="rip-sr">Backups, times of the server</caption>
                 <thead><tr><th scope="col">Version</th><th scope="col">Created (server time)</th><th scope="col">Size</th><th scope="col"><span class="rip-sr">Actions</span></th></tr></thead>
                 <tbody>
@@ -91,21 +94,18 @@ ob_start();
     <?php endif; ?>
 </div>
 
-<?php if (($status['history'] ?? []) !== [] || ($status['errors'] ?? []) !== []): ?>
+<?php if ($runs !== []): ?>
 <div class="rip-box">
     <div class="rip-box__head"><h2>History</h2></div>
     <div class="rip-scroll" role="region" aria-label="History" tabindex="0">
-        <table class="rip-table">
+        <table class="rip-table rip-table--stack">
             <caption class="rip-sr">Installed updates and errors, times of the server</caption>
             <thead><tr><th scope="col">Time (server)</th><th scope="col">Result</th><th scope="col">Message</th></tr></thead>
             <tbody>
-            <?php foreach (array_slice($status['history'] ?? [], 0, 20) as $run): ?>
+            <?php foreach ($runs as $run): ?>
                 <tr><td class="rip-nowrap"><?= Html::e($run['time'] ?? '') ?></td>
-                    <td><?= ($run['success'] ?? false) ? Html::badge('Installed', 'ok') : Html::badge('Failed', 'danger') ?></td>
-                    <td class="rip-break"><?= Html::e($run['message'] ?? '') ?></td></tr>
-            <?php endforeach; ?>
-            <?php foreach (array_slice($status['errors'] ?? [], 0, 10) as $error): ?>
-                <tr><td class="rip-nowrap"><?= Html::e($error['time'] ?? '') ?></td><td><?= Html::badge('Error', 'danger') ?></td><td class="rip-break"><?= Html::e($error['message'] ?? '') ?></td></tr>
+                    <td><?= ($run['success'] ?? false) ? Html::badge('Installed', 'ok') : Html::badge(isset($run['success']) ? 'Failed' : 'Error', 'danger') ?></td>
+                    <td class="rip-line rip-break"><?= Html::e($run['message'] ?? '') ?></td></tr>
             <?php endforeach; ?>
             </tbody>
         </table>
