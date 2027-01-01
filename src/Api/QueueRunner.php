@@ -41,7 +41,7 @@ final class QueueRunner
 
         try {
             if ((string) $this->config->get('api_key', '') === '') {
-                $result = ['sent' => 0, 'failed' => 0, 'skipped' => 0, 'whitelisted' => 0, 'errors' => ['No API key configured']];
+                $result = ['sent' => 0, 'failed' => 0, 'skipped' => 0, 'whitelisted' => 0, 'errors' => ['No Community Access Key configured']];
             } else {
                 // The client reads backoff and rate limit from disk, so it must
                 // be created after the previous holder is done.

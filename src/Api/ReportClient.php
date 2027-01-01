@@ -287,8 +287,8 @@ final class ReportClient
         $apiKey = $this->config->get('api_key', '');
 
         if (empty($apiKey)) {
-            $this->lastError = 'No API key configured';
-            $this->logApiError($ip, 0, 'No API key configured', '');
+            $this->lastError = 'No Community Access Key configured';
+            $this->logApiError($ip, 0, 'No Community Access Key configured', '');
             return false;
         }
 

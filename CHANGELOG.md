@@ -19,19 +19,25 @@ The largest release so far: reporting, detection, admin panel and the emulated w
 - **Nothing is lost when the API refuses the access key or cannot be reached.** Reports stay in the queue, attempts are made at growing intervals of up to one hour. After 48 hours a report expires instead of being sent as a current attack.
 - Private and reserved addresses are never reported, and neither are requests that another website triggers in a visitor's browser.
 - Behind a reverse proxy, a forged `X-Forwarded-For` header can no longer put the blame on someone else.
-- A webhook target that fails three times in a row is paused for 15 minutes.
+- **Cloudflare and your own proxies are never reported.** Lists in `trusted_proxies` without Cloudflare's IPv6 networks made the honeypot report Cloudflare's servers. If `X-Real-IP` and `X-Forwarded-For` name different clients, the request is logged but not reported.
+- The worst attacks are reported first, and older ones still get their turn before they expire. One IPv6 /64 network gets at most five reports per run.
+- A webhook target that fails three times in a row is paused for 15 minutes. Requests with invalid UTF-8 no longer make a webhook fail.
 
 ### Detection
 - **Catalogue of 124 known vulnerabilities:** WordPress core, 71 plugins, 4 themes, Drupal, Joomla and 40 other products such as SharePoint, FortiWeb and Magento. Attacks are reported with their CVE ID. Four entries are listed only, because no attack pattern has been published.
 - Exploit attempts get a plausible answer and their payload is kept as evidence. Nothing is executed.
 - **Fewer false reports:** author pages, login and registration views, comments with a website address, ordinary search terms, analytics cookies, link previews, uptime monitors, feed readers and WordPress pingbacks are no longer reported. A test follows every link of the three emulated systems as such a visitor.
 - Attacks no longer slip through with array parameters, a crawler name in the user agent, a file ending such as `.png` or an unusual order of form fields. Uploaded files are checked.
+- Large or specially crafted forms no longer block a PHP process for up to 30 seconds, and payloads hidden in long values are found.
+- Cookies of Laravel, Flask, NextAuth and Hotjar, Outlook asking for `autodiscover.xml`, and core files such as `/wp-admin/upload.php` no longer count as attacks.
 - New decoys with traceable credentials: `/.aws/credentials`, `/.git-credentials`, `/.npmrc`, `docker-compose.yml` and the Joomla configuration leak. They are also recognised in HTTP Basic logins and as AWS access keys.
 - Some detections use a more fitting category than before. Check your webhooks if they filter by category.
 
 ### Emulated websites
 - WordPress, Drupal and Joomla look like current installations, with matching login and admin area, and advertise one consistent version everywhere: WordPress 7.0.1, Drupal 11.4.12, Joomla 6.2.1, with plugins and themes to match.
 - Headers, redirects, error pages, feeds, sitemaps and APIs follow the real systems. Unknown plugins and themes answer 404, so invented names no longer expose the decoy.
+- **No two installations look alike any more.** Icon, bait paths, company name, second user, git history and leaked credentials come from a random value in `data/.site_seed`. Before, a single search could have listed all honeypots. Sites without their own `site_name` show a new invented company name after the update.
+- The admin areas of WordPress, Drupal and Joomla are German when `content_language` is `de`. Behind nginx, no page claims to be Apache.
 - Installations without content of their own start with a few pages and news in English or German. Your own content is never changed.
 
 ### Admin panel and installer
