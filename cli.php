@@ -12,8 +12,8 @@ declare(strict_types=1);
  *   stats                          Show attack statistics
  *   process-queue                  Send pending reports to API
  *   cleanup [--days=90]            Remove old log, visitor and capture entries
- *   whitelist-add <ip> [desc]      Add IP to whitelist
- *   whitelist-remove <ip>          Remove IP from whitelist
+ *   whitelist-add <ip> [desc]      Add an IP address or range to the whitelist
+ *   whitelist-remove <ip>          Remove it from the whitelist
  *   whitelist-list                 Show all whitelist entries
  *   test-api                       Test API connectivity
  *   check-update                   Check for new versions
@@ -49,6 +49,7 @@ spl_autoload_register(static function (string $class) use ($baseDir): void {
     }
 });
 
+use ReportedIp\Honeypot\Admin\Html;
 use ReportedIp\Honeypot\Api\QueueRunner;
 use ReportedIp\Honeypot\Api\ReportClient;
 use ReportedIp\Honeypot\Core\Config;
@@ -58,6 +59,14 @@ use ReportedIp\Honeypot\Persistence\Logger;
 use ReportedIp\Honeypot\Persistence\Whitelist;
 use ReportedIp\Honeypot\Update\UpdateChecker;
 use ReportedIp\Honeypot\Update\UpdateManager;
+
+$command = $argv[1] ?? 'help';
+
+// Works before the installation as well
+if (in_array($command, ['help', '--help', '-h'], true)) {
+    showHelp();
+    exit(0);
+}
 
 // Load configuration
 $configPath = $baseDir . '/config/config.php';
@@ -69,9 +78,6 @@ if (!file_exists($configPath)) {
 $config = Config::fromFile($configPath);
 $db = new Database($config->get('db_path', $baseDir . '/data/honeypot.sqlite'));
 $db->initialize();
-
-// Parse command
-$command = $argv[1] ?? 'help';
 
 switch ($command) {
     case 'stats':
@@ -127,12 +133,6 @@ switch ($command) {
         commandUpdate($config, $rollback);
         break;
 
-    case 'help':
-    case '--help':
-    case '-h':
-        showHelp();
-        break;
-
     default:
         fwrite(STDERR, "Error: Unknown command: {$command}\n");
         showHelp();
@@ -158,14 +158,14 @@ function commandStats(Database $db, Config $config): void
     if (!empty($stats['top_ips'])) {
         echo "\n  Top 10 IPs:\n";
         foreach ($stats['top_ips'] as $row) {
-            echo sprintf("    %-18s %d events\n", $row['ip'], $row['cnt']);
+            echo sprintf("    %-18s %s\n", $row['ip'], Html::count((int) $row['cnt'], 'event'));
         }
     }
 
     if (!empty($stats['top_categories'])) {
         echo "\n  Top 10 Categories:\n";
         foreach ($stats['top_categories'] as $row) {
-            echo sprintf("    %-20s %d events\n", $row['categories'], $row['cnt']);
+            echo sprintf("    %-20s %s\n", $row['categories'], Html::count((int) $row['cnt'], 'event'));
         }
     }
 
@@ -175,7 +175,7 @@ function commandStats(Database $db, Config $config): void
 function commandProcessQueue(Database $db, Config $config): void
 {
     $pending = (int) $db->query('SELECT COUNT(*) FROM honeypot_logs WHERE sent = 0')->fetchColumn();
-    echo sprintf("Queue size: %d pending reports\n", $pending);
+    echo sprintf("Queue size: %s\n", Html::count($pending, 'pending report'));
 
     // Stop before the next run of the recommended 5-minute cron job starts
     $result = (new QueueRunner($db, $config))->run('cron', 240);
@@ -191,7 +191,7 @@ function commandProcessQueue(Database $db, Config $config): void
         );
 
         if ($result['whitelisted'] > 0) {
-            echo sprintf("Whitelisted locally: %d IP(s) the API reported as whitelisted\n", $result['whitelisted']);
+            echo sprintf("Whitelisted locally, because the API exempts them: %s\n", Html::count((int) $result['whitelisted'], 'IP'));
         }
 
         if ($result['errors'] !== []) {
@@ -212,7 +212,7 @@ function commandProcessQueue(Database $db, Config $config): void
         }
 
         if ($result['remaining'] > 0) {
-            echo sprintf("Remaining: %d reports still pending\n", $result['remaining']);
+            echo sprintf("Remaining: %s\n", Html::count((int) $result['remaining'], 'pending report'));
         }
 
         printCleanup($result['cleanup'] ?? []);
@@ -229,7 +229,7 @@ function commandProcessQueue(Database $db, Config $config): void
 
 function commandCleanup(Database $db, Config $config, int $days): void
 {
-    echo sprintf("Removing entries older than %d days.\n", $days);
+    echo sprintf("Removing entries older than %s.\n", Html::count($days, 'day'));
     printCleanup((new Cleanup($db, $config))->run($days));
 }
 
@@ -245,8 +245,8 @@ function printCleanup(array $removed): void
 
 function commandWhitelistAdd(Database $db, string $ip, string $description): void
 {
-    if (filter_var($ip, FILTER_VALIDATE_IP) === false && strpos($ip, '/') === false) {
-        fwrite(STDERR, "Error: Invalid IP address or CIDR range: {$ip}\n");
+    if (!Whitelist::isIpOrRange($ip)) {
+        fwrite(STDERR, "Error: {$ip} is not an address such as 192.0.2.10 or a range such as 192.0.2.0/24\n");
         exit(1);
     }
 
@@ -258,7 +258,10 @@ function commandWhitelistAdd(Database $db, string $ip, string $description): voi
 function commandWhitelistRemove(Database $db, string $ip): void
 {
     $whitelist = new Whitelist($db);
-    $whitelist->remove($ip);
+    if (!$whitelist->remove($ip)) {
+        fwrite(STDERR, "Not on the whitelist: {$ip}\n");
+        exit(1);
+    }
     echo "Removed from whitelist: {$ip}\n";
 }
 
@@ -306,7 +309,7 @@ function commandTestApi(Config $config): void
     );
 
     if (empty($apiKey)) {
-        echo "  Error: No API key configured.\n";
+        echo "  Error: No Community Access Key configured.\n";
         exit(1);
     }
 
@@ -325,7 +328,7 @@ function commandTestApi(Config $config): void
         CURLOPT_CONNECTTIMEOUT => 5,
         CURLOPT_HTTPHEADER     => [
             'X-Key: ' . $apiKey,
-            'User-Agent: reportedip-honeypot-server/1.0.0',
+            'User-Agent: ' . ReportClient::getUserAgent(),
         ],
     ];
 
@@ -347,8 +350,12 @@ function commandTestApi(Config $config): void
 
     echo sprintf("  HTTP Status: %d\n", $httpCode);
 
+    if ($httpCode === 401 || $httpCode === 403) {
+        echo "  The API refuses this Community Access Key.\n";
+        exit(1);
+    }
     if ($httpCode >= 200 && $httpCode < 500) {
-        echo "  API endpoint is reachable.\n";
+        echo "  The API is reachable. Whether it accepts the key shows with the first report.\n";
     } else {
         echo "  Warning: Unexpected response code.\n";
     }
@@ -500,8 +507,8 @@ function showHelp(): void
     echo "  stats                          Show attack statistics\n";
     echo "  process-queue                  Send pending reports to API\n";
     echo "  cleanup [--days=N]             Remove old log, visitor and capture entries (default 90)\n";
-    echo "  whitelist-add <ip> [desc]      Add IP to whitelist\n";
-    echo "  whitelist-remove <ip>          Remove IP from whitelist\n";
+    echo "  whitelist-add <ip> [desc]      Add an IP address or range to the whitelist\n";
+    echo "  whitelist-remove <ip>          Remove it from the whitelist\n";
     echo "  whitelist-list                 Show all whitelist entries\n";
     echo "  test-api                       Test API connectivity\n";
     echo "  check-update                   Check for new versions\n";

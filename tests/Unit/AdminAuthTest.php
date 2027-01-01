@@ -6,6 +6,8 @@ namespace ReportedIp\Honeypot\Tests\Unit;
 
 use ReportedIp\Honeypot\Admin\AdminAuth;
 use ReportedIp\Honeypot\Core\Config;
+use ReportedIp\Honeypot\Persistence\Database;
+use ReportedIp\Honeypot\Persistence\Whitelist;
 use ReportedIp\Honeypot\Tests\TestCase;
 
 final class AdminAuthTest extends TestCase
@@ -59,6 +61,23 @@ final class AdminAuthTest extends TestCase
         $this->auth->login('wrong', $this->createRequest(['ip' => '198.51.100.1']));
 
         $this->t->assertTrue($this->auth->getLockoutRemaining('203.0.113.200') > 0);
+    }
+
+    public function testStrangersCannotLockOutAWhitelistedAddress(): void
+    {
+        $db = new Database($this->dir . '/honeypot.sqlite');
+        $db->initialize();
+        $whitelist = new Whitelist($db);
+        $whitelist->add('203.0.113.200');
+        $auth = new AdminAuth($this->config(), $whitelist);
+
+        $this->store(['*' => ['count' => 100, 'last' => time()]]);
+        $this->t->assertEquals(0, $auth->getLockoutRemaining('203.0.113.200'));
+        $this->t->assertTrue($auth->getLockoutRemaining('203.0.113.201') > 0);
+
+        $this->store(['203.0.113.200' => ['count' => 5, 'last' => time()]]);
+        $this->t->assertTrue($auth->getLockoutRemaining('203.0.113.200') > 0, 'its own limit stays');
+        unset($db, $whitelist, $auth);
     }
 
     public function testLockoutEndsAndOldFilesKeepWorking(): void

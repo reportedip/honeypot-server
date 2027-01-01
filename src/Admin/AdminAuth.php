@@ -7,6 +7,8 @@ namespace ReportedIp\Honeypot\Admin;
 use ReportedIp\Honeypot\Core\Config;
 use ReportedIp\Honeypot\Core\Request;
 use ReportedIp\Honeypot\Network\CidrMatcher;
+use ReportedIp\Honeypot\Network\IpResolver;
+use ReportedIp\Honeypot\Persistence\Whitelist;
 
 /**
  * Admin panel authentication handler.
@@ -26,7 +28,10 @@ final class AdminAuth
 
     private Config $config;
 
-    public function __construct(Config $config)
+    /**
+     * @param Whitelist|null $whitelist Its addresses are exempt from the limit of all networks together.
+     */
+    public function __construct(Config $config, private readonly ?Whitelist $whitelist = null)
     {
         $this->config = $config;
     }
@@ -210,11 +215,11 @@ final class AdminAuth
             return true;
         }
 
-        // Only trust forwarded headers from configured trusted proxies
+        // Only trust forwarded headers from Cloudflare and configured proxies
         if (isset($_SERVER['HTTP_X_FORWARDED_PROTO']) && $_SERVER['HTTP_X_FORWARDED_PROTO'] === 'https') {
             return CidrMatcher::matchesAny(
                 (string) ($_SERVER['REMOTE_ADDR'] ?? ''),
-                (array) $this->config->get('trusted_proxies', [])
+                [...(array) $this->config->get('trusted_proxies', []), ...IpResolver::CLOUDFLARE_RANGES]
             );
         }
 
@@ -223,7 +228,8 @@ final class AdminAuth
 
     /**
      * Seconds of lockout left for an IP: either its own network or all networks
-     * together have used up their attempts.
+     * together have used up their attempts. The second limit would let strangers
+     * keep the operator out, so it does not apply to whitelisted addresses.
      *
      * @param array<string, array{count: int, last: int}> $attempts
      */
@@ -232,7 +238,8 @@ final class AdminAuth
         $remaining = 0;
         $limits = [self::networkOf($ip) => self::MAX_LOGIN_ATTEMPTS, self::ALL_NETWORKS => self::MAX_ATTEMPTS_TOTAL];
         foreach ($limits as $key => $limit) {
-            if (($attempts[$key]['count'] ?? 0) >= $limit) {
+            if (($attempts[$key]['count'] ?? 0) >= $limit
+                && !($key === self::ALL_NETWORKS && $this->whitelist?->isWhitelisted($ip))) {
                 $remaining = max($remaining, $attempts[$key]['last'] + self::LOCKOUT_WINDOW - time());
             }
         }

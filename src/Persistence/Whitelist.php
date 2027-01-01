@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace ReportedIp\Honeypot\Persistence;
 
 use ReportedIp\Honeypot\Network\CidrMatcher;
+use ReportedIp\Honeypot\Network\IpResolver;
 
 /**
  * IP whitelist manager.
@@ -17,21 +18,28 @@ final class Whitelist
     public function __construct(private readonly Database $db) {}
 
     /**
+     * Whether the value is a single address or a range such as 192.0.2.0/24.
+     */
+    public static function isIpOrRange(string $value): bool
+    {
+        [$ip, $bits] = explode('/', $value, 2) + [1 => null];
+        if (filter_var($ip, FILTER_VALIDATE_IP) === false) {
+            return false;
+        }
+
+        return $bits === null || (ctype_digit($bits) && (int) $bits <= (str_contains($ip, ':') ? 128 : 32));
+    }
+
+    /**
      * Check if an IP is whitelisted (exact match or CIDR membership).
      */
     public function isWhitelisted(string $ip): bool
     {
-        $entries = $this->getActive();
+        $ip = self::canonical($ip);
 
-        foreach ($entries as $entry) {
+        foreach ($this->getActive() as $entry) {
             $addr = $entry['ip_address'];
-
-            // CIDR range check
-            if (str_contains($addr, '/')) {
-                if (CidrMatcher::matches($ip, $addr)) {
-                    return true;
-                }
-            } elseif ($addr === $ip) {
+            if (str_contains($addr, '/') ? CidrMatcher::matches($ip, $addr) : self::canonical($addr) === $ip) {
                 return true;
             }
         }
@@ -54,34 +62,20 @@ final class Whitelist
             ? date('Y-m-d H:i:s', time() + ($ttlDays * 86400))
             : null;
 
-        // Check if already exists
-        $existing = $this->db->query(
-            'SELECT id, is_active, expires_at FROM honeypot_whitelist WHERE ip_address = ?',
-            [$ip]
-        )->fetch();
-
-        if ($existing) {
-            $wasPermanent = $existing['expires_at'] === null;
-
-            // Reactivate if deactivated; extend the expiry unless the existing
-            // entry is permanent and this call would time-limit it.
-            if ($expiresAt !== null && $wasPermanent) {
-                $this->db->query(
-                    'UPDATE honeypot_whitelist SET is_active = 1, description = ? WHERE ip_address = ?',
-                    [$description, $ip]
-                );
-                return;
-            }
-
+        // Reactivate what is already stored; a permanent entry keeps no expiry.
+        $existing = $this->find($ip);
+        foreach ($existing as $entry) {
             $this->db->query(
-                'UPDATE honeypot_whitelist SET is_active = 1, description = ?, expires_at = ? WHERE ip_address = ?',
-                [$description, $expiresAt, $ip]
+                'UPDATE honeypot_whitelist SET is_active = 1, description = ?, expires_at = ? WHERE id = ?',
+                [$description, $entry['expires_at'] === null ? null : $expiresAt, $entry['id']]
             );
+        }
+        if ($existing !== []) {
             return;
         }
 
         $this->db->insert('honeypot_whitelist', [
-            'ip_address'  => $ip,
+            'ip_address'  => self::canonical($ip),
             'description' => $description,
             'expires_at'  => $expiresAt,
         ]);
@@ -89,13 +83,18 @@ final class Whitelist
 
     /**
      * Remove an IP from the whitelist (deactivates it).
+     *
+     * @return bool Whether it was on the whitelist.
      */
-    public function remove(string $ip): void
+    public function remove(string $ip): bool
     {
-        $this->db->query(
-            'UPDATE honeypot_whitelist SET is_active = 0 WHERE ip_address = ?',
-            [$ip]
-        );
+        $removed = false;
+        foreach ($this->find($ip) as $entry) {
+            $this->db->query('UPDATE honeypot_whitelist SET is_active = 0 WHERE id = ?', [$entry['id']]);
+            $removed = $removed || (int) $entry['is_active'] === 1;
+        }
+
+        return $removed;
     }
 
     /**
@@ -116,14 +115,42 @@ final class Whitelist
      */
     public function isActive(string $ip): bool
     {
-        $result = $this->db->query(
-            "SELECT is_active FROM honeypot_whitelist
-              WHERE ip_address = ?
-                AND (expires_at IS NULL OR expires_at > datetime('now'))",
-            [$ip]
-        )->fetch();
+        $ip = self::canonical($ip);
+        foreach ($this->getActive() as $entry) {
+            if (self::canonical($entry['ip_address']) === $ip) {
+                return true;
+            }
+        }
 
-        return $result !== false && (int) $result['is_active'] === 1;
+        return false;
+    }
+
+    /**
+     * Stored entries of one address or range, in whatever spelling older
+     * versions saved it.
+     *
+     * @return array<int, array<string, mixed>>
+     */
+    private function find(string $ip): array
+    {
+        $ip = self::canonical($ip);
+
+        return array_filter($this->getAll(), static fn (array $entry): bool => self::canonical($entry['ip_address']) === $ip);
+    }
+
+    /**
+     * One spelling per address: 2A01:4F8:0:1::0042 becomes 2a01:4f8:0:1::42.
+     */
+    private static function canonical(string $value): string
+    {
+        [$ip, $bits] = explode('/', $value, 2) + [1 => null];
+        $packed = @inet_pton($ip);
+        if ($packed === false) {
+            return $value;
+        }
+        $ip = (string) inet_ntop($packed);
+
+        return $bits === null ? IpResolver::normalize($ip) : $ip . '/' . $bits;
     }
 
     /**
