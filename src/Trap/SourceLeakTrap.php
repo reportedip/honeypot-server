@@ -46,7 +46,7 @@ final class SourceLeakTrap implements TrapInterface, DatabaseAwareInterface
         $domain = $profile->getDomain();
 
         // .env and its common variants
-        if (preg_match('#(?:^|/)\.env(\.[\w.-]+)?$#i', $path)) {
+        if (preg_match('#(?<![^/])\.env(\.[\w.-]+)?$#i', $path)) {
             $response->setStatusCode(200);
             $response->setContentType('text/plain; charset=UTF-8');
             $response->setBody($this->fakeEnvFile($ip, $path, $profile));

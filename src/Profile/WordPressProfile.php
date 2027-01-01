@@ -86,7 +86,7 @@ class WordPressProfile extends CmsProfile
                 $response->setHeader('Allow', 'GET');
             }
         }
-        if (preg_match('#(^|/)feed/?$#', $path) === 1 && $status === 200) {
+        if (preg_match('#(?<![^/])feed/?$#', $path) === 1 && $status === 200) {
             $posts = array_filter($this->getSiteContent(), static fn (array $entry): bool => $entry['content_type'] === 'post');
             $changed = gmdate('D, d M Y H:i:s', strtotime((string) (reset($posts)['published_date'] ?? '')) ?: time()) . ' GMT';
             $response->setHeader('Last-Modified', $changed);
@@ -168,7 +168,7 @@ class WordPressProfile extends CmsProfile
         if ($path === '/robots.txt' || $path === '/favicon.ico' || preg_match('#^/(wp-)?sitemap(-posts-(post|page)-1|-index)?\.x[ms]l$#', $path)) {
             return 'misc';
         }
-        if (preg_match('#(?:^|/)feed/?$#', $path)) {
+        if (preg_match('#(?<![^/])feed/?$#', $path)) {
             return 'misc';
         }
         if ($path === '/wp-cron.php') {

@@ -8,6 +8,9 @@ declare(strict_types=1);
  * Read through ReportedIp\Honeypot\Detection\VulnerabilityCatalog, which also
  * documents the entry format. Facts only (identifiers, versions, request
  * indicators from public advisories), never exploit payloads.
+ *
+ * The start of a field is written (?<![^&]), not (?:^|&): with the JIT of PCRE
+ * 10.46 (Ubuntu 26.04) the latter only finds the first field of a body.
  */
 
 return [
@@ -19,7 +22,7 @@ return [
         'title' => 'REST batch route confusion leading to unauthenticated RCE', 'impact' => 'rce', 'score' => 95, 'exploited' => true,
         'signals' => [
             ['uri' => '(?:/wp-json/{1,3}|[?&]rest_route=/{1,3})batch/v1(?:[/?&#]|$)', 'method' => 'POST'],
-            ['uri' => '^/(?:index\\.php)?(?:\\?|$)', 'body' => '(?:^|&)rest_route=/{1,3}batch/v1(?:[/&]|$)', 'method' => 'POST'],
+            ['uri' => '^/(?:index\\.php)?(?:\\?|$)', 'body' => '(?<![^&])rest_route=/{1,3}batch/v1(?:[/&]|$)', 'method' => 'POST'],
         ],
     ],
     [
@@ -29,7 +32,7 @@ return [
         'title' => 'unauthenticated page template local file inclusion', 'impact' => 'file-read', 'score' => 80, 'exploited' => true,
         'signals' => [
             ['uri' => '[?&]pagename=[^&#]{0,200}?(?:\\.|%(?:25)?2e){2}(?:[/\\\\]|%(?:25)?(?:2f|5c))'],
-            ['uri' => '^/', 'body' => '(?:^|&)pagename=[^&#]{0,200}?(?:\\.|%(?:25)?2e){2}(?:[/\\\\]|%(?:25)?(?:2f|5c))', 'method' => 'POST'],
+            ['uri' => '^/', 'body' => '(?<![^&])pagename=[^&#]{0,200}?(?:\\.|%(?:25)?2e){2}(?:[/\\\\]|%(?:25)?(?:2f|5c))', 'method' => 'POST'],
         ],
     ],
     [
@@ -48,7 +51,7 @@ return [
         'version' => '7.0.2', 'fixed' => '7.0.3',
         'title' => 'pre-auth reflected XSS on the login screen', 'impact' => 'xss', 'score' => 65, 'exploited' => false,
         'signals' => [
-            ['uri' => '/wp-login\\.php(?:\\?|$)', 'body' => '(?:^|&)log=[^&]{0,300}?<\\s{0,5}[a-z!/]', 'method' => 'POST'],
+            ['uri' => '/wp-login\\.php(?:\\?|$)', 'body' => '(?<![^&])log=[^&]{0,300}?<\\s{0,5}[a-z!/]', 'method' => 'POST'],
         ],
     ],
     [
@@ -66,7 +69,7 @@ return [
         'version' => '4.89', 'fixed' => '',
         'title' => 'unauthenticated local file inclusion in ad preview', 'impact' => 'file-read', 'score' => 80, 'exploited' => false,
         'signals' => [
-            ['uri' => '/wp-admin/admin-ajax\\.php(?:\\?|$)', 'body' => '(?:(?:^|&)action=|name="action"\\s{1,8})bsa_preview_callback(?![\\w-])', 'method' => 'POST'],
+            ['uri' => '/wp-admin/admin-ajax\\.php(?:\\?|$)', 'body' => '(?:(?<![^&])action=|name="action"\\s{1,8})bsa_preview_callback(?![\\w-])', 'method' => 'POST'],
             ['uri' => '^[^?]*/wp-admin/admin-ajax\\.php\\?(?:[^#]{0,500}&)?action=bsa_preview_callback(?![\\w-])'],
         ],
     ],
@@ -76,8 +79,8 @@ return [
         'version' => '0.9.2.7', 'fixed' => '0.9.2.8',
         'title' => 'unauthenticated post overwrite via front-end form', 'impact' => 'rce', 'score' => 95, 'exploited' => false,
         'signals' => [
-            ['uri' => '/wp-admin/admin-ajax\\.php', 'body' => '(?:^|&|name=")action(?:=|"\\s+)acf(?:/|%2F)validate_save_post\\b', 'method' => 'POST'],
-            ['uri' => '^/', 'body' => '(?s)^(?=.*(?:^|&)_acf_form=)(?=.*(?:^|&)acf(?:\\[|%5B))', 'method' => 'POST'],
+            ['uri' => '/wp-admin/admin-ajax\\.php', 'body' => '(?:(?<![^&])|name=")action(?:=|"\\s+)acf(?:/|%2F)validate_save_post\\b', 'method' => 'POST'],
+            ['uri' => '^/', 'body' => '(?s)^(?=.*(?<![^&])_acf_form=)(?=.*(?<![^&])acf(?:\\[|%5B))', 'method' => 'POST'],
         ],
     ],
     [
@@ -112,7 +115,7 @@ return [
         'title' => 'unauthenticated file upload via Gravatar cache', 'impact' => 'upload', 'score' => 95, 'exploited' => false,
         'signals' => [
             ['uri' => '/wp-content/cache/breeze-extra/gravatars/(?:\\d+/)?[^/?]+\\.ph(?:p\\d?|tml|ar)(?:[/?]|$)'],
-            ['uri' => '/wp-comments-post\\.php(?:\\?|$)', 'body' => '(?:^|&|name=")author(?:=|"\\s)[^&]{0,500}\\bsrc(?:set)?\\s*=', 'method' => 'POST'],
+            ['uri' => '/wp-comments-post\\.php(?:\\?|$)', 'body' => '(?:(?<![^&])|name=")author(?:=|"\\s)[^&]{0,500}\\bsrc(?:set)?\\s*=', 'method' => 'POST'],
         ],
     ],
     [
@@ -133,7 +136,7 @@ return [
         'title' => 'unauthenticated RCE via query variable injection', 'impact' => 'rce', 'score' => 95, 'exploited' => false,
         'signals' => [
             ['uri' => '[?&](?:_wp_sidebars_widgets|wp_registered_(?:widgets|sidebars)|_wp_current_template_content|_wp_theme_features|wp_(?:template|stylesheet)_path)(?:\\[|=)'],
-            ['uri' => '^/', 'body' => '(?:^|&)(?:_wp_sidebars_widgets|wp_registered_(?:widgets|sidebars)|_wp_current_template_content|_wp_theme_features|wp_(?:template|stylesheet)_path)(?:\\[|=)', 'method' => 'POST'],
+            ['uri' => '^/', 'body' => '(?<![^&])(?:_wp_sidebars_widgets|wp_registered_(?:widgets|sidebars)|_wp_current_template_content|_wp_theme_features|wp_(?:template|stylesheet)_path)(?:\\[|=)', 'method' => 'POST'],
         ],
     ],
     [
@@ -218,9 +221,9 @@ return [
         'version' => '1.9.12', 'fixed' => '1.9.13',
         'title' => 'unauthenticated RCE via calculation field', 'impact' => 'rce', 'score' => 95, 'exploited' => false,
         'signals' => [
-            ['uri' => '/wp-admin/admin-ajax\\.php(?:\\?|$)', 'body' => '(?:(?:^|&)action=|name="action"\\s{1,8})everest_forms_ajax_form_submission(?![\\w-])', 'method' => 'POST'],
+            ['uri' => '/wp-admin/admin-ajax\\.php(?:\\?|$)', 'body' => '(?:(?<![^&])action=|name="action"\\s{1,8})everest_forms_ajax_form_submission(?![\\w-])', 'method' => 'POST'],
             ['uri' => '^[^?]*/wp-admin/admin-ajax\\.php\\?(?:[^#]{0,500}&)?action=everest_forms_ajax_form_submission(?![\\w-])'],
-            ['uri' => '^/', 'body' => '(?:^|&|name=")everest_forms\\[', 'method' => 'POST'],
+            ['uri' => '^/', 'body' => '(?:(?<![^&])|name=")everest_forms\\[', 'method' => 'POST'],
         ],
     ],
     [
@@ -408,7 +411,7 @@ return [
         'title' => 'unauthenticated file upload in Ninja Forms add-on', 'impact' => 'upload', 'score' => 95, 'exploited' => false,
         'signals' => [
             ['uri' => '^[^?]*/wp-admin/admin-ajax\\.php\\?(?:[^#]{0,500}&)?action=nf_fu_upload(?![\\w-])', 'method' => 'POST'],
-            ['uri' => '/wp-admin/admin-ajax\\.php(?:\\?|$)', 'body' => '(?:(?:^|&)action=|name="action"\\s{1,8})nf_fu_upload(?![\\w-])', 'method' => 'POST'],
+            ['uri' => '/wp-admin/admin-ajax\\.php(?:\\?|$)', 'body' => '(?:(?<![^&])action=|name="action"\\s{1,8})nf_fu_upload(?![\\w-])', 'method' => 'POST'],
         ],
     ],
     [
@@ -454,7 +457,7 @@ return [
         'version' => '2.1.40', 'fixed' => '',
         'title' => 'unauthenticated file upload via form builder AJAX', 'impact' => 'upload', 'score' => 95, 'exploited' => false,
         'signals' => [
-            ['uri' => '/wp-admin/admin-ajax\\.php', 'body' => '(?:^|&|name="|\\b)action(?:=|"\\s+)piotnetforms_ajax_form_builder\\b', 'method' => 'POST'],
+            ['uri' => '/wp-admin/admin-ajax\\.php', 'body' => '(?:(?<![^&])|name="|\\b)action(?:=|"\\s+)piotnetforms_ajax_form_builder\\b', 'method' => 'POST'],
             ['uri' => '^[^?]*/wp-admin/admin-ajax\\.php\\?(?:[^#]*&)?action=piotnetforms_ajax_form_builder(?:&|$)'],
         ],
     ],
@@ -562,7 +565,7 @@ return [
         'version' => '8.3', 'fixed' => '8.4',
         'title' => 'unauthenticated RCE via articles pagination', 'impact' => 'rce', 'score' => 95, 'exploited' => false,
         'signals' => [
-            ['uri' => '/wp-admin/admin-ajax\\.php(?:\\?|$)', 'body' => '(?:(?:^|&)action=|name="action"\\s{1,8})sneeit_articles_pagination(?![\\w-])', 'method' => 'POST'],
+            ['uri' => '/wp-admin/admin-ajax\\.php(?:\\?|$)', 'body' => '(?:(?<![^&])action=|name="action"\\s{1,8})sneeit_articles_pagination(?![\\w-])', 'method' => 'POST'],
             ['uri' => '^[^?]*/wp-admin/admin-ajax\\.php\\?(?:[^#]{0,500}&)?action=sneeit_articles_pagination(?![\\w-])'],
         ],
     ],
@@ -572,7 +575,7 @@ return [
         'version' => '8.7', 'fixed' => '8.8',
         'title' => 'unauthenticated RCE via compact menu callback', 'impact' => 'rce', 'score' => 95, 'exploited' => false,
         'signals' => [
-            ['uri' => '/wp-admin/admin-ajax\\.php(?:\\?|$)', 'body' => '(?:(?:^|&)action=|name="action"\\s{1,8})sneeit_compact_menu_mega_content(?![\\w-])', 'method' => 'POST'],
+            ['uri' => '/wp-admin/admin-ajax\\.php(?:\\?|$)', 'body' => '(?:(?<![^&])action=|name="action"\\s{1,8})sneeit_compact_menu_mega_content(?![\\w-])', 'method' => 'POST'],
             ['uri' => '^[^?]*/wp-admin/admin-ajax\\.php\\?(?:[^#]{0,500}&)?action=sneeit_compact_menu_mega_content(?![\\w-])'],
         ],
     ],
@@ -645,7 +648,7 @@ return [
         'title' => 'unauthenticated local file inclusion via vcv-template', 'impact' => 'rce', 'score' => 95, 'exploited' => false,
         'signals' => [
             ['uri' => '[?&]vcv-template='],
-            ['uri' => '^/', 'body' => '(?:^|&|name=")vcv-template(?:=|")', 'method' => 'POST'],
+            ['uri' => '^/', 'body' => '(?:(?<![^&])|name=")vcv-template(?:=|")', 'method' => 'POST'],
         ],
     ],
     [
@@ -674,7 +677,7 @@ return [
         'version' => '1.9.26', 'fixed' => '',
         'title' => 'unauthenticated file upload via canvas save', 'impact' => 'upload', 'score' => 95, 'exploited' => false,
         'signals' => [
-            ['uri' => '/wp-admin/admin-ajax\\.php(?:\\?|$)', 'body' => '(?:(?:^|&)action=|name="action"\\s{1,8})wcdp_save_canvas_design_ajax(?![\\w-])', 'method' => 'POST'],
+            ['uri' => '/wp-admin/admin-ajax\\.php(?:\\?|$)', 'body' => '(?:(?<![^&])action=|name="action"\\s{1,8})wcdp_save_canvas_design_ajax(?![\\w-])', 'method' => 'POST'],
             ['uri' => '^[^?]*/wp-admin/admin-ajax\\.php\\?(?:[^#]{0,500}&)?action=wcdp_save_canvas_design_ajax(?![\\w-])', 'method' => 'POST'],
         ],
     ],
@@ -755,7 +758,7 @@ return [
         'title' => 'unauthenticated remote plugin installation', 'impact' => 'upload', 'score' => 95, 'exploited' => false,
         'signals' => [
             ['uri' => '^[^?]*/wp-admin/admin-ajax\\.php\\?(?:[^#]{0,500}&)?action=(?:alone|beplus)_import_pack_install_plugin(?![\\w-])'],
-            ['uri' => '/wp-admin/admin-ajax\\.php(?:\\?|$)', 'body' => '(?:(?:^|&)action=|name="action"\\s{1,8})(?:alone|beplus)_import_pack_install_plugin(?![\\w-])', 'method' => 'POST'],
+            ['uri' => '/wp-admin/admin-ajax\\.php(?:\\?|$)', 'body' => '(?:(?<![^&])action=|name="action"\\s{1,8})(?:alone|beplus)_import_pack_install_plugin(?![\\w-])', 'method' => 'POST'],
         ],
     ],
     [
@@ -784,7 +787,7 @@ return [
         'title' => 'unauthenticated file read and deletion in setup export', 'impact' => 'file-delete', 'score' => 85, 'exploited' => false,
         'signals' => [
             ['uri' => '/wp-content/themes/wplms/setup/installer/envato-setup-export\\.php(?:[?/#]|$)'],
-            ['uri' => '/wp-content/themes/[^/?#]{1,80}/setup/installer/envato-setup-export\\.php(?:[?/#]|$)', 'body' => '(?:^|&|name=")(?:download_export_zip|zip_file)(?:=|")', 'method' => 'POST'],
+            ['uri' => '/wp-content/themes/[^/?#]{1,80}/setup/installer/envato-setup-export\\.php(?:[?/#]|$)', 'body' => '(?:(?<![^&])|name=")(?:download_export_zip|zip_file)(?:=|")', 'method' => 'POST'],
         ],
     ],
 
@@ -796,7 +799,7 @@ return [
         'title' => 'unauthenticated reinstall through the web installer', 'impact' => 'rce', 'score' => 95, 'exploited' => true,
         'signals' => [
             ['uri' => '^(?!/wp-admin/)(?:/[^/?]+)?/core/install\\.php(?:[/?]|$)'],
-            ['uri' => '(?:^|/)(?:core/)?install\\.php(?:/[^?]*)?\\?(?:[^#]*&)?(?:langcode|profile)='],
+            ['uri' => '(?<![^/])(?:core/)?install\\.php(?:/[^?]*)?\\?(?:[^#]*&)?(?:langcode|profile)='],
         ],
     ],
     [
@@ -807,7 +810,7 @@ return [
         'signals' => [
             ['uri' => '[?&]element_parents=[^&]{0,500}(?:#|%23)'],
             ['uri' => '[?&](?:name|mail|q)\\[[^\\]]*#(?:post_render|lazy_builder|pre_render|access_callback|markup|type)\\]'],
-            ['uri' => '(?:/user/(?:register|password)|[?&]q=/?user/(?:register|password))', 'body' => '(?:^|&)(?:name|mail|timezone)(?:\\[[^=&#]*)?\\[#', 'method' => 'POST'],
+            ['uri' => '(?:/user/(?:register|password)|[?&]q=/?user/(?:register|password))', 'body' => '(?<![^&])(?:name|mail|timezone)(?:\\[[^=&#]*)?\\[#', 'method' => 'POST'],
         ],
     ],
 
@@ -819,7 +822,7 @@ return [
         'title' => 'unauthenticated file upload', 'impact' => 'upload', 'score' => 95, 'exploited' => true,
         'signals' => [
             ['uri' => '[?&]option=com_baforms(?:&[^#]*)?&task=form\\.uploadAttachmentFile(?:&|$)|[?&]task=form\\.uploadAttachmentFile(?:&[^#]*)?&option=com_baforms(?:&|$)'],
-            ['uri' => '(?:^/(?:index\\.php)?(?:\\?|$)|/index\\.php(?:\\?|$)|option=com_baforms)', 'body' => '(?:^|[&\\s"])task(?:=|"\\s+)form\\.uploadAttachmentFile', 'method' => 'POST'],
+            ['uri' => '(?:^/(?:index\\.php)?(?:\\?|$)|/index\\.php(?:\\?|$)|option=com_baforms)', 'body' => '(?<![^&\\s"])task(?:=|"\\s+)form\\.uploadAttachmentFile', 'method' => 'POST'],
             ['uri' => '/images/baforms/uploads/[^?]*\\.ph(?:p[0-9]?|tml|ar)(?:[/?]|$)'],
         ],
     ],
@@ -861,7 +864,7 @@ return [
         'title' => 'StyleSmuggler template injection', 'impact' => 'rce', 'score' => 95, 'exploited' => true,
         'signals' => [
             ['uri' => '^[^?]*/graphql/?\\?(?:(?:[^#]*&)?(?:styles\\[|kwc=)|[^#]*template_styles)'],
-            ['uri' => '/graphql/?(?:\\?|$)', 'body' => '^(?=[\\s\\S]*?(?:^|[&"])styles(?:\\[|"\\s*:))[\\s\\S]*?(?:generatorClass|with_resolved)|template_styles', 'method' => 'POST'],
+            ['uri' => '/graphql/?(?:\\?|$)', 'body' => '^(?=[\\s\\S]*?(?<![^&"])styles(?:\\[|"\\s*:))[\\s\\S]*?(?:generatorClass|with_resolved)|template_styles', 'method' => 'POST'],
             ['uri' => '^[^?]*/paypal/transparent/response/?\\?(?:[^#]*<\\?|(?:[^#]*&)?kwc=)', 'method' => 'POST'],
             ['uri' => '/graphql/?(?:\\?|$)', 'method' => 'POST', 'header' => ['Store', '<\\?']],
         ],
@@ -892,7 +895,7 @@ return [
         'version' => '14.1-43.50', 'fixed' => '14.1-43.56',
         'title' => 'CitrixBleed 2 memory overread in login handling', 'impact' => 'info-leak', 'score' => 70, 'exploited' => true,
         'signals' => [
-            ['uri' => '/p/u/doAuthentication\\.do', 'body' => '(?:^|&)login\\s*(?:&|$)', 'method' => 'POST'],
+            ['uri' => '/p/u/doAuthentication\\.do', 'body' => '(?<![^&])login\\s*(?:&|$)', 'method' => 'POST'],
         ],
     ],
     [
@@ -977,7 +980,7 @@ return [
         'title' => 'endpoint module auth bypass and SQL injection', 'impact' => 'sqli', 'score' => 85, 'exploited' => true,
         'signals' => [
             ['uri' => '^[^?]*/admin/ajax\\.php\\?[^#]*module=FreePBX\\\\+modules\\\\+endpoint'],
-            ['uri' => '/admin/ajax\\.php', 'body' => '(?:^|&)module=FreePBX\\\\+modules\\\\+endpoint', 'method' => 'POST'],
+            ['uri' => '/admin/ajax\\.php', 'body' => '(?<![^&])module=FreePBX\\\\+modules\\\\+endpoint', 'method' => 'POST'],
         ],
     ],
     [
@@ -1117,7 +1120,7 @@ return [
         'version' => '15.2.2', 'fixed' => '15.2.3',
         'title' => 'middleware authorization bypass by internal header', 'impact' => 'auth-bypass', 'score' => 90, 'exploited' => true,
         'signals' => [
-            ['uri' => '^/', 'header' => ['x-middleware-subrequest', '(?:^|:)(?:src/|pages/)?_?middleware(?::|$)|^pages/[a-z0-9_/\\[\\]-]*_middleware$']],
+            ['uri' => '^/', 'header' => ['x-middleware-subrequest', '(?<![^:])(?:src/|pages/)?_?middleware(?::|$)|^pages/[a-z0-9_/\\[\\]-]*_middleware$']],
         ],
     ],
     [

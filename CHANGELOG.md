@@ -52,7 +52,7 @@ The largest release so far: reporting, detection, admin panel and the emulated w
 ### Operation
 - Captured payloads and honeytokens are deleted after `log_retention_days` like log entries. Payloads are limited to 20 per address and hour and 100 MB in total. Log files are trimmed in web mode as well.
 - Unexpected input no longer ends in an empty page or an error text with class names.
-- PHP 8.5 and 8.6 are supported. The Docker quick start works on Linux, and the image contains the zip extension.
+- PHP 8.5 and 8.6 are supported, also on Ubuntu 26.04. The Docker quick start works on Linux, and the image contains the zip extension.
 - `php cli.php cleanup --days 30` works, not only `--days=30`. Invalid values are refused.
 - `whitelist-add` refuses invalid addresses, `whitelist-remove` says when there was no such entry, and `test-api` says when the API refuses the key. `php cli.php help` works before the installation.
 - The unused option `whitelist_own_ip` is gone from the example configuration.

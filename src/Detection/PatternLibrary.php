@@ -90,7 +90,7 @@ final class PatternLibrary
             // Database-specific functions
             '/load_file\s*\(/i',
             '/into\s+(out|dump)file/i',
-            '/(?:^|[=,(\s+])0x[0-9a-f]{8,}(?![0-9a-f:])/i',
+            '/(?<![^=,(\s+])0x[0-9a-f]{8,}(?![0-9a-f:])/i',
         ];
     }
 
@@ -1040,9 +1040,9 @@ final class PatternLibrary
     public static function foreignFrameworkQueries(): array
     {
         return [
-            '#(?:^|&)phpinfo=-?\d*(?:&|$)#i'      => 'PHP information page',
-            '#(?:^|&)p=admin/#i'                  => 'Craft CMS control panel',
-            '#(?:^|&)username=[^&]*&db=#i'        => 'Adminer database panel',
+            '#(?<![^&])phpinfo=-?\d*(?:&|$)#i'      => 'PHP information page',
+            '#(?<![^&])p=admin/#i'                  => 'Craft CMS control panel',
+            '#(?<![^&])username=[^&]*&db=#i'        => 'Adminer database panel',
         ];
     }
 }
