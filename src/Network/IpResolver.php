@@ -52,38 +52,57 @@ final class IpResolver
     }
 
     /**
+     * Whether the address is globally routable, i.e. may be reported.
+     */
+    public static function isPublic(string $ip): bool
+    {
+        return filter_var(self::normalize($ip), FILTER_VALIDATE_IP, FILTER_FLAG_GLOBAL_RANGE) !== false;
+    }
+
+    /**
+     * Turn an IPv4-mapped IPv6 address (dual-stack sockets) into plain IPv4.
+     */
+    public static function normalize(string $ip): string
+    {
+        return preg_replace('/^::ffff:(?=\d+\.)/i', '', trim($ip)) ?? $ip;
+    }
+
+    /**
      * Resolve the real client IP from the request.
+     *
+     * Proxy headers count only when the connection comes from trusted_proxies.
      */
     public function resolve(Request $request): string
     {
-        $remoteAddr = $request->getServerParam('REMOTE_ADDR') ?? '0.0.0.0';
+        $remoteAddr = self::normalize($request->getServerParam('REMOTE_ADDR') ?? '0.0.0.0');
 
-        // 1. Check CF-Connecting-IP (Cloudflare)
-        $cfIp = $request->getHeader('Cf-Connecting-Ip');
-        if ($cfIp !== null && $this->isCloudflare($remoteAddr)) {
-            $cfIp = trim($cfIp);
-            if ($this->isValidIp($cfIp)) {
+        if ($this->isTrustedProxy($remoteAddr)) {
+            // 1. Check CF-Connecting-IP (Cloudflare)
+            $cfIp = self::normalize($request->getHeader('Cf-Connecting-Ip') ?? '');
+            if ($this->isCloudflare($remoteAddr) && self::isPublic($cfIp)) {
                 return $cfIp;
             }
-        }
 
-        // 2. Check X-Forwarded-For from trusted proxies
-        $xff = $request->getHeader('X-Forwarded-For');
-        if ($xff !== null && $this->isTrustedProxy($remoteAddr)) {
-            $ips = array_map('trim', explode(',', $xff));
-            // The first IP in the chain is the original client
-            foreach ($ips as $ip) {
-                if ($this->isValidIp($ip) && !$this->isTrustedProxy($ip)) {
-                    return $ip;
+            // 2. Check X-Forwarded-For. Every proxy appends the address it saw,
+            // so only the right end is trustworthy: the first public address
+            // from the right that is not one of our proxies is the client.
+            $hops = explode(',', $request->getHeader('X-Forwarded-For') ?? '');
+            foreach (array_reverse($hops) as $hop) {
+                // Some proxies append "ip:port" or "[ipv6]:port"
+                $hop = preg_replace('/^(?:\[(.+)\](?::\d+)?|(\d+\.\d+\.\d+\.\d+):\d+)$/', '$1$2', trim($hop)) ?? '';
+                $hop = self::normalize($hop);
+                if (!$this->isValidIp($hop)) {
+                    // Unreadable hop: everything left of it may be made up
+                    break;
+                }
+                if (self::isPublic($hop) && !$this->isTrustedProxy($hop)) {
+                    return $hop;
                 }
             }
-        }
 
-        // 3. Check X-Real-IP from trusted proxies
-        $realIp = $request->getHeader('X-Real-Ip');
-        if ($realIp !== null && $this->isTrustedProxy($remoteAddr)) {
-            $realIp = trim($realIp);
-            if ($this->isValidIp($realIp)) {
+            // 3. Check X-Real-IP
+            $realIp = self::normalize($request->getHeader('X-Real-Ip') ?? '');
+            if (self::isPublic($realIp)) {
                 return $realIp;
             }
         }
