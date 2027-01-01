@@ -8,6 +8,7 @@ use ReportedIp\Honeypot\Core\Request;
 use ReportedIp\Honeypot\Detection\AnalyzerInterface;
 use ReportedIp\Honeypot\Detection\DetectionResult;
 use ReportedIp\Honeypot\Detection\PatternLibrary;
+use ReportedIp\Honeypot\Detection\RequestInput;
 
 /**
  * Detects SQL injection attempts in URI, query parameters, POST data, and headers.
@@ -84,24 +85,9 @@ final class SqlInjectionAnalyzer implements AnalyzerInterface
         $targets['URI'] = $request->getUri();
         $targets['path'] = $request->getPath();
 
-        foreach ($request->getQueryParams() as $key => $val) {
-            $targets["query param '{$key}'"] = is_string($val) ? $val : (string) $val;
-        }
-
-        foreach ($request->getPostData() as $key => $val) {
-            $targets["POST field '{$key}'"] = is_string($val) ? $val : (string) $val;
-        }
-
-        // Check specific headers that may carry injection payloads
-        $headerNames = ['Cookie', 'Referer', 'X-Forwarded-For', 'Authorization'];
-        foreach ($headerNames as $name) {
-            $headerVal = $request->getHeader($name);
-            if ($headerVal !== null) {
-                $targets["header '{$name}'"] = $headerVal;
-            }
-        }
-
-        return $targets;
+        return $targets
+            + RequestInput::parameters($request)
+            + RequestInput::headers($request, ['Cookie', 'Referer', 'X-Forwarded-For', 'Authorization']);
     }
 
     /**

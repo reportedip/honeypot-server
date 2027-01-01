@@ -17,6 +17,10 @@ final class PatternLibrary
      * SQL injection patterns covering UNION-based, error-based, blind,
      * time-based, and stacked query injection techniques.
      *
+     * They also run over search terms and form messages, so each one needs SQL
+     * syntax, not just an SQL word: "O'Connor", "wordpress security" in quotes,
+     * "order by 24 December" or a "-- " signature line are ordinary text.
+     *
      * @return string[] Array of regex patterns.
      */
     public static function sqlInjectionPatterns(): array
@@ -40,22 +44,24 @@ final class PatternLibrary
             '/pg_sleep\s*\(/i',
 
             // Stacked queries
-            '/;\s*(drop|insert|update|delete|alter|create|truncate)\s/i',
+            '/;\s*(?:(?:drop|alter|create)\s+(?:table|database|schema|user|view|index|procedure|function|trigger)'
+                . '|truncate\s+(?:table\s+)?[\w.`]+\s*(?:;|--|#|$)|insert\s+into|delete\s+from|update\s+[\w.`"]+\s+set)\b/i',
 
             // Comment-based injection
-            '/\/\*.*?\*\//s',
-            '/--\s*$/m',
+            '#/\*!\d*|/\*\*/(?!\*)|[\w)\'"]/\*[^*]{1,40}\*/[\w(\'"]#',
+            '/[\'"][\s);]*--[\s+\-]*$/',
+            '/\d\)*(?:--|;--)[\s+\-]*$/',
+            '/\b(?:null|select\b[^\r\n]*\bfrom)\b[^\r\n]*--[\s+\-]*$/i',
 
             // Error-based injection
-            '/\bhaving\b\s+\d/i',
-            '/\bgroup\s+by\b\s+\d/i',
-            '/\border\s+by\b\s+\d{2,}/i',
+            '/\bhaving\b\s+\d+\s*[=<>]/i',
+            '/[\d\'")]\s*\b(?:group|order)\s+by\b\s+\d/i',
             '/extractvalue\s*\(/i',
             '/updatexml\s*\(/i',
 
             // Blind SQLi functions
             '/\bif\s*\(\s*\(/i',
-            '/\bcase\s+when\b/i',
+            '/\bcase\s+when\b.{1,200}?\bthen\b.{1,200}?\bend\b/is',
             '/\bsubstring\s*\(/i',
             '/\bascii\s*\(\s*substr/i',
             '/\bchar\s*\(\s*\d+/i',
@@ -63,10 +69,11 @@ final class PatternLibrary
             '/\bconcat_ws\s*\(/i',
             '/\bgroup_concat\s*\(/i',
 
-            // URL-encoded single quote / semicolon variants
-            '/%27.*?(union|select|or|and|drop|insert|update|delete)/i',
-            '/%22.*?(union|select|or|and|drop|insert|update|delete)/i',
-            '/%3b\s*(drop|insert|update|delete)/i',
+            // Breaking out of a quoted value (callers also pass the decoded input)
+            '/[\'"]\s*\)*\s*(?:\b(?:or|and)\b|\|\||&&)\s*\(*\s*[\w\'"@.]+\s*[\'"]?\s*(?:=|<|>|\b(?:r?like|between)\s*[\'"\d])/i',
+            '/[\d\'")]\s*\)*\s+(?:or|and)\s+[\w\'"]+\s*[=<>]+\s*(?:cast|convert|\()/i',
+            '/[=<>,(|+]\s*\(\s*select\b|\b(?:or|and|not|in|exists)\s*\(\s*select\b[^)]*(?:[@(=\d]|\bfrom\b)/i',
+            '/\bselect\b.{1,200}?\bfrom\s+`?\w+_\w+/is',
 
             // Double URL-encoded variants
             '/%2527/i',
@@ -81,7 +88,7 @@ final class PatternLibrary
             // Database-specific functions
             '/load_file\s*\(/i',
             '/into\s+(out|dump)file/i',
-            '/0x[0-9a-f]{8,}/i',
+            '/(?:^|[=,(\s+])0x[0-9a-f]{8,}(?![0-9a-f:])/i',
         ];
     }
 
@@ -130,9 +137,9 @@ final class PatternLibrary
             '/<\s*iframe/i',
 
             // Expression/eval constructs
-            '/expression\s*\(/i',
+            '/:\s*expression\s*\(/i',
             '/\beval\s*\(/i',
-            '/\bFunction\s*\(/i',
+            '/\bFunction\s*\(\s*["\'`]/i',
             '#\bsetTimeout\s*\(\s*["\'\/]#i',
             '#\bsetInterval\s*\(\s*["\'\/]#i',
 
@@ -226,15 +233,15 @@ final class PatternLibrary
     {
         return [
             // Loopback / localhost
-            '/127\.0\.0\.\d+/i',
+            '/(?<![\d.])127\.0\.0\.\d+/',
             '/localhost/i',
-            '/0\.0\.0\.0/i',
-            '/\[?::1\]?/',
+            '/(?<![\d.])0\.0\.0\.0(?![\d.])/',
+            '/(?<![0-9a-f:])::1(?![0-9a-f:])/i',
 
             // Private IP ranges (RFC 1918)
-            '/10\.\d{1,3}\.\d{1,3}\.\d{1,3}/',
-            '/192\.168\.\d{1,3}\.\d{1,3}/',
-            '/172\.(1[6-9]|2\d|3[01])\.\d{1,3}\.\d{1,3}/',
+            '/(?<![\d.])10\.\d{1,3}\.\d{1,3}\.\d{1,3}/',
+            '/(?<![\d.])192\.168\.\d{1,3}\.\d{1,3}/',
+            '/(?<![\d.])172\.(1[6-9]|2\d|3[01])\.\d{1,3}\.\d{1,3}/',
 
             // Link-local
             '/169\.254\.\d{1,3}\.\d{1,3}/',
@@ -257,9 +264,9 @@ final class PatternLibrary
             '/[?&](url|redirect|next|target|dest|return|goto|link|proxy|site|path)\s*=\s*https?:\/\//i',
             '/[?&](url|redirect|next|target|dest|return|goto|link|proxy|site|path)\s*=\s*(file|dict|gopher|ldap):\/\//i',
 
-            // Hex/octal IP encoding tricks
-            '/0x[0-9a-f]{8}/i',
-            '/0[0-7]{9,}/i',
+            // Hex/octal IP encoding tricks; elsewhere such digits are a phone number
+            '/https?:\/\/0x[0-9a-f]{8}/i',
+            '/https?:\/\/0[0-7]{9,}/i',
 
             // Shortened localhost variants
             '/http:\/\/0\//i',
@@ -396,9 +403,9 @@ final class PatternLibrary
             '/Pipfile(\.lock)?$/i',
 
             // Log files
-            '/error[_-]?log/i',
-            '/access[_-]?log/i',
-            '/debug[_-]?log/i',
+            '/\/(?:php[_-]?)?errors?[_-]?logs?(?:\.\w+)*$/i',
+            '/\/access[_-]?logs?(?:\.\w+)*$/i',
+            '/\/debug[_-]?logs?(?:\.\w+)*$/i',
             '/\.log$/i',
 
             // Database dumps
@@ -490,6 +497,32 @@ final class PatternLibrary
             'config.json',
             'secrets.json',
             'credentials.json',
+        ];
+    }
+
+    /**
+     * Configuration and source files of other stacks, which leak credentials
+     * when they end up in the web root.
+     *
+     * @return array<string, string> Regex for the decoded path => description.
+     */
+    public static function leakedConfigPatterns(): array
+    {
+        $format = 'json|ya?ml|ini|conf|toml|properties|xml|txt|config';
+
+        return [
+            '#^/(?:[\w-]+/)?(?:_|live_|\.)?env\s*$#i' => 'Environment configuration file',
+            '#/(?:\.?env|environment|conf|configs?|configuration|settings|local_settings|secrets?|cred(?:ential)?s?'
+                . '|keys|api_?keys|aws|smtp|sendgrid|e?mail|sendmail|robomongo|production|service-?account(?:key)?'
+                . '|firebase|appsettings|application|bootstrap|auth|openai|litellm|django)(?:[._-][\w-]+)?\.(?:' . $format . ')$#i'
+                => 'Configuration file with credentials',
+            '#/config/[\w.-]+\.(?:' . $format . ')$#i' => 'Configuration file with credentials',
+            '#/(?:settings|local_settings|config|secrets|environment|manage|wsgi|asgi|app)\.py$#i' => 'Python application source',
+            '#/(?:php\.ini|artisan)$#i' => 'PHP application file',
+            '#/terraform\.tf(?:state(?:\.backup)?|vars)$|/kubeconfig$|/helm/values\.ya?ml$#i' => 'Infrastructure state file',
+            '#/(?:cloudbuild|docker-compose[\w.-]*|bitbucket-pipelines|\.gitlab-ci|\.travis)\.ya?ml$'
+                . '|/(?:Dockerfile|Jenkinsfile)$|/\.github/workflows(?:/|$)#i' => 'Build pipeline file',
+            '#/(?:aws[/_])?credentials$|/\.git-credentials$#i' => 'Credentials file',
         ];
     }
 
@@ -744,10 +777,11 @@ final class PatternLibrary
             '/[?&](cmd|exec|command|execute|run|shell|system|passthru)\s*=/i',
 
             // PHP code execution functions
-            '/\b(eval|assert|system|exec|shell_exec|passthru|popen|proc_open)\s*\(/i',
+            // (an argument is required: "our system (Windows 11)" is ordinary text)
+            '/\b(eval|assert|system|exec|shell_exec|passthru|popen|proc_open)\s*\(\s*(?:["\'$\\\\@]|\w+\s*\(|(?:id|whoami|ls|cat|uname|dir|ver|pwd)\b)/i',
 
-            // PHP backtick execution
-            '/`[^`]*`/',
+            // Backtick execution of a shell command (`code` alone is Markdown)
+            '/`\s*(?:id|whoami|uname|hostname|ifconfig|cat\s+\/|ls\s+[\-\/]|(?:wget|curl|nslookup|ping|nc|bash|sh|sleep|echo)\s)[^`]*`/i',
 
             // Common webshell signatures
             '/c99shell/i',
@@ -776,11 +810,11 @@ final class PatternLibrary
 
             // Reverse shell indicators
             '/\/bin\/(bash|sh|zsh|csh|ksh)/i',
-            '/nc\s+-[elp]/i',
-            '/ncat\s/i',
-            '/python.*?-c.*?(import|socket|subprocess)/i',
-            '/perl.*?-e.*?(socket|exec)/i',
-            '/ruby.*?-e.*?(socket|exec)/i',
+            '/\bnc\s+-[elp]/i',
+            '/\bncat\s/i',
+            '/\bpython[\d.]*\s+-c\b.*?(import|socket|subprocess)/i',
+            '/\bperl\s+-\w*e\b.*?(socket|exec)/i',
+            '/\bruby\s+-\w*e\b.*?(socket|exec)/i',
         ];
     }
 
@@ -864,37 +898,106 @@ final class PatternLibrary
      * these. A hit confirms an indiscriminate mass scanner throwing every known
      * exploit path at every host regardless of stack.
      *
-     * @return array<string, string> Regex pattern => human-readable target name.
+     * @return array<string, string> Regex for the decoded path => human-readable target name.
      */
     public static function foreignFrameworkPaths(): array
     {
         return [
+            // Java application servers and frameworks
             '#/manager/html#i'                         => 'Apache Tomcat Manager',
             '#/host-manager/html#i'                    => 'Apache Tomcat Host Manager',
-            '#\.action(\?|$)#i'                         => 'Apache Struts action',
-            '#/struts#i'                                => 'Apache Struts',
-            '#/solr/#i'                                 => 'Apache Solr',
-            '#/jenkins/#i'                              => 'Jenkins CI',
-            '#/script(?:Text)?\b#i'                     => 'Jenkins script console',
-            '#Telerik\.Web\.UI#i'                       => 'Telerik UI (CVE-2019-18935)',
-            '#/console/#i'                              => 'Oracle WebLogic Console',
-            '#/wls-wsat/#i'                             => 'Oracle WebLogic WLS-WSAT',
-            '#/api/jsonws/invoke#i'                     => 'Liferay JSONWS (CVE-2020-7961)',
-            '#/actuator/(env|gateway|heapdump|health)#i' => 'Spring Boot Actuator',
-            '#/druid/index\.html#i'                     => 'Alibaba Druid monitor',
-            '#/_ignition/execute-solution#i'            => 'Laravel Ignition (CVE-2021-3129)',
-            '#/vendor/phpunit/#i'                       => 'PHPUnit eval-stdin (CVE-2017-9841)',
-            '#/cgi-bin/luci#i'                          => 'OpenWrt LuCI / router',
-            '#/boaform/#i'                              => 'BOA / IoT router admin',
-            '#/GponForm/#i'                             => 'GPON router (CVE-2018-10561)',
-            '#/setup\.cgi#i'                            => 'Embedded device setup.cgi',
-            '#/remote/(fgt_lang|login)#i'              => 'Fortinet FortiOS SSL-VPN',
-            '#/\+CSCOE\+/#i'                             => 'Cisco ASA WebVPN',
-            '#/nice%20ports#i'                          => 'Nmap service probe',
-            '#/owa/auth#i'                              => 'Microsoft Exchange OWA',
+            '#\.action$#i'                             => 'Apache Struts action',
+            '#/struts#i'                               => 'Apache Struts',
+            '#/solr(?:/|$)#i'                          => 'Apache Solr',
+            '#/jenkins(?:/|$)#i'                       => 'Jenkins CI',
+            '#^/script(?:Text)?/?$#i'                  => 'Jenkins script console',
+            '#^/console/#i'                            => 'Oracle WebLogic Console',
+            '#/wls-wsat/#i'                            => 'Oracle WebLogic WLS-WSAT',
+            '#/OA_HTML/#i'                             => 'Oracle E-Business Suite',
+            '#/api/jsonws/invoke#i'                    => 'Liferay JSONWS (CVE-2020-7961)',
+            '#/actuator/(env|gateway|heapdump|health)|^/heapdump$#i' => 'Spring Boot Actuator',
+            '#/druid/index\.html#i'                    => 'Alibaba Druid monitor',
+            '#/geoserver(?:/|$)#i'                     => 'GeoServer',
+            '#/jasperserver#i'                         => 'JasperReports Server',
+            '#/(?:webtools|partymgr|accounting|ecommerce)/control/#i' => 'Apache OFBiz',
+            '#/developmentserver/metadatauploader#i'   => 'SAP NetWeaver Visual Composer',
+            '#^/rest/(?:applinks|api)/|/rpc/soap-axis/#i' => 'Atlassian Jira or Confluence',
+            '#/artifactory/|^/service/rest/v1/#i'      => 'artifact repository',
+
+            // PHP and Python frameworks
+            '#/_ignition(?:/|$)#i'                     => 'Laravel Ignition (CVE-2021-3129)',
+            '#^/telescope(?:/|$)|/livewire/update$#i'  => 'Laravel application',
+            '#/vendor/phpunit/#i'                      => 'PHPUnit eval-stdin (CVE-2017-9841)',
+            '#/(?:app_dev|frontend_dev)\.php(?:/|$)|/_profiler(?:/|$)|^/__profiler__$|^/_fragment$#i' => 'Symfony debug mode',
+            '#^/(?:debug/)?profiler(?:\.php|/)?$|^/_?debug(?:\.php|/config)?/?$#i' => 'debug console',
+            '#/debug/default/(?:view|index)#i'         => 'Yii debug toolbar',
+            '#/__debug__/#i'                           => 'Django debug toolbar',
+            '#/_info[\w-]*\.php$#i'                    => 'PHP information page',
+            '#/@(?:vite|fs|id)/#i'                     => 'Vite development server',
+
+            // API and AI services
+            '#^/(?:[\w-]+/)?(?:mcp|sse)/?$#i'          => 'MCP server',
+            '#/graphql/?$#i'                           => 'GraphQL API',
+            '#/swagger(?:-ui|-resources)?(?:\.json|\.ya?ml|\.html|/|$)|/(?:v\d/)?api-docs(?:/|$)|/openapi\.(?:json|ya?ml)$#i' => 'API documentation',
+            '#^/v1(?:beta)?/models/?$#i'               => 'LLM inference API',
+            '#^/json/(?:version|list)/?$#i'            => 'Chrome remote debugging',
+            '#^/api/index\.php/v\d+/#i'                => 'Joomla web services API',
+            '#/api/session/properties$#i'              => 'Metabase',
+            '#^/api/v1/(?:pods|namespaces|nodes)$|^/containers/json$#i' => 'container orchestration API',
+
+            // VPN gateways and remote access
+            '#/remote/(?:fgt_lang|login|fortisslvpn)#i' => 'Fortinet FortiOS SSL-VPN',
+            '#/\+CSCOE\+/#i'                           => 'Cisco ASA WebVPN',
+            '#/global-protect/|^/sslmgr$#i'            => 'Palo Alto GlobalProtect',
+            '#^/(?:dana-na|dana-cached|mifs|mics)(?:/|$)#i' => 'Ivanti gateway',
+            '#^/(?:vpn/(?:index|tmindex)\.html|logon/LogonPoint|epa/)#i' => 'Citrix NetScaler Gateway',
+            '#^/(?:mgmt/tm|tmui|vdesk)/#i'             => 'F5 BIG-IP',
+            '#^/sslvpn(?:_login)?$|^/vpnsvc/#i'        => 'SSL-VPN gateway',
+            '#/Bin/ScreenConnect\.|/SetupWizard\.aspx#i' => 'ConnectWise ScreenConnect',
+            '#/WebInterface/?$|/WebInterface/function#i' => 'CrushFTP',
+            '#^/RDWeb(?:/|$)#i'                        => 'Microsoft RD Web Access',
+
+            // Microsoft servers
+            '#/owa(?:/|$)|^/ecp/#i'                    => 'Microsoft Exchange OWA',
             '#/autodiscover/autodiscover\.(xml|json)#i' => 'Exchange Autodiscover (ProxyLogon)',
-            '#/\.git/config#i'                          => 'Git config disclosure',
-            '#/open/visitors/info/#i'                   => 'IoT/appliance visitor API probe',
+            '#/_layouts/1\d/#i'                        => 'Microsoft SharePoint',
+            '#^/ReportServer(?:/|$)#i'                 => 'SQL Server Reporting Services',
+            '#Telerik\.Web\.UI#i'                      => 'Telerik UI (CVE-2019-18935)',
+            '#/sitecore(?:/|$)#i'                      => 'Sitecore',
+            '#^/wsman$#i'                              => 'Windows Remote Management',
+
+            // Routers, cameras and other devices
+            '#/cgi-bin/luci#i'                         => 'OpenWrt LuCI / router',
+            '#/webfig(?:/|$)#i'                        => 'MikroTik RouterOS',
+            '#/boaform/#i'                             => 'BOA / IoT router admin',
+            '#/GponForm/#i'                            => 'GPON router (CVE-2018-10561)',
+            '#/setup\.cgi#i'                           => 'Embedded device setup.cgi',
+            '#/evox/about$#i'                          => 'Hitachi or Evox device',
+            '#/onvif/#i'                               => 'ONVIF camera',
+            '#^/redfish/#i'                            => 'server management controller',
+            '#/stalker_portal/#i'                      => 'Stalker IPTV portal',
+            '#/open/visitors/info/#i'                  => 'IoT/appliance visitor API probe',
+            '#^/(?:pbxapi|pbxcore|vicidial|recordings)(?:/|$)#i' => 'telephone system',
+            '#^/(?:whm|cpanel|___proxy_subdomain_\w+)(?:/|$)#i' => 'cPanel / WHM',
+            '#^/zabbix(?:/|$)#i'                       => 'Zabbix',
+            '#\.(?:cgi|gch|jspx?|axd|lua|esp|dwr)$#i'  => 'non-PHP application',
+
+            '#/nice ports#i'                           => 'Nmap service probe',
+            '#/\.git/config#i'                         => 'Git config disclosure',
+        ];
+    }
+
+    /**
+     * The same for probes that live in the query string of an ordinary page.
+     *
+     * @return array<string, string> Regex for the decoded query => human-readable target name.
+     */
+    public static function foreignFrameworkQueries(): array
+    {
+        return [
+            '#(?:^|&)phpinfo=-?\d*(?:&|$)#i'      => 'PHP information page',
+            '#(?:^|&)p=admin/#i'                  => 'Craft CMS control panel',
+            '#(?:^|&)username=[^&]*&db=#i'        => 'Adminer database panel',
         ];
     }
 }

@@ -7,7 +7,7 @@ namespace ReportedIp\Honeypot\Profile;
 /**
  * Drupal CMS profile.
  *
- * Emulates Drupal 10.2.2 URL structure, headers, and behaviour.
+ * Emulates the Drupal URL structure, headers, and behaviour.
  */
 class DrupalProfile extends CmsProfile
 {
@@ -27,7 +27,7 @@ class DrupalProfile extends CmsProfile
     public function getDefaultHeaders(): array
     {
         return [
-            'X-Generator'  => 'Drupal 10 (https://www.drupal.org)',
+            'X-Generator'  => 'Drupal ' . (int) CmsVersion::DRUPAL . ' (https://www.drupal.org)',
             'X-Drupal-Cache' => 'HIT',
             'X-Powered-By'  => 'PHP/8.2.14',
         ];
@@ -35,7 +35,7 @@ class DrupalProfile extends CmsProfile
 
     public function getVersion(): string
     {
-        return '10.2.2';
+        return CmsVersion::DRUPAL;
     }
 
     /**
@@ -45,6 +45,7 @@ class DrupalProfile extends CmsProfile
     {
         return [
             '/CHANGELOG.txt',
+            '/core/CHANGELOG.txt',
             '/sites/default/settings.php',
             '/user/1',
             '/sites/all/modules/',

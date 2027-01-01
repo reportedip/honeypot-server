@@ -48,7 +48,7 @@ final class SessionHijackingAnalyzer implements AnalyzerInterface
 
         $cookieHeader = $request->getHeader('Cookie');
         $cookies = $request->getCookies();
-        $queryParams = $request->getQueryParams();
+        $queryParams = $request->getFlatQuery();
         $headers = $request->getHeaders();
 
         // Check for suspicious admin/privilege cookies
@@ -66,7 +66,7 @@ final class SessionHijackingAnalyzer implements AnalyzerInterface
 
             // WordPress logged-in cookie with suspicious values
             foreach ($cookies as $name => $value) {
-                if (preg_match('/^wordpress_logged_in_/i', $name)) {
+                if (is_string($value) && preg_match('/^wordpress_logged_in_/i', (string) $name)) {
                     // WordPress logged_in cookie format: username|expiration|token|hash
                     // Suspicious if it contains obviously crafted values
                     if (preg_match('/^(admin|administrator|root)\|/i', $value) ||
@@ -95,7 +95,7 @@ final class SessionHijackingAnalyzer implements AnalyzerInterface
         // Session fixation via URL parameters
         foreach ($queryParams as $key => $val) {
             foreach (self::SESSION_PARAMS as $sessionParam) {
-                if (strcasecmp($key, $sessionParam) === 0) {
+                if (strcasecmp((string) $key, $sessionParam) === 0) {
                     $findings[] = sprintf('Session fixation attempt via URL parameter "%s"', $key);
                     $maxScore = max($maxScore, 70);
                     break 2;
@@ -105,7 +105,7 @@ final class SessionHijackingAnalyzer implements AnalyzerInterface
 
         // Cookie injection via CRLF in any header value
         foreach ($headers as $name => $value) {
-            $headerValue = is_string($value) ? $value : (string) $value;
+            $headerValue = (string) $value;
             if (preg_match('/(\r\n|\r|\n|%0[dD]%0[aA])Set-Cookie\s*:/i', $headerValue)) {
                 $findings[] = sprintf('Cookie injection via CRLF in header "%s"', $name);
                 $maxScore = max($maxScore, 75);
@@ -113,10 +113,11 @@ final class SessionHijackingAnalyzer implements AnalyzerInterface
             }
         }
 
-        // Check for malformed JWT tokens in cookies
+        // A JWT header is a JSON object, which always starts with eyJ in base64.
+        // Analytics cookies such as GA1.1.123.456 have dots too.
         foreach ($cookies as $name => $value) {
-            if ($this->looksLikeJwt($value) && !$this->isValidJwtStructure($value)) {
-                $findings[] = sprintf('Malformed JWT token in cookie "%s"', substr($name, 0, 50));
+            if (is_string($value) && str_starts_with($value, 'eyJ') && !$this->isValidJwtStructure($value)) {
+                $findings[] = sprintf('Malformed JWT token in cookie "%s"', substr((string) $name, 0, 50));
                 $maxScore = max($maxScore, 55);
                 break;
             }
@@ -132,16 +133,6 @@ final class SessionHijackingAnalyzer implements AnalyzerInterface
         );
 
         return new DetectionResult([14, 15], $comment, $maxScore, $this->getName());
-    }
-
-    /**
-     * Check if a value looks like it could be an attempted JWT token.
-     */
-    private function looksLikeJwt(string $value): bool
-    {
-        // JWTs have dots and use base64-like characters, are reasonably long
-        return mb_strlen($value) > 20 && substr_count($value, '.') >= 1 &&
-            preg_match('/^[A-Za-z0-9_\-]+\./', $value) === 1;
     }
 
     /**

@@ -7,6 +7,7 @@ namespace ReportedIp\Honeypot\Detection\Analyzers;
 use ReportedIp\Honeypot\Core\Request;
 use ReportedIp\Honeypot\Detection\AnalyzerInterface;
 use ReportedIp\Honeypot\Detection\DetectionResult;
+use ReportedIp\Honeypot\Detection\RequestInput;
 
 /**
  * Detects anomalies in HTTP request headers.
@@ -72,7 +73,7 @@ final class HeaderAnomalyAnalyzer implements AnalyzerInterface
 
         // Check for suspicious Referer with attack payloads
         $referer = $request->getHeader('Referer');
-        if ($referer !== null && $referer !== '') {
+        if ($referer !== null && $referer !== '' && !RequestInput::hasOwnReferer($request)) {
             if (preg_match('/<script|javascript:|onerror=|union\s+select|\.\.\/|%3[cC]script/i', $referer)) {
                 $findings[] = 'Attack payload detected in Referer header';
                 $maxScore = max($maxScore, 65);

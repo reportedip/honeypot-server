@@ -8,6 +8,7 @@ use ReportedIp\Honeypot\Core\Request;
 use ReportedIp\Honeypot\Detection\AnalyzerInterface;
 use ReportedIp\Honeypot\Detection\DetectionResult;
 use ReportedIp\Honeypot\Detection\PatternLibrary;
+use ReportedIp\Honeypot\Detection\RequestInput;
 
 /**
  * Score-based spam detection on POST form data.
@@ -33,7 +34,7 @@ final class FormSpamAnalyzer implements AnalyzerInterface
             return null;
         }
 
-        $postData = $request->getPostData();
+        $postData = $request->getFlatPost();
         if (empty($postData)) {
             return null;
         }
@@ -42,7 +43,7 @@ final class FormSpamAnalyzer implements AnalyzerInterface
         $findings = [];
 
         // Check for filled honeypot fields (common trap field names)
-        $honeypotFields = ['honeypot', 'hp_field', 'url_verify', 'website_url', 'fax_number', 'middle_name_2'];
+        $honeypotFields = ['honeypot', 'hp_field', 'url_verify', 'fax_number', 'middle_name_2'];
         foreach ($honeypotFields as $field) {
             if (isset($postData[$field]) && $postData[$field] !== '') {
                 $findings[] = sprintf('Honeypot field "%s" was filled', $field);
@@ -67,7 +68,7 @@ final class FormSpamAnalyzer implements AnalyzerInterface
                 continue;
             }
 
-            $combinedText .= ' ' . $value;
+            $combinedText .= ' ' . RequestInput::excerpt($value);
 
             // Check for excessively long field values
             if (mb_strlen($value) > self::MAX_FIELD_LENGTH) {
@@ -170,7 +171,7 @@ final class FormSpamAnalyzer implements AnalyzerInterface
         $asciiCount = 0;
         for ($i = 0; $i < $total; $i++) {
             $char = mb_substr($text, $i, 1);
-            if (ord($char) < 128) {
+            if (strlen($char) === 1) {
                 $asciiCount++;
             }
         }

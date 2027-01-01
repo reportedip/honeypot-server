@@ -33,6 +33,9 @@ final class BruteForceAnalyzer implements AnalyzerInterface
         '/\/api\/login/i',
     ];
 
+    /** wp-login.php actions with a form of their own. */
+    private const OTHER_WP_ACTIONS = ['lostpassword', 'retrievepassword', 'resetpass', 'rp', 'register', 'postpass'];
+
     /** Form field names commonly used for username/password. */
     private const USERNAME_FIELDS = ['log', 'username', 'user', 'user_login', 'email', 'login', 'name', 'usr'];
     private const PASSWORD_FIELDS = ['pwd', 'password', 'pass', 'user_pass', 'passwd', 'user_password', 'secret'];
@@ -58,11 +61,11 @@ final class BruteForceAnalyzer implements AnalyzerInterface
         $isLoginEndpoint = $this->isLoginEndpoint($path);
 
         // POST to a login endpoint
-        if ($request->isPost() && $isLoginEndpoint) {
+        if ($request->isPost() && $isLoginEndpoint && !$this->isOtherLoginForm($request)) {
             $findings[] = sprintf('POST to login endpoint: %s', $path);
             $maxScore = max($maxScore, 60);
 
-            $postData = $request->getPostData();
+            $postData = $request->getFlatPost();
 
             // Check for known username/password field combinations
             $username = $this->extractField($postData, self::USERNAME_FIELDS);
@@ -95,20 +98,18 @@ final class BruteForceAnalyzer implements AnalyzerInterface
             }
         }
 
-        // GET to login endpoints can also indicate scanning
+        // Viewing the login page is normal, with redirect_to or action as well.
+        // Credentials in the URL are not.
         if ($request->isGet() && $isLoginEndpoint) {
-            $findings[] = sprintf('Login page probe: %s', $path);
-            $maxScore = max($maxScore, 40);
-
-            // Don't return for simple GETs to login - too common
-            // Only flag if there are additional signals
-            $queryParams = $request->getQueryParams();
-            if (!empty($queryParams)) {
-                $findings[] = 'Login endpoint probed with query parameters';
-                $maxScore = max($maxScore, 50);
-            } else {
-                // Simple GET to login page alone isn't strong enough signal
-                return null;
+            $query = $request->getFlatQuery();
+            if ($this->extractField($query, self::USERNAME_FIELDS) !== null
+                && $this->extractField($query, self::PASSWORD_FIELDS) !== null) {
+                $findings[] = sprintf('Login credentials in the URL: %s', $path);
+                $maxScore = max($maxScore, 60);
+            }
+            if (preg_match('/[\'"<>()]/', $query['action'] ?? '')) {
+                $findings[] = 'Injected characters in the login action';
+                $maxScore = max($maxScore, 60);
             }
         }
 
@@ -122,6 +123,19 @@ final class BruteForceAnalyzer implements AnalyzerInterface
         );
 
         return new DetectionResult([18, 31], $comment, $maxScore, $this->getName());
+    }
+
+    /**
+     * wp-login.php also serves the password reset, registration and protected
+     * post forms. Without a password field they are no login attempt.
+     */
+    private function isOtherLoginForm(Request $request): bool
+    {
+        $action = $request->getQueryParam('action') ?? $request->getPostParam('action') ?? '';
+
+        return preg_match('/\/wp-login\.php/i', $request->getPath()) === 1
+            && in_array(strtolower($action), self::OTHER_WP_ACTIONS, true)
+            && $this->extractField($request->getFlatPost(), self::PASSWORD_FIELDS) === null;
     }
 
     private function isLoginEndpoint(string $path): bool

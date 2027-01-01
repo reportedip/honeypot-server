@@ -8,6 +8,7 @@ use ReportedIp\Honeypot\Core\Request;
 use ReportedIp\Honeypot\Detection\AnalyzerInterface;
 use ReportedIp\Honeypot\Detection\DetectionResult;
 use ReportedIp\Honeypot\Detection\PatternLibrary;
+use ReportedIp\Honeypot\Detection\RequestInput;
 
 /**
  * Detects Cross-Site Scripting (XSS) attempts in URI, query parameters,
@@ -69,24 +70,9 @@ final class XssAnalyzer implements AnalyzerInterface
      */
     private function collectTargets(Request $request): array
     {
-        $targets = [];
-
-        $targets['URI'] = $request->getUri();
-
-        foreach ($request->getQueryParams() as $key => $val) {
-            $targets["query param '{$key}'"] = is_string($val) ? $val : (string) $val;
-        }
-
-        foreach ($request->getPostData() as $key => $val) {
-            $targets["POST field '{$key}'"] = is_string($val) ? $val : (string) $val;
-        }
-
-        $referer = $request->getHeader('Referer');
-        if ($referer !== null) {
-            $targets['Referer header'] = $referer;
-        }
-
-        return $targets;
+        return ['URI' => $request->getUri()]
+            + RequestInput::parameters($request)
+            + RequestInput::headers($request, ['Referer']);
     }
 
     private function deepDecode(string $value, int $depth = 3): string

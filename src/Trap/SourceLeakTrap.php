@@ -195,9 +195,6 @@ final class SourceLeakTrap implements TrapInterface, DatabaseAwareInterface
      */
     private function token(string $type, string $ip, string $path): string
     {
-        if ($this->db !== null) {
-            return (new Honeytoken($this->db))->issue($type, $ip, $path);
-        }
-        return Honeytoken::MARKER . bin2hex(random_bytes(8));
+        return Honeytoken::issueOrRandom($this->db, $type, $ip, $path);
     }
 }

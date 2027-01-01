@@ -113,9 +113,12 @@ class MiscTrap implements TrapInterface, DatabaseAwareInterface
                 break;
         }
 
-        // Spider-trap bait: a Disallow entry no human or well-behaved crawler
-        // will ever fetch. Any request to it is flagged by SpiderTrapAnalyzer.
-        $body .= 'Disallow: ' . SpiderTrap::robotsPath() . "\n";
+        // Spider-trap bait, flagged by SpiderTrapAnalyzer. All of it is disallowed,
+        // also what the sitemap and the home page link to, so that crawlers that
+        // follow the rules never get reported.
+        foreach (SpiderTrap::all() as $bait) {
+            $body .= "Disallow: {$bait}\n";
+        }
 
         $sitemapPath = $profileName === 'wordpress' ? '/wp-sitemap.xml' : '/sitemap.xml';
         $body .= "\nSitemap: {$sitemapPath}\n";

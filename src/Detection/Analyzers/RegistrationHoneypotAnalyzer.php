@@ -84,7 +84,7 @@ final class RegistrationHoneypotAnalyzer implements AnalyzerInterface
             return null;
         }
 
-        $postData = $request->getPostData();
+        $postData = $request->getFlatPost();
         $findings = [];
         $maxScore = 0;
 

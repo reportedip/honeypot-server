@@ -65,11 +65,11 @@ class FakeVulnTrap implements TrapInterface
             return $response;
         }
 
-        // readme.html - WordPress readme showing an older "vulnerable" version
+        // readme.html - WordPress readme with the advertised version
         if ($path === '/readme.html') {
             $response->setStatusCode(200);
             $response->setContentType('text/html; charset=UTF-8');
-            $response->setBody($this->getFakeReadmeHtml());
+            $response->setBody($this->getFakeReadmeHtml($profile->getVersion()));
             return $response;
         }
 
@@ -142,48 +142,22 @@ class FakeVulnTrap implements TrapInterface
             return $notFound->handle($request, $response, $profile);
         }
 
-        // Plugin CSS/JS assets
-        if (preg_match('#^/wp-content/plugins/([\w-]+)/.+\.(css|js)$#i', $path, $m)) {
+        // Everything else below a plugin directory. Unknown slugs get the same 404
+        // as any missing page: scanners ask for an invented one to spot honeypots.
+        if (preg_match('#^/wp-content/plugins/([\w-]+)(?:/(.*))?$#i', $path, $m)) {
             $slug = $m[1];
-            $ext = strtolower($m[2]);
-            if (WordPressPluginRegistry::hasPlugin($slug)) {
-                $response->setStatusCode(200);
-                if ($ext === 'css') {
-                    $response->setContentType('text/css; charset=UTF-8');
-                    $response->setBody(WordPressPluginRegistry::generateMinimalCss($slug) ?? '');
-                } else {
-                    $response->setContentType('application/javascript; charset=UTF-8');
-                    $response->setBody(WordPressPluginRegistry::generateMinimalJs($slug) ?? '');
-                }
-                return $response;
+            if (!WordPressPluginRegistry::hasPlugin($slug)) {
+                return (new NotFoundTrap())->handle($request, $response, $profile);
             }
-        }
-
-        // Plugin directory (known plugins = empty 200, unknown = 403)
-        if (preg_match('#^/wp-content/plugins/([\w-]+)/?$#i', $path, $m)) {
-            if (WordPressPluginRegistry::hasPlugin($m[1])) {
-                $response->setStatusCode(200);
-                $response->setContentType('text/html; charset=UTF-8');
-                $response->setBody('');
-                return $response;
-            }
-            $response->setStatusCode(403);
-            $response->setContentType('text/html; charset=UTF-8');
-            $response->setBody($this->getForbiddenPage());
-            return $response;
-        }
-
-        // Plugin subdirectories (known = 200, unknown = 403)
-        if (preg_match('#^/wp-content/plugins/([\w-]+)/(.+)$#i', $path, $m)) {
-            if (WordPressPluginRegistry::hasPlugin($m[1])) {
-                $response->setStatusCode(200);
-                $response->setContentType('text/html; charset=UTF-8');
-                $response->setBody('');
-                return $response;
-            }
-            $response->setStatusCode(403);
-            $response->setContentType('text/html; charset=UTF-8');
-            $response->setBody($this->getForbiddenPage());
+            [$contentType, $body] = match (true) {
+                ($m[2] ?? '') === $slug . '.php'        => ['text/plain', WordPressPluginRegistry::generateMainFileHeader($slug)],
+                str_ends_with(strtolower($path), '.css') => ['text/css', WordPressPluginRegistry::generateMinimalCss($slug)],
+                str_ends_with(strtolower($path), '.js')  => ['application/javascript', WordPressPluginRegistry::generateMinimalJs($slug)],
+                default                                  => ['text/html', ''],
+            };
+            $response->setStatusCode(200);
+            $response->setContentType($contentType . '; charset=UTF-8');
+            $response->setBody($body ?? '');
             return $response;
         }
 
@@ -211,12 +185,8 @@ class FakeVulnTrap implements TrapInterface
                 $response->setBody($dirResponse['body']);
                 return $response;
             }
-            // Unknown theme
             if (!WordPressThemeRegistry::hasTheme($themeSlug)) {
-                $response->setStatusCode(403);
-                $response->setContentType('text/html; charset=UTF-8');
-                $response->setBody($this->getForbiddenPage());
-                return $response;
+                return (new NotFoundTrap())->handle($request, $response, $profile);
             }
         }
 
@@ -258,11 +228,11 @@ class FakeVulnTrap implements TrapInterface
         Response $response,
         CmsProfile $profile
     ): Response {
-        // CHANGELOG.txt - Shows Drupal 7.58 (Drupalgeddon vulnerable)
-        if ($path === '/CHANGELOG.txt') {
+        // CHANGELOG.txt - scanners take the version from the first line
+        if ($path === '/CHANGELOG.txt' || $path === '/core/CHANGELOG.txt') {
             $response->setStatusCode(200);
             $response->setContentType('text/plain; charset=UTF-8');
-            $response->setBody($this->getFakeDrupalChangelog());
+            $response->setBody($this->getFakeDrupalChangelog($profile->getVersion()));
             return $response;
         }
 
@@ -319,7 +289,7 @@ class FakeVulnTrap implements TrapInterface
         if ($path === '/administrator/manifests/files/joomla.xml') {
             $response->setStatusCode(200);
             $response->setContentType('application/xml; charset=UTF-8');
-            $response->setBody($this->getFakeJoomlaManifest());
+            $response->setBody($this->getFakeJoomlaManifest($profile->getVersion()));
             return $response;
         }
 
@@ -429,9 +399,9 @@ require_once ABSPATH . 'wp-settings.php';
 PHP;
     }
 
-    private function getFakeReadmeHtml(): string
+    private function getFakeReadmeHtml(string $version): string
     {
-        return <<<'HTML'
+        return <<<HTML
 <!DOCTYPE html>
 <html>
 <head>
@@ -442,7 +412,7 @@ PHP;
 <body>
 <h1><img src="/wp-admin/images/wordpress-logo.png" alt="WordPress" width="140"> WordPress</h1>
 <p>Semantic Personal Publishing Platform</p>
-<h2>Version 6.4.2</h2>
+<h2>Version {$version}</h2>
 <p>Welcome. WordPress is a very special project to me. Every developer and contributor adds something unique to the mix, and together we create something beautiful that I am proud to be a part of. Thousands of hours have gone into WordPress, and we are dedicated to making it better every day.</p>
 <h2>Installation: Famous 5-minute install</h2>
 <ol>
@@ -559,38 +529,18 @@ HTML;
     // Drupal fake content generators
     // ---------------------------------------------------------------
 
-    private function getFakeDrupalChangelog(): string
+    private function getFakeDrupalChangelog(string $version): string
     {
-        return <<<'TXT'
+        [$major, $minor, $patch] = array_map('intval', explode('.', $version . '.0.0'));
 
-Drupal 7.58, 2018-03-28
-------------------------
-- Fixed security issues (multiple vulnerabilities). See SA-CORE-2018-002.
+        $changelog = '';
+        for (; $patch >= 0; $patch--) {
+            $heading = "Drupal {$major}.{$minor}.{$patch}";
+            $changelog .= "\n{$heading}\n" . str_repeat('-', strlen($heading)) . "\n"
+                . ($patch === 0 ? "- New minor release.\n" : "- Fixed security issues and bugs.\n");
+        }
 
-Drupal 7.57, 2018-02-21
-------------------------
-- Fixed security issues (multiple vulnerabilities). See SA-CORE-2018-001.
-
-Drupal 7.56, 2017-06-21
-------------------------
-- Fixed security issues (access bypass). See SA-CORE-2017-003.
-
-Drupal 7.54, 2017-02-01
-------------------------
-- Fixed security issues (multiple vulnerabilities). See SA-CORE-2017-001.
-
-Drupal 7.53, 2016-12-07
-------------------------
-- Fixed a regression introduced in Drupal 7.52.
-
-Drupal 7.52, 2016-11-16
-------------------------
-- Fixed security issues (multiple vulnerabilities). See SA-CORE-2016-005.
-
-Drupal 7.51, 2016-10-05
-------------------------
-- Fixed a regression that caused issues with certain contributed modules.
-TXT;
+        return $changelog;
     }
 
     private function getDrupalForbidden(): string
@@ -636,19 +586,20 @@ HTML;
     // Joomla fake content generators
     // ---------------------------------------------------------------
 
-    private function getFakeJoomlaManifest(): string
+    private function getFakeJoomlaManifest(string $version): string
     {
-        return <<<'XML'
+        $branch = implode('.', array_slice(explode('.', $version), 0, 2));
+
+        return <<<XML
 <?xml version="1.0" encoding="UTF-8"?>
-<extension version="4.4" type="file" method="upgrade">
+<extension version="{$branch}" type="file" method="upgrade">
     <name>files_joomla</name>
     <author>Joomla! Project</author>
-    <copyright>(C) 2005 - 2024 Open Source Matters. All rights reserved</copyright>
+    <copyright>(C) 2019 Open Source Matters, Inc.</copyright>
     <license>GNU General Public License version 2 or later; see LICENSE.txt</license>
     <authorEmail>admin@joomla.org</authorEmail>
     <authorUrl>www.joomla.org</authorUrl>
-    <version>4.4.2</version>
-    <creationDate>2024-01</creationDate>
+    <version>{$version}</version>
     <description>FILES_JOOMLA_XML_DESCRIPTION</description>
     <scriptfile>administrator/components/com_admin/script.php</scriptfile>
     <update>

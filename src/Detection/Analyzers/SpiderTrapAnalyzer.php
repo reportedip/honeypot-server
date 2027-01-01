@@ -12,10 +12,10 @@ use ReportedIp\Honeypot\Detection\SpiderTrap;
 /**
  * Detects hits on the spider-trap bait paths.
  *
- * The bait paths only appear in robots.txt (as Disallow), the sitemap, and a
- * hidden home-page link. Requesting one means the client harvested robots.txt
- * or scraped every link on the page — an automated crawler, not a human — so
- * the detection carries almost no false-positive risk.
+ * Every bait path is disallowed in robots.txt; some are also listed in the
+ * sitemap or behind a hidden home-page link. Requesting one means the client
+ * ignores robots.txt or harvested it for targets. Humans do not see the links
+ * and crawlers that follow the rules stay away.
  */
 final class SpiderTrapAnalyzer implements AnalyzerInterface
 {
@@ -31,7 +31,7 @@ final class SpiderTrapAnalyzer implements AnalyzerInterface
         }
 
         $comment = sprintf(
-            'Spider trap: request for a hidden bait path advertised only in robots.txt/sitemap (path: %s)',
+            'Spider trap: request for a hidden bait path that robots.txt disallows (path: %s)',
             substr($request->getPath(), 0, 200)
         );
 

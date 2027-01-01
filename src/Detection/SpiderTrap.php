@@ -7,12 +7,10 @@ namespace ReportedIp\Honeypot\Detection;
 /**
  * Honeytoken paths for the spider trap.
  *
- * These paths are advertised only where an automated client would find them:
- * as Disallow entries in robots.txt, as a low-priority entry in the sitemap,
- * and as a hidden (display:none) link on the home page. No human browsing the
- * site and no well-behaved search engine will ever request them, so any hit is
- * a bot that harvests robots.txt / scrapes every link — reported with
- * near-zero false positives.
+ * robots.txt disallows all of them. One is mentioned nowhere else, one is a
+ * low-priority entry in the sitemap and one a hidden (display:none) link on the
+ * home page. Humans never see them and crawlers that respect robots.txt stay
+ * away, so a hit is a bot that ignores the rules or mines them for targets.
  */
 final class SpiderTrap
 {

@@ -59,7 +59,9 @@ class AdminTrap implements TrapInterface, DatabaseAwareInterface
 
         // Authenticated (fake) session: capture plugin/theme upload payloads.
         if ($request->isPost() && $this->isUploadRequest($request)) {
-            $this->captureUpload($request);
+            if ($this->db !== null) {
+                self::captureUpload($this->db, $request, 'admin_upload');
+            }
             $response->setStatusCode(200);
             $response->setContentType('text/html; charset=UTF-8');
             $response->setHeader('X-Robots-Tag', 'noindex, nofollow');
@@ -95,49 +97,30 @@ class AdminTrap implements TrapInterface, DatabaseAwareInterface
         }
 
         // Multipart upload with attached files.
-        return isset($_FILES) && is_array($_FILES) && $_FILES !== [];
+        return $request->getFiles() !== [];
     }
 
     /**
-     * Persist uploaded file contents (multipart) and the raw body for intel.
+     * Persist uploaded file contents (multipart) or the raw body for intel.
      */
-    private function captureUpload(Request $request): void
+    public static function captureUpload(Database $db, Request $request, string $type): void
     {
-        if ($this->db === null) {
-            return;
-        }
-
-        $capture = new PayloadCapture($this->db);
+        $capture = new PayloadCapture($db);
         $captured = false;
 
-        if (isset($_FILES) && is_array($_FILES)) {
-            foreach ($_FILES as $file) {
-                if (!is_array($file) || !isset($file['tmp_name'])) {
-                    continue;
-                }
-                $tmp = (string) $file['tmp_name'];
-                if ($tmp === '' || !is_readable($tmp)) {
-                    continue;
-                }
-                $content = (string) @file_get_contents($tmp);
-                if ($content === '') {
-                    continue;
-                }
-                $capture->store(
-                    $request,
-                    'admin_upload',
-                    $content,
-                    (string) ($file['name'] ?? ''),
-                    (string) ($file['type'] ?? '')
-                );
-                $captured = true;
+        foreach ($request->getFiles() as $file) {
+            $content = $file['tmp_name'] === '' ? '' : (string) @file_get_contents($file['tmp_name']);
+            if ($content === '') {
+                continue;
             }
+            $capture->store($request, $type, $content, $file['name'], $file['type']);
+            $captured = true;
         }
 
         // Fall back to the raw body (e.g. base64 / raw-POST uploads).
         $body = $request->getBody();
         if (!$captured && $body !== '') {
-            $capture->store($request, 'admin_upload_body', $body, basename($request->getPath()));
+            $capture->store($request, $type . '_body', $body, basename($request->getPath()));
         }
     }
 

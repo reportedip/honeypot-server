@@ -64,15 +64,22 @@ final class PathScanningAnalyzer implements AnalyzerInterface
 
         // Check for common scanner / admin panel paths
         $scannerPaths = [
-            '/\/(admin|administrator|manager|panel|console|dashboard|backend)\/?$/i' => ['Admin panel probe', 45],
-            '/\/(login|signin|auth|authenticate)\/?$/i' => ['Authentication endpoint probe', 40],
+            // Archives such as /category/dashboard/ or /author/admin/ and the login
+            // page of Drupal are ordinary pages.
+            '/^(?!\/(?:author|category|tag|user|\d{4})\/).*\/(admin|administrator|manager|panel|console|dashboard|backend)\/?$/i'
+                => ['Admin panel probe', 45],
+            '/^(?!\/(?:author|category|tag|user|\d{4})\/).*\/(login|signin|auth|authenticate)\/?$/i'
+                => ['Authentication endpoint probe', 40],
             '/\/(phpmyadmin|pma|myadmin|mysqladmin|dbadmin|adminer)\/?/i' => ['Database admin panel probe', 65],
             '/\/(cgi-bin|cgi)\//i' => ['CGI directory probe', 50],
             '/\/(wp-admin|wp-includes)\/?/i' => ['WordPress admin probe', 45],
             '/\/(xmlrpc\.php|wp-cron\.php)$/i' => ['WordPress system file probe', 50],
             '/\/server-(status|info)$/i' => ['Server status page probe', 55],
-            '/\/(\.well-known|crossdomain\.xml|clientaccesspolicy\.xml)/i' => ['Policy file probe', 40],
-            '/\/(actuator|health|metrics|prometheus)\/?/i' => ['Application monitoring endpoint probe', 55],
+            // security.txt, ACME and app links live under .well-known, scripts do not.
+            '/\/\.well-known\/.*\.(?:php\d?|phtml|phar|aspx?|jsp|cgi|pl|sh)$/i' => ['Script under .well-known', 65],
+            '/\/(crossdomain\.xml|clientaccesspolicy\.xml)$/i' => ['Policy file probe', 40],
+            '/\/actuator(\/|$)|^\/(?:api\/(?:v\d\/)?|minio\/)?(healthz?|healthcheck|metrics|prometheus)(\/|$)/i'
+                => ['Application monitoring endpoint probe', 55],
             '/\/(api|v1|v2|v3)\/(admin|debug|test)\//i' => ['API admin/debug endpoint probe', 55],
         ];
 
@@ -97,7 +104,7 @@ final class PathScanningAnalyzer implements AnalyzerInterface
         }
 
         // Check for phpinfo/test files
-        if (preg_match('/\/(phpinfo|info|test|pi|i)\.php$/i', $path)) {
+        if (preg_match('/\/(info|test|pi|i)\.php$|\/_?php[_-]?info?(?:\.view)?(?:\.\w+)?\/?$/i', $path)) {
             $findings[] = 'PHP info/test file probe';
             $maxScore = max($maxScore, 60);
         }

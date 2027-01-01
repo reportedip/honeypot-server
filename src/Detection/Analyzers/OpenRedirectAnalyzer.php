@@ -34,18 +34,7 @@ final class OpenRedirectAnalyzer implements AnalyzerInterface
         'forward',
         'forward_to',
         'target',
-        'to',
-        'out',
-        'view',
-        'ref',
         'redir',
-    ];
-
-    /** CMS-specific redirect paths. */
-    private const CMS_REDIRECT_PATHS = [
-        '/\/wp-login\.php/i',   // WordPress login redirect_to
-        '/\/user\/login/i',     // Drupal user login
-        '/\/user\/logout/i',    // Drupal user logout
     ];
 
     public function getName(): string
@@ -58,17 +47,13 @@ final class OpenRedirectAnalyzer implements AnalyzerInterface
         $findings = [];
         $maxScore = 0;
 
-        $queryParams = $request->getQueryParams();
-        $postData = $request->getPostData();
-        $path = $request->getPath();
-
-        // Combine query and POST params for analysis
-        $allParams = [];
-        foreach ($queryParams as $key => $val) {
-            $allParams[$key] = is_string($val) ? $val : (string) $val;
-        }
-        foreach ($postData as $key => $val) {
-            $allParams[$key] = is_string($val) ? $val : (string) $val;
+        // Only the URL can be handed to a victim. In a form body the one field that
+        // works is redirect_to of the login form; a comment's "url" is a website.
+        $allParams = $request->getFlatQuery();
+        $isLogin = (bool) preg_match('/\/wp-login\.php/i', $request->getPath());
+        $postedRedirect = $request->getPostParam('redirect_to');
+        if ($isLogin && $postedRedirect !== null) {
+            $allParams += ['redirect_to' => $postedRedirect];
         }
 
         foreach ($allParams as $paramName => $paramValue) {
@@ -76,7 +61,7 @@ final class OpenRedirectAnalyzer implements AnalyzerInterface
                 continue;
             }
 
-            $paramNameLower = strtolower($paramName);
+            $paramNameLower = strtolower((string) $paramName);
             $isRedirectParam = in_array($paramNameLower, self::REDIRECT_PARAMS, true);
 
             if (!$isRedirectParam) {
@@ -92,7 +77,7 @@ final class OpenRedirectAnalyzer implements AnalyzerInterface
                     $paramName,
                     substr($decoded, 0, 100)
                 );
-                $maxScore = max($maxScore, 70);
+                $maxScore = max($maxScore, $isLogin ? 75 : 70);
             }
 
             // Check for JavaScript protocol
@@ -126,36 +111,6 @@ final class OpenRedirectAnalyzer implements AnalyzerInterface
             }
         }
 
-        // WordPress-specific: /wp-login.php?redirect_to=http://evil.com
-        if (preg_match('/\/wp-login\.php/i', $path)) {
-            $redirectTo = $queryParams['redirect_to'] ?? ($postData['redirect_to'] ?? null);
-            if ($redirectTo !== null && is_string($redirectTo) && $redirectTo !== '') {
-                $decodedRedirect = $this->deepDecode($redirectTo);
-                if ($this->containsExternalUrl($decodedRedirect, $request)) {
-                    $findings[] = sprintf(
-                        'WordPress login redirect to external URL: %s',
-                        substr($decodedRedirect, 0, 100)
-                    );
-                    $maxScore = max($maxScore, 75);
-                }
-            }
-        }
-
-        // Drupal-specific: ?destination=http://evil.com
-        $destination = $queryParams['destination'] ?? ($postData['destination'] ?? null);
-        if ($destination !== null && is_string($destination) && $destination !== '') {
-            $decodedDest = $this->deepDecode($destination);
-            if ($this->containsExternalUrl($decodedDest, $request) ||
-                preg_match('/^\s*javascript\s*:/i', $decodedDest) ||
-                preg_match('/^\s*data\s*:/i', $decodedDest)) {
-                $findings[] = sprintf(
-                    'Drupal destination redirect abuse: %s',
-                    substr($decodedDest, 0, 100)
-                );
-                $maxScore = max($maxScore, 70);
-            }
-        }
-
         if (empty($findings)) {
             return null;
         }
@@ -165,7 +120,7 @@ final class OpenRedirectAnalyzer implements AnalyzerInterface
             implode('; ', array_slice($findings, 0, 3))
         );
 
-        return new DetectionResult([50, 7, 21], $comment, $maxScore, $this->getName());
+        return new DetectionResult([50, 21], $comment, $maxScore, $this->getName());
     }
 
     /**

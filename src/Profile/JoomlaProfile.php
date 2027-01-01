@@ -7,7 +7,7 @@ namespace ReportedIp\Honeypot\Profile;
 /**
  * Joomla CMS profile.
  *
- * Emulates Joomla 4.4.2 URL structure, headers, and behaviour.
+ * Emulates the Joomla URL structure, headers, and behaviour.
  */
 class JoomlaProfile extends CmsProfile
 {
@@ -27,14 +27,14 @@ class JoomlaProfile extends CmsProfile
     public function getDefaultHeaders(): array
     {
         return [
-            'X-Content-Encoded-By' => 'Joomla! 4.4',
+            'X-Content-Encoded-By' => 'Joomla! ' . implode('.', array_slice(explode('.', CmsVersion::JOOMLA), 0, 2)),
             'X-Powered-By'         => 'PHP/8.2.14',
         ];
     }
 
     public function getVersion(): string
     {
-        return '4.4.2';
+        return CmsVersion::JOOMLA;
     }
 
     /**
@@ -43,7 +43,6 @@ class JoomlaProfile extends CmsProfile
     public function getVulnerabilityPaths(): array
     {
         return [
-            '/administrator/manifests/files/joomla.xml',
             '/configuration.php.bak',
             '/components/com_fabrik/',
             '/components/com_fields/',
@@ -59,6 +58,11 @@ class JoomlaProfile extends CmsProfile
 
     public function matchRoute(string $path, string $method, array $queryParams = []): string
     {
+        // Version manifest, below /administrator/ but readable without login
+        if ($path === '/administrator/manifests/files/joomla.xml') {
+            return 'vuln';
+        }
+
         // Administrator login / admin area
         if ($path === '/administrator' || str_starts_with($path, '/administrator/')) {
             // Joomla admin login is the admin area entry point

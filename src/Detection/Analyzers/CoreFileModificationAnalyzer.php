@@ -144,11 +144,10 @@ final class CoreFileModificationAnalyzer implements AnalyzerInterface
             // Joomla: POST to administrator with com_installer
             $uri = strtolower($request->getUri());
             if (preg_match('/\/administrator\/index\.php/i', $pathLower)) {
-                $postData = $request->getPostData();
-                $option = $postData['option'] ?? '';
+                $option = $request->getPostParam('option') ?? '';
                 $queryOption = $request->getQueryParam('option') ?? '';
 
-                if (strtolower((string) $option) === 'com_installer' || strtolower((string) $queryOption) === 'com_installer') {
+                if (strtolower($option) === 'com_installer' || strtolower($queryOption) === 'com_installer') {
                     $findings[] = 'Joomla extension installation attempt (com_installer)';
                     $maxScore = max($maxScore, 75);
                 }

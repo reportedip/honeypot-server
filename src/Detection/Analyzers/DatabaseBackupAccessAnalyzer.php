@@ -133,6 +133,15 @@ final class DatabaseBackupAccessAnalyzer implements AnalyzerInterface
             $maxScore = max($maxScore, 80);
         }
 
+        // Check for the directories backup and export plugins write to
+        if (preg_match(
+            '#/wp-content/(?:uploads/)?(?:updraft|ai1wm-backups|wpvividbackups|backup-db|backupbuddy_backups|webtoffee_export)/?$#',
+            $path
+        )) {
+            $findings[] = 'Backup plugin directory probe';
+            $maxScore = max($maxScore, 65);
+        }
+
         // Check for common database dump path patterns
         if (preg_match('/\/(db|database|sql)[_\-]?(backup|dump|export)/i', $path)) {
             $findings[] = 'Database dump path pattern detected';

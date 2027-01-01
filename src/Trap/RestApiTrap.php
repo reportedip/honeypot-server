@@ -6,7 +6,10 @@ namespace ReportedIp\Honeypot\Trap;
 
 use ReportedIp\Honeypot\Core\Request;
 use ReportedIp\Honeypot\Core\Response;
+use ReportedIp\Honeypot\Detection\Honeytoken;
+use ReportedIp\Honeypot\Persistence\Database;
 use ReportedIp\Honeypot\Profile\CmsProfile;
+use ReportedIp\Honeypot\Trap\Data\WordPressPluginRegistry;
 
 /**
  * REST API endpoint trap.
@@ -14,8 +17,15 @@ use ReportedIp\Honeypot\Profile\CmsProfile;
  * Handles /wp-json/ (WordPress), /jsonapi/ (Drupal), and /api/ (Joomla)
  * with convincing JSON responses including fake user enumeration data.
  */
-class RestApiTrap implements TrapInterface
+class RestApiTrap implements TrapInterface, DatabaseAwareInterface
 {
+    private ?Database $db = null;
+
+    public function setDatabase(Database $db): void
+    {
+        $this->db = $db;
+    }
+
     public function getName(): string
     {
         return 'rest_api';
@@ -54,6 +64,10 @@ class RestApiTrap implements TrapInterface
         $data = $profile->getTemplateData();
         $siteUrl = $data['site_url'] ?: '';
 
+        // /?rest_route=/wp/v2/users is the same as /wp-json/wp/v2/users
+        $path = '/wp-json/' . ltrim($request->getQueryParam('rest_route') ?? substr($path, strlen('/wp-json')), '/');
+        $namespaces = ['oembed/1.0', ...WordPressPluginRegistry::getRestNamespaces(), 'wp/v2', 'wp-site-health/v1'];
+
         // /wp-json/wp/v2/users - Fake user enumeration (the honeypot lure)
         if (str_starts_with($path, '/wp-json/wp/v2/users')) {
             $response->json([
@@ -64,11 +78,6 @@ class RestApiTrap implements TrapInterface
                     'description' => '',
                     'link'        => $siteUrl . '/author/admin/',
                     'slug'        => 'admin',
-                    'avatar_urls' => [
-                        '24'  => 'https://secure.gravatar.com/avatar/?s=24&d=mm&r=g',
-                        '48'  => 'https://secure.gravatar.com/avatar/?s=48&d=mm&r=g',
-                        '96'  => 'https://secure.gravatar.com/avatar/?s=96&d=mm&r=g',
-                    ],
                     'meta'  => [],
                     '_links' => [
                         'self'       => [['href' => $siteUrl . '/wp-json/wp/v2/users/1']],
@@ -82,11 +91,6 @@ class RestApiTrap implements TrapInterface
                     'description' => '',
                     'link'        => $siteUrl . '/author/editor/',
                     'slug'        => 'editor',
-                    'avatar_urls' => [
-                        '24'  => 'https://secure.gravatar.com/avatar/?s=24&d=mm&r=g',
-                        '48'  => 'https://secure.gravatar.com/avatar/?s=48&d=mm&r=g',
-                        '96'  => 'https://secure.gravatar.com/avatar/?s=96&d=mm&r=g',
-                    ],
                     'meta'  => [],
                     '_links' => [
                         'self'       => [['href' => $siteUrl . '/wp-json/wp/v2/users/2']],
@@ -141,6 +145,10 @@ class RestApiTrap implements TrapInterface
             return $response;
         }
 
+        if ($path !== '/wp-json/') {
+            return $this->serveWordPressRoute($path, $namespaces, $response);
+        }
+
         // /wp-json/ - API index
         $response->json([
             'name'            => $data['site_name'],
@@ -149,7 +157,7 @@ class RestApiTrap implements TrapInterface
             'home'            => $siteUrl,
             'gmt_offset'      => '0',
             'timezone_string' => 'UTC',
-            'namespaces'      => ['oembed/1.0', 'wp/v2', 'wp-site-health/v1'],
+            'namespaces'      => $namespaces,
             'authentication'  => [],
             'routes'          => [
                 '/wp/v2'               => ['namespace' => 'wp/v2', 'methods' => ['GET']],
@@ -174,6 +182,41 @@ class RestApiTrap implements TrapInterface
         ]);
 
         return $response;
+    }
+
+    /**
+     * Routes without content of their own: an index for a namespace, a refusal
+     * below it, and the WordPress 404 for everything that is not registered.
+     *
+     * @param list<string> $namespaces
+     */
+    private function serveWordPressRoute(string $path, array $namespaces, Response $response): Response
+    {
+        $route = trim(substr($path, strlen('/wp-json/')), '/');
+        $namespace = implode('/', array_slice(explode('/', $route), 0, 2));
+
+        if (!in_array($namespace, $namespaces, true)) {
+            return $response->json([
+                'code'    => 'rest_no_route',
+                'message' => 'No route was found matching the URL and request method.',
+                'data'    => ['status' => 404],
+            ], 404);
+        }
+        if ($route === $namespace) {
+            return $response->json([
+                'namespace' => $namespace,
+                'routes'    => ['/' . $namespace => ['namespace' => $namespace, 'methods' => ['GET']]],
+            ]);
+        }
+        if (preg_match('#^wp/v2/(?:pages|media|types|statuses|taxonomies|categories|tags|comments|search)\b#', $route) === 1) {
+            return $response->json([]);
+        }
+
+        return $response->json([
+            'code'    => 'rest_forbidden',
+            'message' => 'Sorry, you are not allowed to do that.',
+            'data'    => ['status' => 401],
+        ], 401);
     }
 
     /**
@@ -260,6 +303,34 @@ class RestApiTrap implements TrapInterface
     ): Response {
         $data = $profile->getTemplateData();
         $siteUrl = $data['site_url'] ?: '';
+
+        // The Joomla API is called as /api/index.php/v1/...
+        $path = str_replace('/api/index.php/', '/api/', $path);
+
+        // ?public=true once opened the configuration to everyone. The password is a honeytoken.
+        if (str_starts_with($path, '/api/v1/config/application') && $request->getQueryParam('public') !== null) {
+            $settings = [
+                'dbtype'   => 'mysqli',
+                'host'     => 'localhost',
+                'user'     => 'joomla_prod',
+                'password' => Honeytoken::issueOrRandom($this->db, 'db_password', $request->getIp(), $path),
+                'db'       => 'joomla_production',
+                'dbprefix' => 'jml_',
+            ];
+            return $response->json([
+                'links' => ['self' => $siteUrl . '/api/index.php/v1/config/application?public=true'],
+                'data'  => array_map(
+                    static fn (string $name, string $value): array => [
+                        'type'       => 'application',
+                        'id'         => '224',
+                        'attributes' => [$name => $value, 'id' => 224],
+                    ],
+                    array_keys($settings),
+                    $settings
+                ),
+                'meta'  => ['total-pages' => 1],
+            ]);
+        }
 
         // /api/v1/users - User listing (requires auth in real Joomla)
         if (str_starts_with($path, '/api/v1/users') || str_starts_with($path, '/api/users')) {

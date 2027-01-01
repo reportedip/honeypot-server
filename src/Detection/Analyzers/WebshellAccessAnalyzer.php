@@ -44,6 +44,11 @@ final class WebshellAccessAnalyzer implements AnalyzerInterface
             }
         }
 
+        if ($findings === [] && preg_match('#/alfa_data(?:/|$)#', $path)) {
+            $findings[] = 'Working directory of the ALFA webshell';
+            $score = 85;
+        }
+
         // Executable dropped into an uploads/media directory — classic post-upload check.
         if ($findings === [] && preg_match(
             '#/(wp-content/uploads|uploads|images|media|files|tmp|cache)/.*\.(php\d?|phtml|phar|pht|asp|aspx|jsp|jspx|cgi)$#i',

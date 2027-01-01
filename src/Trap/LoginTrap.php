@@ -57,8 +57,7 @@ class LoginTrap implements TrapInterface
             // Simulate authentication delay (100-500ms)
             usleep(random_int(100000, 500000));
 
-            $postData = $request->getPostData();
-            $username = $this->extractUsername($postData, $profile->getName());
+            $username = $this->extractUsername($request, $profile->getName());
 
             // Occasionally "accept" the login for a known username and hand the
             // attacker a fake, inert admin session (sticky admin).
@@ -236,7 +235,7 @@ HTML;
     /**
      * Extract the submitted username using CMS-specific field names.
      */
-    private function extractUsername(array $postData, string $cms): string
+    private function extractUsername(Request $request, string $cms): string
     {
         $field = match ($cms) {
             'wordpress' => 'log',
@@ -245,6 +244,6 @@ HTML;
             default     => 'username',
         };
 
-        return (string) ($postData[$field] ?? '');
+        return $request->getPostParam($field) ?? '';
     }
 }

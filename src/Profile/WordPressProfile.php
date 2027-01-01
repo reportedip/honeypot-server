@@ -7,7 +7,7 @@ namespace ReportedIp\Honeypot\Profile;
 /**
  * WordPress CMS profile.
  *
- * Emulates WordPress 6.4.2 URL structure, headers, and behaviour.
+ * Emulates the WordPress URL structure, headers, and behaviour.
  */
 class WordPressProfile extends CmsProfile
 {
@@ -38,7 +38,7 @@ class WordPressProfile extends CmsProfile
 
     public function getVersion(): string
     {
-        return '6.4.2';
+        return CmsVersion::WORDPRESS;
     }
 
     /**
@@ -99,6 +99,11 @@ class WordPressProfile extends CmsProfile
         }
         if (preg_match('#^/wp-includes/(js|css)/.+\.(js|css)$#', $path)) {
             return 'misc';
+        }
+
+        // Scripts and styles of plugins and themes show the version
+        if (preg_match('#^/wp-content/(plugins|themes)/[\w-]+/(.+/)?[^/]+\.(css|js)$#i', $path)) {
+            return 'vuln';
         }
 
         // Static assets in themes, plugins and uploads (CSS, JS, images, fonts)

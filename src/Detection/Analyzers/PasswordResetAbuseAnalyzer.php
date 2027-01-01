@@ -12,19 +12,12 @@ use ReportedIp\Honeypot\Detection\PatternLibrary;
 /**
  * Detects password reset abuse attempts.
  *
- * Checks for requests to password reset endpoints across WordPress, Drupal,
- * and Joomla. Detects common username targeting, Host header injection in
- * password resets, and multiple password reset indicators in a single request.
+ * Looks at submitted password reset forms of WordPress, Drupal and Joomla and
+ * reports common username targeting and Host header injection. A plain reset
+ * request is not an attack.
  */
 final class PasswordResetAbuseAnalyzer implements AnalyzerInterface
 {
-    /** Password reset endpoint patterns for various CMS platforms. */
-    private const RESET_PATHS = [
-        'wordpress' => '/\/wp-login\.php/i',
-        'drupal'    => '/\/user\/password\/?$/i',
-        'joomla'    => '/\/\?option=com_users&task=user\.remind/i',
-    ];
-
     /** WordPress password reset action values. */
     private const WP_RESET_ACTIONS = ['lostpassword', 'retrievepassword', 'resetpass', 'rp'];
 
@@ -38,74 +31,19 @@ final class PasswordResetAbuseAnalyzer implements AnalyzerInterface
 
     public function analyze(Request $request): ?DetectionResult
     {
-        $findings = [];
-        $maxScore = 0;
-
-        $path = $request->getPath();
-        $uri = $request->getUri();
-        $queryParams = $request->getQueryParams();
-        $postData = $request->getPostData();
-
-        $isPasswordResetRequest = false;
-
-        // WordPress: /wp-login.php?action=lostpassword
-        if (preg_match(self::RESET_PATHS['wordpress'], $path)) {
-            $action = $queryParams['action'] ?? null;
-            if ($action !== null && in_array(strtolower($action), self::WP_RESET_ACTIONS, true)) {
-                $isPasswordResetRequest = true;
-                $findings[] = sprintf('WordPress password reset request (action=%s)', $action);
-                $maxScore = max($maxScore, 50);
-            }
-
-            // POST to wp-login.php with lostpassword action
-            if ($request->isPost()) {
-                $postAction = $postData['action'] ?? null;
-                if (is_string($postAction) && in_array(strtolower($postAction), self::WP_RESET_ACTIONS, true)) {
-                    $isPasswordResetRequest = true;
-                    $findings[] = 'WordPress password reset POST submission';
-                    $maxScore = max($maxScore, 55);
-                }
-            }
-        }
-
-        // Drupal: POST to /user/password
-        if (preg_match(self::RESET_PATHS['drupal'], $path)) {
-            $isPasswordResetRequest = true;
-            $findings[] = 'Drupal password reset endpoint accessed';
-            $maxScore = max($maxScore, 50);
-
-            if ($request->isPost()) {
-                $findings[] = 'Drupal password reset POST submission';
-                $maxScore = max($maxScore, 55);
-            }
-        }
-
-        // Joomla: ?option=com_users&task=user.remind
-        if (preg_match('/option=com_users/i', $uri) && preg_match('/task=user\.remind/i', $uri)) {
-            $isPasswordResetRequest = true;
-            $findings[] = 'Joomla password reset endpoint accessed';
-            $maxScore = max($maxScore, 50);
-
-            if ($request->isPost()) {
-                $findings[] = 'Joomla password reset POST submission';
-                $maxScore = max($maxScore, 55);
-            }
-        }
-
-        if (!$isPasswordResetRequest) {
+        // Opening the form, or asking for a mail once, is what users do.
+        $target = $request->isPost() ? $this->resetTarget($request) : null;
+        if ($target === null) {
             return null;
         }
 
-        // Check for common usernames in POST data
-        if ($request->isPost()) {
-            $submittedUsername = $this->extractUsername($postData);
-            if ($submittedUsername !== null) {
-                $commonUsernames = PatternLibrary::commonUsernames();
-                if (in_array(strtolower($submittedUsername), $commonUsernames, true)) {
-                    $findings[] = sprintf('Password reset for common username: %s', $submittedUsername);
-                    $maxScore = max($maxScore, 65);
-                }
-            }
+        $findings = [];
+        $maxScore = 0;
+
+        $username = $this->extractUsername($request->getFlatPost());
+        if ($username !== null && in_array(strtolower($username), PatternLibrary::commonUsernames(), true)) {
+            $findings[] = sprintf('Password reset for common username: %s', $username);
+            $maxScore = max($maxScore, 65);
         }
 
         // Host header injection detection
@@ -129,14 +67,10 @@ final class PasswordResetAbuseAnalyzer implements AnalyzerInterface
 
         // X-Forwarded-Host injection (commonly used for Host header injection)
         $xForwardedHost = $request->getHeader('X-Forwarded-Host');
-        if ($xForwardedHost !== null && $xForwardedHost !== '') {
+        if ($xForwardedHost !== null && $xForwardedHost !== ''
+            && strcasecmp(trim($xForwardedHost), (string) $hostHeader) !== 0) {
             $findings[] = sprintf('X-Forwarded-Host present in password reset: %s', substr($xForwardedHost, 0, 80));
             $maxScore = max($maxScore, 65);
-        }
-
-        // Multiple password reset indicators
-        if (count($findings) >= 3) {
-            $maxScore = max($maxScore, 70);
         }
 
         if (empty($findings)) {
@@ -144,11 +78,33 @@ final class PasswordResetAbuseAnalyzer implements AnalyzerInterface
         }
 
         $comment = sprintf(
-            'Password reset abuse detected: %s',
+            'Password reset abuse detected (%s): %s',
+            $target,
             implode('; ', array_slice($findings, 0, 3))
         );
 
         return new DetectionResult([18, 15], $comment, $maxScore, $this->getName());
+    }
+
+    /**
+     * Name of the CMS whose password reset form this request submits, or null.
+     */
+    private function resetTarget(Request $request): ?string
+    {
+        $action = $request->getPostParam('action') ?? $request->getQueryParam('action') ?? '';
+        if (preg_match('/\/wp-login\.php/i', $request->getPath())
+            && in_array(strtolower($action), self::WP_RESET_ACTIONS, true)) {
+            return 'WordPress';
+        }
+        if (preg_match('/\/user\/password\/?$/i', $request->getPath())) {
+            return 'Drupal';
+        }
+        if (preg_match('/option=com_users/i', $request->getUri())
+            && preg_match('/task=(?:user\.remind|reset\.request)/i', $request->getUri())) {
+            return 'Joomla';
+        }
+
+        return null;
     }
 
     /**

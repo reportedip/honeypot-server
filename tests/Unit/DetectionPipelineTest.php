@@ -9,10 +9,10 @@ use ReportedIp\Honeypot\Tests\TestCase;
 
 final class DetectionPipelineTest extends TestCase
 {
-    public function testCreateDefaultLoads40Analyzers(): void
+    public function testCreateDefaultLoads41Analyzers(): void
     {
         $pipeline = DetectionPipeline::createDefault();
-        $this->t->assertEquals(40, $pipeline->getAnalyzerCount());
+        $this->t->assertEquals(41, $pipeline->getAnalyzerCount());
     }
 
     public function testEmptyPipelineReturnsNoResults(): void
@@ -85,5 +85,32 @@ final class DetectionPipelineTest extends TestCase
 
         $pipeline->addAnalyzer(new \ReportedIp\Honeypot\Detection\Analyzers\SqlInjectionAnalyzer());
         $this->t->assertEquals(1, $pipeline->getAnalyzerCount());
+    }
+
+    public function testFailingAnalyzerIsLogged(): void
+    {
+        $pipeline = new DetectionPipeline();
+        $pipeline->addAnalyzer(new class implements \ReportedIp\Honeypot\Detection\AnalyzerInterface {
+            public function getName(): string
+            {
+                return 'Broken';
+            }
+
+            public function analyze(\ReportedIp\Honeypot\Core\Request $request): ?\ReportedIp\Honeypot\Detection\DetectionResult
+            {
+                throw new \LogicException('no luck');
+            }
+        });
+        $pipeline->addAnalyzer(new \ReportedIp\Honeypot\Detection\Analyzers\SqlInjectionAnalyzer());
+
+        $log = (string) tempnam(sys_get_temp_dir(), 'hp');
+        $previous = ini_set('error_log', $log);
+        $results = $pipeline->analyze($this->createRequest(['uri' => '/?id=1 UNION SELECT 1']));
+        ini_set('error_log', (string) $previous);
+        $message = (string) file_get_contents($log);
+        unlink($log);
+
+        $this->t->assertEquals(1, count($results));
+        $this->t->assertContains('analyzer Broken failed: LogicException: no luck', $message);
     }
 }

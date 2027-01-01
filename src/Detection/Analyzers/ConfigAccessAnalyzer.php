@@ -86,6 +86,16 @@ final class ConfigAccessAnalyzer implements AnalyzerInterface
             }
         }
 
+        if ($findings === []) {
+            foreach (PatternLibrary::leakedConfigPatterns() as $pattern => $description) {
+                if (preg_match($pattern, rawurldecode($path))) {
+                    $findings[] = $description;
+                    $maxScore = 75;
+                    break;
+                }
+            }
+        }
+
         if (empty($findings)) {
             return null;
         }

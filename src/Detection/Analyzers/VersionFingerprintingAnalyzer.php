@@ -26,6 +26,7 @@ final class VersionFingerprintingAnalyzer implements AnalyzerInterface
 
     /** WordPress static asset scanning patterns. */
     private const WP_ASSET_SCANNING_PATHS = [
+        '#/wp-content/(?:(?:plugins|themes)/(?:[^/]+/?)?|mu-plugins/?)$#i' => ['Plugin or theme directory probe', 45],
         '#/wp-includes/js/[^/]+\.js#i' => ['WordPress JS file scanning', 45],
         '#/wp-admin/css/[^/]+\.css#i' => ['WordPress admin CSS scanning', 50],
         '#/wp-admin/js/[^/]+\.js#i' => ['WordPress admin JS scanning', 50],
@@ -73,7 +74,7 @@ final class VersionFingerprintingAnalyzer implements AnalyzerInterface
         $this->checkPathPatterns($path, self::JOOMLA_VERSION_PATHS, $findings, $maxScore);
 
         // Check version parameter probing
-        $this->checkVersionParameter($uri, $findings, $maxScore);
+        $this->checkVersionParameter($uri, $path, $findings, $maxScore);
 
         if (empty($findings)) {
             return null;
@@ -101,16 +102,11 @@ final class VersionFingerprintingAnalyzer implements AnalyzerInterface
         }
     }
 
-    private function checkVersionParameter(string $uri, array &$findings, int &$maxScore): void
+    private function checkVersionParameter(string $uri, string $path, array &$findings, int &$maxScore): void
     {
         // Detect ?v= or ?ver= or ?version= version probing in query string
         if (preg_match('/[?&](v|ver|version)=/i', $uri)) {
             // Only flag if the path looks like a CMS asset, not generic content
-            $path = parse_url($uri, PHP_URL_PATH);
-            if ($path === null || $path === false) {
-                return;
-            }
-
             $cmsAssetPattern = '#/(wp-content|wp-includes|wp-admin|sites|components|modules|libraries)/#i';
             if (preg_match($cmsAssetPattern, $path)) {
                 $findings[] = 'Version parameter probing on CMS asset';

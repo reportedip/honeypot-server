@@ -8,6 +8,7 @@ use ReportedIp\Honeypot\Core\Request;
 use ReportedIp\Honeypot\Detection\AnalyzerInterface;
 use ReportedIp\Honeypot\Detection\DetectionResult;
 use ReportedIp\Honeypot\Detection\PatternLibrary;
+use ReportedIp\Honeypot\Detection\RequestInput;
 
 /**
  * Detects abuse of WordPress AJAX and admin-post endpoints.
@@ -73,10 +74,7 @@ final class AjaxEndpointAbuseAnalyzer implements AnalyzerInterface
         // Determine the action from query params or POST data
         $action = $request->getQueryParam('action');
         if ($action === null || $action === '') {
-            $postData = $request->getPostData();
-            $action = isset($postData['action']) && is_string($postData['action'])
-                ? $postData['action']
-                : null;
+            $action = $request->getPostParam('action');
         }
 
         if ($isAjaxEndpoint) {
@@ -129,14 +127,11 @@ final class AjaxEndpointAbuseAnalyzer implements AnalyzerInterface
             $maxScore = max($maxScore, 55);
 
             // Check POST data for suspicious content
-            $postData = $request->getPostData();
+            $postData = $request->getFlatPost();
             $body = $request->getBody();
 
             if (!empty($postData) || $body !== '') {
-                $allValues = $body;
-                foreach ($postData as $val) {
-                    $allValues .= ' ' . (is_string($val) ? $val : (string) $val);
-                }
+                $allValues = $body . ' ' . implode(' ', $postData);
 
                 $sqlPatterns = PatternLibrary::sqlInjectionPatterns();
                 foreach ($sqlPatterns as $pattern) {
@@ -173,16 +168,10 @@ final class AjaxEndpointAbuseAnalyzer implements AnalyzerInterface
      */
     private function checkSqlInjectionInParams(Request $request, array &$findings, int &$maxScore): void
     {
-        $params = array_merge($request->getQueryParams(), $request->getPostData());
         $sqlPatterns = PatternLibrary::sqlInjectionPatterns();
 
-        foreach ($params as $key => $val) {
-            if ($key === 'action') {
-                continue;
-            }
-
-            $value = is_string($val) ? $val : (string) $val;
-            if ($value === '' || mb_strlen($value) < 4) {
+        foreach (RequestInput::parameters($request) as $label => $value) {
+            if (strlen($value) < 4) {
                 continue;
             }
 
@@ -190,7 +179,7 @@ final class AjaxEndpointAbuseAnalyzer implements AnalyzerInterface
 
             foreach ($sqlPatterns as $pattern) {
                 if (preg_match($pattern, $value) || preg_match($pattern, $decoded)) {
-                    $findings[] = sprintf('SQL injection in AJAX parameter "%s"', $key);
+                    $findings[] = sprintf('SQL injection in AJAX %s', $label);
                     $maxScore = max($maxScore, 80);
                     return;
                 }
