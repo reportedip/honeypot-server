@@ -32,38 +32,82 @@ final class UpdateChecker
      */
     public function maybeCheck(): void
     {
-        $status = $this->loadStatus();
-        $interval = (int) $this->config->get('update_check_interval', self::CHECK_INTERVAL);
-        $lastCheck = (int) ($status['last_check_ts'] ?? 0);
-
-        if ((time() - $lastCheck) < $interval) {
+        if (!$this->isCheckDue($this->loadStatus())) {
             return;
         }
+
+        // Claim the check before asking GitHub, otherwise every request that
+        // arrives during the API call starts its own check and update.
+        $lock = $this->acquireLock();
+        if ($lock === null) {
+            return;
+        }
+        $status = $this->loadStatus();
+        if (!$this->isCheckDue($status)) {
+            return;
+        }
+        $status['last_check_ts'] = time();
+        $this->saveStatus($status);
+        fclose($lock);
 
         $this->forceCheck();
         $this->maybeAutoUpdate();
     }
 
     /**
+     * @param array<string, mixed> $status
+     */
+    private function isCheckDue(array $status): bool
+    {
+        $interval = (int) $this->config->get('update_check_interval', self::CHECK_INTERVAL);
+
+        return (time() - (int) ($status['last_check_ts'] ?? 0)) >= $interval;
+    }
+
+    /**
+     * Take the lock shared by update checks and updates.
+     *
+     * @return resource|null Close the handle to release it; null when another process holds it.
+     */
+    public function acquireLock()
+    {
+        $statusFile = $this->getStatusFilePath();
+        if ($statusFile === null) {
+            return null;
+        }
+
+        // A lock file created by a root cron job is read-only for the web user,
+        // which is enough for flock().
+        $lockFile = dirname($statusFile) . '/update.lock';
+        $handle = @fopen($lockFile, 'c') ?: @fopen($lockFile, 'r');
+        if ($handle === false) {
+            return null;
+        }
+
+        if (!flock($handle, LOCK_EX | LOCK_NB)) {
+            fclose($handle);
+            return null;
+        }
+
+        return $handle;
+    }
+
+    /**
      * Immediately check GitHub for the latest release.
      *
-     * @return array{available: bool, latest_version: string, download_url: string, release_notes: string, published_at: string}
+     * When the check fails, "error" says why and the other fields keep what the
+     * last successful check found.
+     *
+     * @return array{available: bool, latest_version: string, download_url: string, release_notes: string, published_at: string, error: string}
      */
     public function forceCheck(): array
     {
-        $result = [
-            'available' => false,
-            'latest_version' => '',
-            'download_url' => '',
-            'release_notes' => '',
-            'published_at' => '',
-        ];
-
         $repo = (string) $this->config->get('github_repo', self::DEFAULT_REPO);
         $url = sprintf(self::GITHUB_API, $repo);
 
         $status = $this->loadStatus();
-        $etag = $status['etag'] ?? '';
+        // Without a known release a 304 would have nothing to refer to.
+        $etag = ($status['latest_version'] ?? '') !== '' ? (string) ($status['etag'] ?? '') : '';
 
         $headers = [
             'Accept: application/vnd.github+json',
@@ -77,8 +121,7 @@ final class UpdateChecker
 
         $ch = curl_init();
         if ($ch === false) {
-            $this->saveCheckResult($result, $status);
-            return $result;
+            return $this->applyResponse(0, '', '', 'cURL init failed');
         }
 
         $responseHeaders = [];
@@ -106,62 +149,61 @@ final class UpdateChecker
 
         $response = curl_exec($ch);
         $httpCode = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
-        curl_close($ch);
 
-        // 304 Not Modified — use cached data
-        if ($httpCode === 304) {
-            $status['last_check_ts'] = time();
-            $status['last_check_time'] = date('Y-m-d H:i:s');
-            $this->saveStatus($status);
-            $result['available'] = $status['update_available'] ?? false;
-            $result['latest_version'] = $status['latest_version'] ?? '';
-            $result['download_url'] = $status['latest_download_url'] ?? '';
-            $result['release_notes'] = $status['latest_release_notes'] ?? '';
-            $result['published_at'] = $status['latest_published_at'] ?? '';
-            return $result;
+        return $this->applyResponse($httpCode, (string) $response, $responseHeaders['etag'] ?? '', curl_error($ch));
+    }
+
+    /**
+     * Merge a GitHub response into the stored status.
+     *
+     * @return array{available: bool, latest_version: string, download_url: string, release_notes: string, published_at: string, error: string}
+     */
+    private function applyResponse(int $httpCode, string $body, string $etag, string $curlError): array
+    {
+        // Read again: an update may have written to the file during the request.
+        $status = $this->loadStatus();
+        $error = '';
+        $data = $httpCode === 200 ? json_decode($body, true) : null;
+
+        if (is_array($data)) {
+            $downloadUrl = (string) ($data['zipball_url'] ?? '');
+
+            $status['etag'] = $etag;
+            $status['latest_version'] = ltrim((string) ($data['tag_name'] ?? ''), 'vV');
+            $status['latest_download_url'] = $this->isValidDownloadUrl($downloadUrl) ? $downloadUrl : '';
+            $status['latest_release_notes'] = (string) ($data['body'] ?? '');
+            $status['latest_published_at'] = (string) ($data['published_at'] ?? '');
+        } elseif ($httpCode !== 304) {
+            $error = $curlError !== '' ? $curlError : sprintf('GitHub answered with HTTP %d', $httpCode);
         }
 
-        if ($httpCode !== 200 || !is_string($response)) {
-            $this->saveCheckResult($result, $status);
-            return $result;
-        }
-
-        $data = @json_decode($response, true);
-        if (!is_array($data)) {
-            $this->saveCheckResult($result, $status);
-            return $result;
-        }
-
-        $tagName = (string) ($data['tag_name'] ?? '');
-        $latestVersion = ltrim($tagName, 'vV');
+        // An unreachable GitHub must not make a known update disappear, so the
+        // latest_* fields stay and only the comparison is done again.
         $currentVersion = $this->getCurrentVersion();
-        $downloadUrl = (string) ($data['zipball_url'] ?? '');
-        $releaseNotes = (string) ($data['body'] ?? '');
-        $publishedAt = (string) ($data['published_at'] ?? '');
+        $latestVersion = (string) ($status['latest_version'] ?? '');
+        $status['update_available'] = $latestVersion !== '' && $currentVersion !== ''
+            && version_compare($latestVersion, $currentVersion, '>');
+        $status['current_version'] = $currentVersion;
+        $status['last_check_ts'] = time();
+        $status['last_check_time'] = date('Y-m-d H:i:s');
 
-        // Validate download URL — must be HTTPS and from GitHub
-        if ($downloadUrl !== '' && !$this->isValidDownloadUrl($downloadUrl)) {
-            $downloadUrl = '';
+        // Preserve admin panel toggle; only set default if not yet defined
+        $status['auto_update_enabled'] ??= (bool) $this->config->get('auto_update', true);
+
+        $this->saveStatus($status);
+
+        if ($error !== '') {
+            $this->logError('Update check failed: ' . $error);
         }
 
-        $available = $latestVersion !== '' && $currentVersion !== ''
-            && version_compare($latestVersion, $currentVersion, '>');
-
-        $result = [
-            'available' => $available,
+        return [
+            'available' => $status['update_available'],
             'latest_version' => $latestVersion,
-            'download_url' => $downloadUrl,
-            'release_notes' => $releaseNotes,
-            'published_at' => $publishedAt,
+            'download_url' => (string) ($status['latest_download_url'] ?? ''),
+            'release_notes' => (string) ($status['latest_release_notes'] ?? ''),
+            'published_at' => (string) ($status['latest_published_at'] ?? ''),
+            'error' => $error,
         ];
-
-        // Update status with new etag
-        $newEtag = $responseHeaders['etag'] ?? '';
-        $status['etag'] = $newEtag;
-
-        $this->saveCheckResult($result, $status);
-
-        return $result;
     }
 
     /**
@@ -265,7 +307,14 @@ final class UpdateChecker
             return;
         }
 
-        @file_put_contents($file, json_encode($data, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES), LOCK_EX);
+        // Swap the file in one step: a reader that catches it half written would
+        // fall back to the defaults and forget the auto-update setting.
+        $json = (string) json_encode($data, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES);
+        $tmpFile = $file . '.' . bin2hex(random_bytes(4));
+        if (@file_put_contents($tmpFile, $json) !== strlen($json) || !@rename($tmpFile, $file)) {
+            @unlink($tmpFile);
+            @file_put_contents($file, $json, LOCK_EX);
+        }
     }
 
     /**
@@ -303,31 +352,6 @@ final class UpdateChecker
         }
 
         return true;
-    }
-
-    /**
-     * Save check results into the status file.
-     *
-     * @param array{available: bool, latest_version: string, download_url: string, release_notes: string, published_at: string} $result
-     * @param array<string, mixed> $status
-     */
-    private function saveCheckResult(array $result, array $status): void
-    {
-        $status['current_version'] = $this->getCurrentVersion();
-        $status['last_check_ts'] = time();
-        $status['last_check_time'] = date('Y-m-d H:i:s');
-        $status['latest_version'] = $result['latest_version'];
-        $status['latest_download_url'] = $result['download_url'];
-        $status['latest_release_notes'] = $result['release_notes'];
-        $status['latest_published_at'] = $result['published_at'];
-        $status['update_available'] = $result['available'];
-
-        // Preserve admin panel toggle; only set default if not yet defined
-        if (!isset($status['auto_update_enabled'])) {
-            $status['auto_update_enabled'] = (bool) $this->config->get('auto_update', true);
-        }
-
-        $this->saveStatus($status);
     }
 
     /**

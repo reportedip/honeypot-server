@@ -111,7 +111,6 @@ final class UpdateManagerTest extends TestCase
         // Use reflection to test the isProtected method
         $reflection = new \ReflectionClass($manager);
         $method = $reflection->getMethod('isProtected');
-        $method->setAccessible(true);
 
         $this->t->assertTrue($method->invoke($manager, 'config/config.php'), 'config/config.php should be protected');
         $this->t->assertTrue($method->invoke($manager, 'data'), 'data should be protected');
@@ -151,6 +150,134 @@ final class UpdateManagerTest extends TestCase
             str_contains($result['message'], 'not found'),
             'Error message should mention not found'
         );
+    }
+
+    public function testBackupsAreSortedByTimeNotByVersionText(): void
+    {
+        foreach (['1.4.8-1000', '1.4.9-2000', '1.4.10-3000', '1.4.11-4000'] as $name) {
+            mkdir($this->dataDir . '/backups/backup-' . $name);
+        }
+
+        $manager = $this->createManager();
+        $this->t->assertEquals(['1.4.11', '1.4.10', '1.4.9', '1.4.8'], array_column($manager->getBackups(), 'version'));
+
+        $this->call($manager, 'pruneBackups');
+        $this->t->assertEquals(['1.4.11', '1.4.10', '1.4.9'], array_column($manager->getBackups(), 'version'));
+    }
+
+    public function testDamagedArchiveIsRejected(): void
+    {
+        if (!extension_loaded('zip')) {
+            $this->t->skip('ext-zip is not loaded');
+        }
+
+        $zipPath = $this->dataDir . '/release.zip';
+        $zip = new \ZipArchive();
+        $zip->open($zipPath, \ZipArchive::CREATE);
+        $zip->addFromString('repo-abc/VERSION', "9.9.9\n");
+        $zip->addFromString('repo-abc/src/File.php', 'original content');
+        $zip->setCompressionName('repo-abc/src/File.php', \ZipArchive::CM_STORE);
+        $zip->close();
+
+        $manager = $this->createManager();
+        $this->t->assertEquals(
+            ['success' => true, 'error' => ''],
+            $this->call($manager, 'extract', $zipPath, $this->dataDir . '/out')
+        );
+
+        file_put_contents($zipPath, str_replace('original', 'changed!', (string) file_get_contents($zipPath)));
+        $this->t->assertFalse($this->call($manager, 'extract', $zipPath, $this->dataDir . '/out2')['success']);
+    }
+
+    public function testReleaseMustBeCompleteAndMatchTheTag(): void
+    {
+        $manager = $this->createManager();
+        $root = dirname(__DIR__, 2);
+        $version = trim((string) file_get_contents($root . '/VERSION'));
+
+        $this->t->assertEquals('', $this->call($manager, 'checkRelease', $root, $version));
+        $this->t->assertContains('expected version', $this->call($manager, 'checkRelease', $root, '999.0.0'));
+        $this->t->assertContains('missing', $this->call($manager, 'checkRelease', $this->dataDir, $version));
+    }
+
+    public function testReplaceBackupAndRollback(): void
+    {
+        $project = $this->dataDir . '/project';
+        $release = $this->dataDir . '/release';
+        $this->write($project, [
+            'VERSION'           => '1.0.0',
+            'public/index.php'  => 'old',
+            'src/Old.php'       => 'old',
+            'config/config.php' => 'mine',
+        ]);
+        $this->write($release, [
+            'VERSION'           => '1.1.0',
+            'public/index.php'  => 'new',
+            'src/Old.php'       => 'new',
+            'src/New/Class.php' => 'new',
+            'config/config.php' => 'shipped by mistake',
+        ]);
+
+        $manager = $this->createManager();
+        (new \ReflectionProperty($manager, 'projectRoot'))->setValue($manager, $project);
+
+        $backup = $this->call($manager, 'createBackup', '1.0.0');
+        $this->call($manager, 'replaceFiles', $release);
+        $this->t->assertEquals('1.1.0', file_get_contents($project . '/VERSION'));
+        $this->t->assertEquals('new', file_get_contents($project . '/src/New/Class.php'));
+        $this->t->assertEquals('mine', file_get_contents($project . '/config/config.php'));
+        $this->t->assertEmpty(glob($project . '/src/*.new') ?: [], 'No temporary files may remain');
+
+        $this->t->assertTrue($manager->rollback($backup)['success']);
+        $this->t->assertEquals('1.0.0', file_get_contents($project . '/VERSION'));
+        $this->t->assertEquals('old', file_get_contents($project . '/src/Old.php'));
+
+        $status = json_decode((string) file_get_contents($this->dataDir . '/update_status.json'), true);
+        $this->t->assertFalse($status['auto_update_enabled'], 'The release would be installed again at the next check');
+    }
+
+    public function testInterruptedUpdateKeepsTheOldVersionNumber(): void
+    {
+        $project = $this->dataDir . '/project';
+        $release = $this->dataDir . '/release';
+        $this->write($project, ['VERSION' => '1.0.0', 'src/A.php' => 'old']);
+        $this->write($release, ['VERSION' => '1.1.0', 'src/A.php' => 'new', 'src/B.php' => 'new']);
+        mkdir($project . '/src/A.php.new'); // makes copying src/A.php fail
+
+        $manager = $this->createManager();
+        (new \ReflectionProperty($manager, 'projectRoot'))->setValue($manager, $project);
+
+        $message = '';
+        try {
+            $this->call($manager, 'replaceFiles', $release);
+        } catch (\RuntimeException $e) {
+            $message = $e->getMessage();
+        }
+
+        $this->t->assertContains('Failed to copy', $message);
+        $this->t->assertEquals('1.0.0', file_get_contents($project . '/VERSION'));
+        $this->t->assertTrue(is_file($project . '/src/B.php'), 'New files go first');
+    }
+
+    private function createManager(): UpdateManager
+    {
+        return new UpdateManager(new Config(['db_path' => $this->dataDir . '/honeypot.sqlite']));
+    }
+
+    private function call(UpdateManager $manager, string $method, mixed ...$args): mixed
+    {
+        return (new \ReflectionMethod($manager, $method))->invoke($manager, ...$args);
+    }
+
+    /**
+     * @param array<string, string> $files
+     */
+    private function write(string $root, array $files): void
+    {
+        foreach ($files as $path => $content) {
+            @mkdir(dirname($root . '/' . $path), 0775, true);
+            file_put_contents($root . '/' . $path, $content);
+        }
     }
 
     private function removeDir(string $dir): void

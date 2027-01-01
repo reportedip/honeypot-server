@@ -9,12 +9,11 @@ use ReportedIp\Honeypot\Core\Config;
 /**
  * Orchestrates the complete self-update process.
  *
- * Download → Backup → Replace → Verify with automatic rollback on failure.
+ * Download → Verify → Backup → Replace with automatic rollback on failure.
  */
 final class UpdateManager
 {
     private const MAX_BACKUPS = 3;
-    private const STALE_LOCK_TIMEOUT = 600; // 10 minutes
 
     /**
      * Paths that must never be overwritten during an update.
@@ -30,8 +29,13 @@ final class UpdateManager
      */
     private const REQUIRED_FILES = [
         'src/Core/App.php',
+        'src/Core/Config.php',
+        'src/Persistence/Database.php',
+        'src/Update/UpdateManager.php',
+        'templates/admin/layout.php',
         'VERSION',
         'public/index.php',
+        'cli.php',
     ];
 
     /**
@@ -65,7 +69,6 @@ final class UpdateManager
     {
         $checker = new UpdateChecker($this->config);
         $fromVersion = $checker->getCurrentVersion();
-        $errors = [];
 
         $result = [
             'success' => false,
@@ -101,105 +104,87 @@ final class UpdateManager
             return $result;
         }
 
-        // 2. Set lock
-        $this->setLock(true);
+        // 2. Lock out every other check and update
+        $lock = $checker->acquireLock();
+        if ($lock === null) {
+            $result['message'] = 'Another update is already running';
+            $result['errors'] = ['Could not lock data/update.lock'];
+            return $result;
+        }
 
+        // The run that held the lock until now may have installed this release.
+        if (version_compare($checker->getCurrentVersion(), $targetVersion, '>=')) {
+            fclose($lock);
+            $result['message'] = sprintf('Version %s is already installed', $targetVersion);
+            return $result;
+        }
+
+        // A half-copied release is worse than a slow one
+        if (function_exists('set_time_limit')) {
+            @set_time_limit(0);
+        }
+        ignore_user_abort(true);
+        $this->setInProgress(true);
+
+        $workDir = '';
         try {
             // 3. Download
-            $tmpDir = $this->getTmpDir();
-            $zipPath = $tmpDir . '/update-' . $targetVersion . '.zip';
+            $workDir = $this->createWorkDir();
+            $zipPath = $workDir . '/release.zip';
             $downloadResult = $this->download($downloadUrl, $zipPath);
             if (!$downloadResult['success']) {
-                $result['message'] = 'Download failed: ' . $downloadResult['error'];
-                $result['errors'][] = $downloadResult['error'];
-                $this->recordHistory($result);
-                return $result;
+                throw new \RuntimeException('Download failed: ' . $downloadResult['error']);
             }
 
-            // 4. Extract
-            $extractDir = $tmpDir . '/update-' . $targetVersion;
+            // 4. Extract and check everything before the first file is touched
+            $extractDir = $workDir . '/release';
             $extractResult = $this->extract($zipPath, $extractDir);
             if (!$extractResult['success']) {
-                $result['message'] = 'Extraction failed: ' . $extractResult['error'];
-                $result['errors'][] = $extractResult['error'];
-                $this->cleanup($zipPath, $extractDir);
-                $this->recordHistory($result);
-                return $result;
+                throw new \RuntimeException('Extraction failed: ' . $extractResult['error']);
             }
 
-            // 5. Find the actual source root (GitHub wraps in a subdirectory)
             $sourceRoot = $this->findSourceRoot($extractDir);
-            if ($sourceRoot === null) {
-                $result['message'] = 'Could not find source root in extracted archive';
-                $result['errors'][] = 'Invalid archive structure';
-                $this->cleanup($zipPath, $extractDir);
-                $this->recordHistory($result);
-                return $result;
+            $releaseError = $sourceRoot === null ? 'no VERSION file' : $this->checkRelease($sourceRoot, $targetVersion);
+            if ($sourceRoot === null || $releaseError !== '') {
+                throw new \RuntimeException('Invalid release archive: ' . $releaseError);
             }
 
-            // 6. Sanity check
-            foreach (self::REQUIRED_FILES as $requiredFile) {
-                if (!file_exists($sourceRoot . '/' . $requiredFile)) {
-                    $result['message'] = 'Sanity check failed: missing ' . $requiredFile;
-                    $result['errors'][] = 'Missing required file: ' . $requiredFile;
-                    $this->cleanup($zipPath, $extractDir);
-                    $this->recordHistory($result);
-                    return $result;
+            foreach ($this->listFiles($sourceRoot) as $relativePath) {
+                $dir = dirname($this->projectRoot . '/' . $relativePath);
+                if (!$this->isProtected($relativePath) && is_dir($dir) && !is_writable($dir)) {
+                    throw new \RuntimeException('Directory is not writable: ' . $dir);
                 }
             }
 
-            // 7. Backup
-            $backupPath = $this->createBackup($fromVersion);
-            if ($backupPath === '') {
-                $result['message'] = 'Backup creation failed';
-                $result['errors'][] = 'Could not create backup';
-                $this->cleanup($zipPath, $extractDir);
-                $this->recordHistory($result);
-                return $result;
-            }
-            $result['backup_path'] = $backupPath;
+            // 5. Backup
+            $result['backup_path'] = $this->createBackup($fromVersion);
 
-            // 8. Replace files
-            $replaceResult = $this->replaceFiles($sourceRoot);
-            if (!$replaceResult['success']) {
-                $result['message'] = 'File replacement failed, rolling back';
-                $result['errors'] = $replaceResult['errors'];
-                $this->rollback($backupPath);
-                $this->cleanup($zipPath, $extractDir);
-                $this->recordHistory($result);
-                return $result;
+            // 6. Replace files
+            try {
+                $this->replaceFiles($sourceRoot);
+            } catch (\Throwable $e) {
+                $result['errors'][] = $e->getMessage();
+                $this->replaceFiles($result['backup_path']);
+                throw new \RuntimeException('File replacement failed, previous version restored');
             }
 
-            // 8b. Invalidate caches so replaced files take effect immediately —
-            // stale opcache entries would otherwise mix old and new code
-            clearstatcache(true);
-            if (function_exists('opcache_reset')) {
-                @opcache_reset();
-            }
-
-            // 9. Verify
-            $newVersion = trim((string) @file_get_contents($this->projectRoot . '/VERSION'));
-            if ($newVersion !== $targetVersion) {
-                $result['message'] = sprintf('Verification failed: expected %s, got %s. Rolling back.', $targetVersion, $newVersion);
-                $result['errors'][] = 'Version mismatch after update';
-                $this->rollback($backupPath);
-                $this->cleanup($zipPath, $extractDir);
-                $this->recordHistory($result);
-                return $result;
-            }
-
-            // 10. Cleanup
-            $this->cleanup($zipPath, $extractDir);
             $this->pruneBackups();
 
             $result['success'] = true;
             $result['message'] = sprintf('Updated successfully from %s to %s', $fromVersion, $targetVersion);
-            $this->recordHistory($result);
-
-            return $result;
+        } catch (\Throwable $e) {
+            $result['message'] = $e->getMessage();
+            $result['errors'][] = $e->getMessage();
         } finally {
-            $this->setLock(false);
+            if ($workDir !== '') {
+                $this->removeDirectory($workDir);
+            }
+            $this->recordHistory($result);
+            $this->setInProgress(false);
+            fclose($lock);
         }
+
+        return $result;
     }
 
     /**
@@ -280,6 +265,9 @@ final class UpdateManager
     /**
      * Restore a backup by copying files back to the project root.
      *
+     * Turns auto-update off, otherwise the next check would install the release
+     * that was just rolled back again.
+     *
      * @return array{success: bool, message: string}
      */
     public function rollback(string $backupPath): array
@@ -288,11 +276,26 @@ final class UpdateManager
             return ['success' => false, 'message' => 'Backup directory not found: ' . $backupPath];
         }
 
+        $checker = new UpdateChecker($this->config);
+        $lock = $checker->acquireLock();
+        if ($lock === null) {
+            return ['success' => false, 'message' => 'Rollback failed: another update is running'];
+        }
+
         try {
-            $this->copyDirectory($backupPath, $this->projectRoot);
-            return ['success' => true, 'message' => 'Rollback completed from ' . basename($backupPath)];
+            $status = $checker->loadStatus();
+            $status['auto_update_enabled'] = false;
+            $checker->saveStatus($status);
+
+            $this->replaceFiles($backupPath);
+            return [
+                'success' => true,
+                'message' => 'Rollback completed from ' . basename($backupPath) . '. Auto-update is now off.',
+            ];
         } catch (\Throwable $e) {
             return ['success' => false, 'message' => 'Rollback failed: ' . $e->getMessage()];
+        } finally {
+            fclose($lock);
         }
     }
 
@@ -336,10 +339,10 @@ final class UpdateManager
             }
         }
 
-        // Sort newest first
-        usort($backups, static function (array $a, array $b): int {
-            return strcmp($b['name'], $a['name']);
-        });
+        // Newest first, by the Unix time at the end of the name: as text,
+        // 1.4.10 would sort before 1.4.9.
+        $time = static fn (array $backup): int => (int) substr((string) strrchr($backup['name'], '-'), 1);
+        usort($backups, static fn (array $a, array $b): int => $time($b) <=> $time($a));
 
         return $backups;
     }
@@ -386,7 +389,6 @@ final class UpdateManager
         curl_exec($ch);
         $httpCode = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
         $curlError = curl_error($ch);
-        curl_close($ch);
         fclose($fp);
 
         if ($curlError !== '') {
@@ -419,14 +421,52 @@ final class UpdateManager
             return ['success' => false, 'error' => 'Failed to open ZIP archive (code: ' . $openResult . ')'];
         }
 
-        if (!is_dir($destination)) {
-            @mkdir($destination, 0775, true);
+        try {
+            if (!$zip->extractTo($destination)) {
+                return ['success' => false, 'error' => 'ZIP archive could not be extracted completely'];
+            }
+
+            // Compare what is on disk with the checksums in the archive, which
+            // also catches a full disk and entries outside the target folder.
+            for ($i = 0; $i < $zip->numFiles; $i++) {
+                $entry = $zip->statIndex($i);
+                if ($entry === false) {
+                    return ['success' => false, 'error' => 'ZIP archive is damaged'];
+                }
+                if (str_ends_with($entry['name'], '/')) {
+                    continue;
+                }
+                $checksum = @hash_file('crc32b', $destination . '/' . $entry['name']);
+                if ($checksum !== sprintf('%08x', $entry['crc'] & 0xFFFFFFFF)) {
+                    return ['success' => false, 'error' => 'Checksum mismatch: ' . $entry['name']];
+                }
+            }
+        } finally {
+            $zip->close();
         }
 
-        $zip->extractTo($destination);
-        $zip->close();
-
         return ['success' => true, 'error' => ''];
+    }
+
+    /**
+     * Check that the unpacked archive is complete and is the release asked for.
+     *
+     * @return string Empty when the release may be installed, otherwise the reason.
+     */
+    private function checkRelease(string $sourceRoot, string $targetVersion): string
+    {
+        foreach (self::REQUIRED_FILES as $requiredFile) {
+            if (!is_file($sourceRoot . '/' . $requiredFile)) {
+                return 'missing ' . $requiredFile;
+            }
+        }
+
+        $version = trim((string) file_get_contents($sourceRoot . '/VERSION'));
+        if ($version !== $targetVersion) {
+            return sprintf('expected version %s, found %s', $targetVersion, $version);
+        }
+
+        return '';
     }
 
     /**
@@ -463,85 +503,120 @@ final class UpdateManager
 
     /**
      * Create a backup of current files.
+     *
+     * @throws \RuntimeException When a file cannot be copied; an incomplete backup is no backup.
      */
     private function createBackup(string $version): string
     {
-        $backupDir = $this->getBackupDir();
-        if (!is_dir($backupDir)) {
-            @mkdir($backupDir, 0775, true);
-        }
+        $backupPath = sprintf('%s/backup-%s-%d', $this->getBackupDir(), $version, time());
 
-        $backupName = sprintf('backup-%s-%d', $version, time());
-        $backupPath = $backupDir . '/' . $backupName;
-
-        if (!@mkdir($backupPath, 0775, true)) {
-            return '';
-        }
-
-        foreach (self::BACKUP_ITEMS as $item) {
-            $source = $this->projectRoot . '/' . $item;
-            if (!file_exists($source)) {
-                continue;
-            }
-
-            $dest = $backupPath . '/' . $item;
-            if (is_dir($source)) {
-                $this->copyDirectory($source, $dest);
-            } else {
-                $destDir = dirname($dest);
-                if (!is_dir($destDir)) {
-                    @mkdir($destDir, 0775, true);
+        try {
+            foreach (self::BACKUP_ITEMS as $item) {
+                $source = $this->projectRoot . '/' . $item;
+                if (is_dir($source)) {
+                    foreach ($this->listFiles($source) as $relativePath) {
+                        $this->copyFile($source . '/' . $relativePath, $backupPath . '/' . $item . '/' . $relativePath);
+                    }
+                } elseif (is_file($source)) {
+                    $this->copyFile($source, $backupPath . '/' . $item);
                 }
-                @copy($source, $dest);
             }
+        } catch (\Throwable $e) {
+            $this->removeDirectory($backupPath);
+            throw new \RuntimeException('Backup failed: ' . $e->getMessage());
         }
 
         return $backupPath;
     }
 
     /**
-     * Replace project files from the extracted source.
+     * Copy a release or a backup over the project files.
      *
-     * @return array{success: bool, errors: string[]}
+     * Requests keep coming in meanwhile, so new files are added first (no class
+     * may be missing), the entry points follow last, and VERSION is the very
+     * last file: an interrupted update still counts as not installed.
+     *
+     * @throws \RuntimeException When a file cannot be written.
      */
-    private function replaceFiles(string $sourceRoot): array
+    private function replaceFiles(string $sourceRoot): void
     {
-        $errors = [];
+        $order = function (string $relativePath): int {
+            return match (true) {
+                $relativePath === 'VERSION' => 3,
+                in_array($relativePath, ['public/index.php', 'cli.php'], true) => 2,
+                is_file($this->projectRoot . '/' . $relativePath) => 1,
+                default => 0,
+            };
+        };
 
-        $iterator = new \RecursiveIteratorIterator(
-            new \RecursiveDirectoryIterator($sourceRoot, \RecursiveDirectoryIterator::SKIP_DOTS),
-            \RecursiveIteratorIterator::SELF_FIRST
-        );
-
-        foreach ($iterator as $item) {
-            /** @var \SplFileInfo $item */
-            $relativePath = str_replace('\\', '/', substr($item->getPathname(), strlen($sourceRoot) + 1));
-
-            // Skip protected paths
-            if ($this->isProtected($relativePath)) {
-                continue;
+        $files = [];
+        foreach ($this->listFiles($sourceRoot) as $relativePath) {
+            if (!$this->isProtected($relativePath)) {
+                $files[$relativePath] = $order($relativePath);
             }
+        }
+        asort($files);
 
-            $targetPath = $this->projectRoot . '/' . $relativePath;
+        foreach (array_keys($files) as $relativePath) {
+            $this->copyFile($sourceRoot . '/' . $relativePath, $this->projectRoot . '/' . $relativePath);
+        }
+    }
 
-            if ($item->isDir()) {
-                if (!is_dir($targetPath)) {
-                    if (!@mkdir($targetPath, 0775, true)) {
-                        $errors[] = 'Failed to create directory: ' . $relativePath;
-                    }
-                }
-            } else {
-                $targetDir = dirname($targetPath);
-                if (!is_dir($targetDir)) {
-                    @mkdir($targetDir, 0775, true);
-                }
-                if (!@copy($item->getPathname(), $targetPath)) {
-                    $errors[] = 'Failed to copy: ' . $relativePath;
-                }
+    /**
+     * Copy one file so that a parallel request sees the old or the new version,
+     * never a half-written one.
+     */
+    private function copyFile(string $source, string $target): void
+    {
+        $targetDir = dirname($target);
+        if (!is_dir($targetDir) && !@mkdir($targetDir, 0775, true) && !is_dir($targetDir)) {
+            throw new \RuntimeException('Failed to create directory: ' . $targetDir);
+        }
+
+        $tmpFile = $target . '.new';
+        if (!@copy($source, $tmpFile) || filesize($tmpFile) !== filesize($source)) {
+            @unlink($tmpFile);
+            throw new \RuntimeException('Failed to copy: ' . $target);
+        }
+
+        if (is_file($target)) {
+            @chmod($tmpFile, (int) fileperms($target) & 0777);
+            if (function_exists('posix_geteuid') && posix_geteuid() === 0) {
+                // An update started by root must leave the files to the web user.
+                @chown($tmpFile, (int) fileowner($target));
+                @chgrp($tmpFile, (int) filegroup($target));
             }
         }
 
-        return ['success' => empty($errors), 'errors' => $errors];
+        // rename() over an open file fails on Windows, copy() does not.
+        if (!@rename($tmpFile, $target)) {
+            $copied = @copy($tmpFile, $target);
+            @unlink($tmpFile);
+            if (!$copied) {
+                throw new \RuntimeException('Failed to replace: ' . $target);
+            }
+        }
+
+        if (function_exists('opcache_invalidate')) {
+            @opcache_invalidate($target, true);
+        }
+    }
+
+    /**
+     * @return list<string> Paths relative to $dir with forward slashes.
+     */
+    private function listFiles(string $dir): array
+    {
+        $files = [];
+        $iterator = new \RecursiveIteratorIterator(
+            new \RecursiveDirectoryIterator($dir, \RecursiveDirectoryIterator::SKIP_DOTS)
+        );
+        foreach ($iterator as $item) {
+            /** @var \SplFileInfo $item */
+            $files[] = str_replace('\\', '/', substr($item->getPathname(), strlen($dir) + 1));
+        }
+
+        return $files;
     }
 
     /**
@@ -559,17 +634,24 @@ final class UpdateManager
     }
 
     /**
-     * Clean up temporary files.
+     * Create an empty working directory for this run.
+     *
+     * Leftovers of runs that were killed are removed; the lock guarantees that
+     * no other run is using them.
      */
-    private function cleanup(string $zipPath, string $extractDir): void
+    private function createWorkDir(): string
     {
-        if (file_exists($zipPath)) {
-            @unlink($zipPath);
+        $tmpDir = $this->getTmpDir();
+        foreach (glob($tmpDir . '/update-*') ?: [] as $leftover) {
+            is_dir($leftover) ? $this->removeDirectory($leftover) : @unlink($leftover);
         }
 
-        if (is_dir($extractDir)) {
-            $this->removeDirectory($extractDir);
+        $workDir = $tmpDir . '/update-' . bin2hex(random_bytes(6));
+        if (!@mkdir($workDir, 0775, true)) {
+            throw new \RuntimeException('Cannot create ' . $workDir);
         }
+
+        return $workDir;
     }
 
     /**
@@ -590,9 +672,9 @@ final class UpdateManager
     }
 
     /**
-     * Set or clear the update lock in the status file.
+     * Show or clear "in progress" in the status file (admin panel).
      */
-    private function setLock(bool $locked): void
+    private function setInProgress(bool $locked): void
     {
         $checker = new UpdateChecker($this->config);
         $status = $checker->loadStatus();
@@ -634,39 +716,6 @@ final class UpdateManager
         $status['history'] = array_slice($status['history'], 0, 20);
 
         $checker->saveStatus($status);
-    }
-
-    /**
-     * Recursively copy a directory.
-     */
-    private function copyDirectory(string $source, string $destination): void
-    {
-        if (!is_dir($destination)) {
-            @mkdir($destination, 0775, true);
-        }
-
-        $iterator = new \RecursiveIteratorIterator(
-            new \RecursiveDirectoryIterator($source, \RecursiveDirectoryIterator::SKIP_DOTS),
-            \RecursiveIteratorIterator::SELF_FIRST
-        );
-
-        foreach ($iterator as $item) {
-            /** @var \SplFileInfo $item */
-            $relativePath = substr($item->getPathname(), strlen($source) + 1);
-            $targetPath = $destination . '/' . $relativePath;
-
-            if ($item->isDir()) {
-                if (!is_dir($targetPath)) {
-                    @mkdir($targetPath, 0775, true);
-                }
-            } else {
-                $targetDir = dirname($targetPath);
-                if (!is_dir($targetDir)) {
-                    @mkdir($targetDir, 0775, true);
-                }
-                @copy($item->getPathname(), $targetPath);
-            }
-        }
     }
 
     /**
