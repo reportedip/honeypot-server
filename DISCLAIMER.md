@@ -3,7 +3,7 @@
 ## Deutsch
 
 ### 1. Haftungsausschluss für Softwarenutzung
-Die Software "ReportedIP Honeypot Server" wird "wie besehen" (AS IS) ohne jegliche ausdrückliche oder stillschweigende Gewährleistung bereitgestellt, einschließlich, aber nicht beschränkt auf die Gewährleistung der Marktgängigkeit, der Eignung für einen bestimmten Zweck und der Nichtverletzung von Rechten Dritter.
+Die Software "reportedIP Honeypot Server" wird "wie besehen" (AS IS) ohne jegliche ausdrückliche oder stillschweigende Gewährleistung bereitgestellt, einschließlich, aber nicht beschränkt auf die Gewährleistung der Marktgängigkeit, der Eignung für einen bestimmten Zweck und der Nichtverletzung von Rechten Dritter.
 
 In keinem Fall sind die Autoren oder Urheberrechtsinhaber (Patrick Schlesinger, reportedip.com) haftbar für Ansprüche, Schäden oder andere Verpflichtungen, ob in einer Vertragsklage, unerlaubten Handlung oder anderweitig, die sich aus, aus oder in Verbindung mit der Software oder der Nutzung oder anderen Geschäften mit der Software ergeben.
 
@@ -32,7 +32,7 @@ Die Erkennungslogik (Analyzers) arbeitet heuristisch. Es kann nicht ausgeschloss
 ## English
 
 ### 1. Disclaimer of Warranty
-The software "ReportedIP Honeypot Server" is provided "AS IS", without warranty of any kind, express or implied, including but not limited to the warranties of merchantability, fitness for a particular purpose and noninfringement.
+The software "reportedIP Honeypot Server" is provided "AS IS", without warranty of any kind, express or implied, including but not limited to the warranties of merchantability, fitness for a particular purpose and noninfringement.
 
 In no event shall the authors or copyright holders (Patrick Schlesinger, reportedip.com) be liable for any claim, damages or other liability, whether in an action of contract, tort or otherwise, arising from, out of or in connection with the software or the use or other dealings in the software.
 
