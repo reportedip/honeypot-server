@@ -79,7 +79,7 @@ ob_start();
                         <td data-label="Impact"><?= Html::e($impacts[$entry['impact']] ?? $entry['impact']) ?></td>
                         <td data-label="Vulnerable up to"><?= Html::e($entry['version']) ?></td>
                         <td data-label="Fixed in"><?= Html::e($entry['fixed'] !== '' ? $entry['fixed'] : 'not listed') ?></td>
-                        <td class="rip-num" data-label="Hits, 30 days"><?php if ($count > 0): ?><a href="<?= Html::e($admin_path . '/logs?period=30d&cve=' . rawurlencode($entry['cve'])) ?>"><?= number_format($count) ?><span class="rip-sr"> detections of <?= Html::e($entry['cve']) ?></span></a><?php else: ?>0<?php endif; ?></td>
+                        <td class="rip-num" data-label="Hits, 30 days"><?php if ($count > 0): ?><a href="<?= Html::e(Html::logUrl($admin_path, ['cve' => $entry['cve'], 'period' => '30d'])) ?>"><?= number_format($count) ?><span class="rip-sr"> <?= $count === 1 ? 'detection' : 'detections' ?> of <?= Html::e($entry['cve']) ?></span></a><?php else: ?>0<?php endif; ?></td>
                     </tr>
                 <?php endforeach; ?>
                 </tbody>

@@ -96,6 +96,48 @@ final class PanelTest extends TestCase
         $this->t->assertEquals('24h', $this->dashboard()->getData('nonsense')['range']);
     }
 
+    public function testNumbersOfTheDashboardMatchTheListBehindTheirLink(): void
+    {
+        // Either side of the start of each period, and far outside.
+        foreach (['24h', '7d', '30d'] as $range) {
+            foreach ([-1, 0] as $offset) {
+                $this->log(['cve' => 'CVE-2026-1,CVE-2026-2', 'categories' => '15,16', 'timestamp' => gmdate('Y-m-d H:i:s', Dashboard::startOf($range) + $offset)]);
+            }
+        }
+        $this->log(['cve' => 'CVE-2026-1', 'categories' => '15', 'severity' => 0, 'request_uri' => '/?x=/']);
+        $this->log(['request_uri' => '/wp-login.php?a=b', 'user_agent' => '/wp-login.php', 'ip' => '2001:db8::1']);
+        $this->log(['request_uri' => '/WP-login.php.bak']);
+        $this->log(['request_uri' => "/a%20b+c&d\xff", 'severity' => 20]);
+
+        $viewer = new LogViewer($this->db);
+        $none = array_fill_keys(['period', 'severity', 'category', 'cve', 'sent', 'method', 'ip', 'path', 'search'], '');
+        foreach (['24h', '7d', '30d'] as $range) {
+            $html = $this->page('dashboard', $this->dashboard()->getData($range));
+            // Rows of the rankings (link first, number last) and the severity figures.
+            preg_match_all('#<th scope="row"><a [^>]*href="/panel/logs\?([^"]+)".*?<td class="rip-num">([\d,]+)</td>#s', $html, $rows, PREG_SET_ORDER);
+            preg_match_all('#<dd><a href="/panel/logs\?([^"]+)">([\d,]+)</a>#', $html, $figures, PREG_SET_ORDER);
+            $this->t->assertTrue(count($rows) >= 9 && count($figures) === 4, $range);
+            foreach ([...$rows, ...$figures] as [, $query, $number]) {
+                parse_str(html_entity_decode($query), $filters);
+                $this->t->assertEquals((int) $number, $viewer->getPage(1, $filters + $none)['total'], $range . ': ' . $query);
+            }
+        }
+    }
+
+    public function testSingularAndPlural(): void
+    {
+        $this->log([]);
+        $run = ['time' => '2026-01-02 03:04:05', 'sent' => 1, 'failed' => 0];
+        $this->runStatus(['history' => [$run]]);
+        $html = $this->page('dashboard', ['retention_days' => 1] + $this->dashboard()->getData('24h'));
+        $this->t->assertContains('1 detection from 1 address<', $html);
+        $this->t->assertContains('>Last queue run<', $html);
+        $this->t->assertContains('>1 day<', $html);
+
+        $this->runStatus(['history' => [$run, $run]]);
+        $this->t->assertContains('>Last 2 queue runs<', $this->page('dashboard', $this->dashboard()->getData('24h')));
+    }
+
     public function testReportingState(): void
     {
         $this->t->assertEquals('error', $this->dashboard(['api_key' => ''])->getReporting()['state']);
@@ -145,7 +187,7 @@ final class PanelTest extends TestCase
             'last_failure_at' => gmdate('Y-m-d H:i:s'), 'last_failure_reason' => $tag, 'request_method' => 'GET',
         ]);
         $viewer = new LogViewer($this->db);
-        $filters = array_fill_keys(['period', 'severity', 'category', 'cve', 'sent', 'method', 'ip', 'search'], '');
+        $filters = array_fill_keys(['period', 'severity', 'category', 'cve', 'sent', 'method', 'ip', 'path', 'search'], '');
         $pages = [
             'log_detail' => ['entry' => $viewer->getEntry(1)],
             'logs'       => $viewer->getPage(1, $filters) + ['filters' => ['search' => $tag] + $filters],
@@ -164,7 +206,7 @@ final class PanelTest extends TestCase
     {
         $labels = ['Waiting', 'Reported', 'Rejected', 'Private address', 'Cross-site', 'Whitelisted', 'Expired'];
         $viewer = new LogViewer($this->db);
-        $filters = array_fill_keys(['period', 'severity', 'category', 'cve', 'sent', 'method', 'ip', 'search'], '');
+        $filters = array_fill_keys(['period', 'severity', 'category', 'cve', 'sent', 'method', 'ip', 'path', 'search'], '');
         $list = $this->page('logs', $viewer->getPage(1, $filters) + ['filters' => $filters]);
         foreach ($labels as $sent => $label) {
             $this->log(['sent' => $sent]);

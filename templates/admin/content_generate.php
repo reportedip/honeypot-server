@@ -18,7 +18,7 @@ ob_start();
 <?php if (!$configured): ?>
 <div class="rip-box">
     <div class="rip-box__head"><h2>An OpenAI key is needed</h2></div>
-    <?= Html::empty('No key is configured', 'Set openai_api_key in config/config.php, then reload this page. The honeypot works without it: visitors see the built-in sample posts.') ?>
+    <?= Html::empty('No key is configured', 'Set openai_api_key in config/config.php, then reload this page. The honeypot works without it: a new installation comes with sample posts.') ?>
 </div>
 <?php else: ?>
 <div class="rip-box">

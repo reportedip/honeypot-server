@@ -39,6 +39,17 @@ final class Dashboard
         private readonly Config $config,
         private readonly string $reportClient = ReportClient::class
     ) {}
+    /**
+     * Start of a period. Full buckets only: the last bar is the current hour or
+     * day. The filters of the log use it too, so that both show the same numbers.
+     */
+    public static function startOf(string $range): int
+    {
+        [$step, $bars] = self::RANGES[$range];
+
+        return (intdiv(time(), $step) - $bars + 1) * $step;
+    }
+
 
     /**
      * @param Request|null $request Request of the operator, shows whether a proxy is missing in the configuration.
@@ -48,8 +59,7 @@ final class Dashboard
     {
         $range = isset(self::RANGES[$range]) ? $range : '24h';
         [$step, $bars] = self::RANGES[$range];
-        // Full buckets only: the last bar is the current hour or day.
-        $start = (intdiv(time(), $step) - $bars + 1) * $step;
+        $start = self::startOf($range);
         $since = gmdate('Y-m-d H:i:s', $start);
         $keyProblem = $this->getKeyProblem();
         $proxy = $request === null ? null : ProxyCheck::missingProxy(
@@ -296,10 +306,7 @@ final class Dashboard
     private function getTopPaths(string $since): array
     {
         return $this->db->query(
-            "SELECT CASE WHEN instr(request_uri, '?') > 0
-                         THEN substr(request_uri, 1, instr(request_uri, '?') - 1)
-                         ELSE request_uri END AS path,
-                    COUNT(*) AS count
+            'SELECT ' . LogViewer::PATH . " AS path, COUNT(*) AS count
                FROM honeypot_logs WHERE timestamp >= ? GROUP BY path ORDER BY count DESC LIMIT ?",
             [$since, self::TOP]
         )->fetchAll();

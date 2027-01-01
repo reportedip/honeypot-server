@@ -45,9 +45,6 @@ $format = $step < 86400 ? 'D j M, H:i' : 'D j M';
         <?php foreach ($chart as $i => $bar): ?>
             <rect class="rip-chart__bar" x="<?= round($left + $slot * ($i + .15), 3) ?>%" width="<?= round($slot * .7, 3) ?>%" y="<?= $y($bar['count']) ?>" height="<?= round($top + $height - $y($bar['count']), 1) ?>"/>
         <?php endforeach; ?>
-        <?php for ($line = $top + $height - 22.5; $line > $top; $line -= 22.5): ?>
-            <line class="rip-chart__cut" x1="<?= $left ?>%" x2="100%" y1="<?= $line ?>" y2="<?= $line ?>"/>
-        <?php endfor; ?>
         <line class="rip-chart__base" x1="<?= $left ?>%" x2="100%" y1="<?= $top + $height ?>" y2="<?= $top + $height ?>"/>
         <?php foreach ($chart as $i => $bar): ?>
             <?php

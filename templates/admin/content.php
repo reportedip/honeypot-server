@@ -19,7 +19,7 @@ ob_start();
 <div class="rip-box">
     <div class="rip-box__head"><h2><?= Html::count($total, 'post') ?></h2></div>
     <?php if ($entries === []): ?>
-        <?= Html::empty('No posts yet', 'Visitors see the built-in sample posts until you add your own.') ?>
+        <?= Html::empty('The website is empty', 'Without posts it looks abandoned. Write some with AI so that it seems lived in.') ?>
     <?php else: ?>
         <div class="rip-scroll" role="region" aria-label="Posts" tabindex="0">
             <table class="rip-table rip-table--stack">

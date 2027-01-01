@@ -156,14 +156,14 @@ final class AdminController
             return;
         }
 
-        $filters = $this->filters($request, ['period', 'severity', 'category', 'cve', 'sent', 'method', 'ip', 'search']);
+        $filters = $this->filters($request, ['period', 'severity', 'category', 'cve', 'sent', 'method', 'ip', 'path', 'search']);
         $this->panel->render('logs', $viewer->getPage((int) $request->getQueryParam('page'), $filters) + ['filters' => $filters]);
     }
 
     private function handleVulnerabilities(Request $request): void
     {
         $filters = $this->filters($request, ['search', 'type', 'sort']);
-        $hits = (new LogViewer($this->db))->countByCve(gmdate('Y-m-d H:i:s', time() - 30 * 86400));
+        $hits = (new LogViewer($this->db))->countByCve(gmdate('Y-m-d H:i:s', Dashboard::startOf('30d')));
 
         $entries = array_filter(
             VulnerabilityCatalog::all(),

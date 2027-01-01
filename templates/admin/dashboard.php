@@ -119,7 +119,7 @@ ob_start();
         <div class="rip-box__foot">
             <dl class="rip-figures">
                 <?php foreach ($severities as $class => $count): ?>
-                    <div><dt><?= ucfirst($class) ?> severity</dt><dd><a href="<?= Html::e($admin_path . '/logs?' . http_build_query(['severity' => $class, 'period' => $range])) ?>"><?= number_format($count) ?></a></dd></div>
+                    <div><dt><?= ucfirst($class) ?> severity</dt><dd><a href="<?= Html::e(Html::logUrl($admin_path, ['severity' => $class, 'period' => $range])) ?>"><?= number_format($count) ?></a></dd></div>
                 <?php endforeach; ?>
             </dl>
         </div>
@@ -133,24 +133,24 @@ ob_start();
                 echo Html::empty('No known CVE was tried', 'Requests that match an entry of the vulnerability catalogue are counted here.');
             } else {
                 $rank('Most attacked vulnerabilities', 'CVE', array_map(static fn (string $cve, int $count): array
-                    => [Html::cves($cve, $admin_path), VulnerabilityCatalog::find($cve)['product'] ?? '', $count], array_keys($top_cves), $top_cves));
+                    => [Html::cves($cve, $admin_path, $range), VulnerabilityCatalog::find($cve)['product'] ?? '', $count], array_keys($top_cves), $top_cves));
             }
             ?>
         </section>
         <section class="rip-box">
             <div class="rip-box__head"><h3>Categories</h3></div>
             <?php $rank('Most frequent categories', 'Category', array_map(static fn (array $c): array
-                => [Html::categories((string) $c['id'], $admin_path), '', $c['count']], $top_categories)); ?>
+                => [Html::categories((string) $c['id'], $admin_path, $range), '', $c['count']], $top_categories)); ?>
         </section>
         <section class="rip-box">
             <div class="rip-box__head"><h3>Sources</h3></div>
             <?php $rank('Most active sources', 'Address', array_map(static fn (array $s): array
-                => [Html::ip($s['ip'], $admin_path), '', (int) $s['count']], $top_sources)); ?>
+                => [Html::ip($s['ip'], $admin_path, 'logs', $range), '', (int) $s['count']], $top_sources)); ?>
         </section>
         <section class="rip-box">
             <div class="rip-box__head"><h3>Requested paths</h3></div>
             <?php $rank('Most requested paths', 'Path', array_map(static fn (array $p): array
-                => ['<a class="rip-clip rip-mono" href="' . Html::e($admin_path . '/logs?search=' . rawurlencode($p['path'])) . '">' . Html::raw(mb_strcut($p['path'], 0, 120)) . '</a>', '', (int) $p['count']], $top_paths)); ?>
+                => ['<a class="rip-clip rip-mono" href="' . Html::e(Html::logUrl($admin_path, ['path' => $p['path'], 'period' => $range])) . '">' . Html::raw(mb_strcut($p['path'], 0, 120)) . '</a>', '', (int) $p['count']], $top_paths)); ?>
         </section>
     </div>
 <?php endif; ?>

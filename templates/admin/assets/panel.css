@@ -161,7 +161,6 @@ code, pre, .rip-mono { font-family: var(--rip-mono); font-size: .925em; }
 .rip-chart__grid { stroke: var(--rip-border); }
 .rip-chart__base { stroke: var(--rip-control); }
 .rip-chart__bar { fill: var(--rip-primary); }
-.rip-chart__cut { stroke: var(--rip-surface); stroke-width: 2; }
 .rip-chart__hit { fill: transparent; }
 .rip-chart__hit:hover { fill: var(--rip-ink); fill-opacity: .08; }
 .rip-chart__readout { min-height: 1.5rem; margin-top: .5rem; font-size: .875rem; color: var(--rip-text-2); }

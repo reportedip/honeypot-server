@@ -129,14 +129,24 @@ final class Html
         return self::badge($label, $badge);
     }
 
+    /**
+     * Address of the filtered log. Filters without a value are left out.
+     *
+     * @param array<string, string|int> $filters
+     */
+    public static function logUrl(string $adminPath, array $filters): string
+    {
+        return $adminPath . '/logs?' . http_build_query(array_filter($filters, static fn (string|int $value): bool => $value !== ''));
+    }
+
     /** Category names of a stored ID list, linked to the filtered log. */
-    public static function categories(string $csv, string $adminPath): string
+    public static function categories(string $csv, string $adminPath, string $period = ''): string
     {
         $links = [];
         foreach (array_filter(explode(',', $csv), 'is_numeric') as $id) {
             $links[] = sprintf(
                 '<a href="%s">%s</a>',
-                self::e($adminPath . '/logs?category=' . (int) $id),
+                self::e(self::logUrl($adminPath, ['category' => (int) $id, 'period' => $period])),
                 self::e(CategoryRegistry::getName((int) $id))
             );
         }
@@ -145,13 +155,13 @@ final class Html
     }
 
     /** CVE IDs of a stored list, linked to the filtered log. */
-    public static function cves(string $csv, string $adminPath): string
+    public static function cves(string $csv, string $adminPath, string $period = ''): string
     {
         $links = [];
         foreach (array_filter(array_map('trim', explode(',', $csv))) as $cve) {
             $links[] = sprintf(
                 '<a class="rip-nowrap" href="%s">%s</a>',
-                self::e($adminPath . '/logs?cve=' . rawurlencode($cve)),
+                self::e(self::logUrl($adminPath, ['cve' => $cve, 'period' => $period])),
                 self::e($cve)
             );
         }
@@ -159,11 +169,11 @@ final class Html
         return implode(', ', $links);
     }
 
-    public static function ip(string $ip, string $adminPath, string $page = 'logs'): string
+    public static function ip(string $ip, string $adminPath, string $page = 'logs', string $period = ''): string
     {
         return sprintf(
             '<a class="rip-mono rip-ip" href="%s">%s</a>',
-            self::e($adminPath . '/' . $page . '?ip=' . rawurlencode($ip)),
+            self::e($adminPath . '/' . $page . '?ip=' . rawurlencode($ip) . ($period === '' ? '' : '&period=' . $period)),
             str_replace(':', ':<wbr>', self::e($ip))
         );
     }

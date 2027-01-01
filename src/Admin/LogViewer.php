@@ -13,15 +13,16 @@ final class LogViewer
 {
     private const PER_PAGE = 50;
 
-    /** Value of the period filter => days. */
-    public const PERIODS = ['24h' => 1, '7d' => 7, '30d' => 30];
+    /** SQL for the requested path without the query string. */
+    public const PATH = "CASE WHEN instr(request_uri, '?') > 0
+        THEN substr(request_uri, 1, instr(request_uri, '?') - 1) ELSE request_uri END";
 
     public function __construct(private readonly Database $db) {}
 
     /**
      * Get paginated log entries with optional filters.
      *
-     * @param array<string, string> $filters Supported keys: period, severity, category, cve, sent, method, ip, search
+     * @param array<string, string> $filters Supported keys: period, severity, category, cve, sent, method, ip, path, search
      * @return array{logs: array<int, array<string, mixed>>, total: int, page: int, pages: int, per_page: int}
      */
     public function getPage(int $page = 1, array $filters = []): array
@@ -55,13 +56,17 @@ final class LogViewer
         $where = [];
         $params = [];
 
-        if (isset(self::PERIODS[$filters['period'] ?? ''])) {
-            $where[] = "timestamp >= datetime('now', ?)";
-            $params[] = '-' . self::PERIODS[$filters['period']] . ' days';
+        if (isset(Dashboard::RANGES[$filters['period'] ?? ''])) {
+            $where[] = 'timestamp >= ?';
+            $params[] = gmdate('Y-m-d H:i:s', Dashboard::startOf($filters['period']));
         }
         if (isset($filters['ip'])) {
             $where[] = 'ip = ?';
             $params[] = $filters['ip'];
+        }
+        if (isset($filters['path'])) {
+            $where[] = self::PATH . ' = ?';
+            $params[] = $filters['path'];
         }
         if (isset($filters['category'])) {
             $where[] = "(',' || categories || ',') LIKE ?";

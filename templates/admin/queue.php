@@ -21,13 +21,13 @@ $root = dirname(__DIR__, 2);
             <div><dt>Emulated system</dt><dd><?= Html::e(CmsProfile::displayName($system['cms_profile'])) ?></dd></div>
             <div><dt>Log entries</dt><dd><?= number_format($system['log_entries']) ?></dd></div>
             <div><dt>Database</dt><dd><?= $system['db_size'] ?></dd></div>
-            <div><dt>Retention</dt><dd><?= (int) $retention_days ?> days</dd></div>
+            <div><dt>Retention</dt><dd><?= Html::count((int) $retention_days, 'day') ?></dd></div>
             <div><dt>PHP</dt><dd><?= Html::e($system['php']) ?></dd></div>
         </dl>
     </div>
     <?php if ($reporting['history'] !== []): ?>
         <details class="rip-more">
-            <summary>Last <?= count($reporting['history']) ?> queue runs</summary>
+            <summary><?= count($reporting['history']) === 1 ? 'Last queue run' : 'Last ' . count($reporting['history']) . ' queue runs' ?></summary>
             <div class="rip-scroll" role="region" aria-label="Queue runs" tabindex="0">
                 <table class="rip-table">
                     <thead><tr><th scope="col">Time (server)</th><th scope="col" class="rip-num">Sent</th><th scope="col" class="rip-num">Failed</th></tr></thead>
@@ -48,8 +48,8 @@ $root = dirname(__DIR__, 2);
             <?php endif; ?>
             <p>Linux, every five minutes, as the user of the web server:</p>
             <pre class="rip-pre" tabindex="0">*/5 * * * * cd <?= Html::e(escapeshellarg($root)) ?> &amp;&amp; php cli.php process-queue &gt; /dev/null 2&gt;&amp;1</pre>
-            <p>Docker, from the host:</p>
-            <pre class="rip-pre" tabindex="0">docker exec honeypot-server php cli.php process-queue</pre>
+            <p>Docker, in the project folder on the host:</p>
+            <pre class="rip-pre" tabindex="0">docker compose -f docker/docker-compose.yml exec -T -u www-data honeypot php cli.php process-queue</pre>
             <p>Windows, in PowerShell:</p>
             <pre class="rip-pre" tabindex="0">$action = New-ScheduledTaskAction -Execute "php" -Argument "cli.php process-queue" -WorkingDirectory "<?= Html::e(str_replace('/', '\\', $root)) ?>"
 $trigger = New-ScheduledTaskTrigger -Once -At (Get-Date) -RepetitionInterval (New-TimeSpan -Minutes 5)
