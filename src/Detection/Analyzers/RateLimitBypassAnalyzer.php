@@ -7,13 +7,15 @@ namespace ReportedIp\Honeypot\Detection\Analyzers;
 use ReportedIp\Honeypot\Core\Request;
 use ReportedIp\Honeypot\Detection\AnalyzerInterface;
 use ReportedIp\Honeypot\Detection\DetectionResult;
+use ReportedIp\Honeypot\Detection\RequestInput;
 
 /**
  * Detects attempts to bypass rate limiting via header manipulation.
  *
  * Checks for spoofed X-Forwarded-For headers with fake IPs, excessive
  * proxy chains, mismatched X-Real-IP headers, presence of uncommon
- * IP-spoofing headers, and unusual Via proxy chains.
+ * IP-spoofing headers, and unusual Via proxy chains. Headers that our own
+ * proxies set say nothing about the client and are left out.
  */
 final class RateLimitBypassAnalyzer implements AnalyzerInterface
 {
@@ -61,13 +63,8 @@ final class RateLimitBypassAnalyzer implements AnalyzerInterface
         $findings = [];
         $maxScore = 0;
 
-        $headers = $request->getHeaders();
-
-        // Check X-Forwarded-For header
-        $xff = $request->getHeader('X-Forwarded-For');
-        if ($xff !== null && $xff !== '') {
-            $ips = array_map('trim', explode(',', $xff));
-
+        $ips = RequestInput::claimedHops($request);
+        if ($ips !== []) {
             // Check for obviously fake/spoofed IPs
             foreach ($ips as $ip) {
                 if ($this->isFakeIp($ip)) {
@@ -92,7 +89,7 @@ final class RateLimitBypassAnalyzer implements AnalyzerInterface
 
         // Check X-Real-IP
         $xRealIp = $request->getHeader('X-Real-Ip');
-        if ($xRealIp !== null && $xRealIp !== '') {
+        if ($xRealIp !== null && $xRealIp !== '' && !RequestInput::isSetByProxy($request, $xRealIp)) {
             if ($this->isFakeIp(trim($xRealIp))) {
                 $findings[] = sprintf('X-Real-IP contains suspicious IP: %s', substr($xRealIp, 0, 45));
                 $maxScore = max($maxScore, 50);
@@ -100,7 +97,7 @@ final class RateLimitBypassAnalyzer implements AnalyzerInterface
 
             // X-Real-IP differing from connection IP
             $connectionIp = $request->getIp();
-            if (trim($xRealIp) !== $connectionIp && !$this->isSameSubnet($xRealIp, $connectionIp)) {
+            if (!$this->isSameSubnet($xRealIp, $connectionIp)) {
                 $findings[] = sprintf(
                     'X-Real-IP (%s) differs significantly from connection IP',
                     substr($xRealIp, 0, 45)
@@ -113,7 +110,7 @@ final class RateLimitBypassAnalyzer implements AnalyzerInterface
         $spoofHeaders = ['X-Originating-Ip', 'True-Client-Ip', 'X-Client-Ip', 'X-Cluster-Client-Ip'];
         foreach ($spoofHeaders as $headerName) {
             $headerVal = $request->getHeader($headerName);
-            if ($headerVal !== null && $headerVal !== '') {
+            if ($headerVal !== null && $headerVal !== '' && !RequestInput::isSetByProxy($request, $headerVal)) {
                 $findings[] = sprintf(
                     'Uncommon IP header present: %s = %s',
                     $headerName,
@@ -125,7 +122,7 @@ final class RateLimitBypassAnalyzer implements AnalyzerInterface
 
         // Check CF-Connecting-IP when not likely from Cloudflare
         $cfIp = $request->getHeader('Cf-Connecting-Ip');
-        if ($cfIp !== null && $cfIp !== '') {
+        if ($cfIp !== null && $cfIp !== '' && !RequestInput::isSetByProxy($request, $cfIp)) {
             // In a honeypot context, presence of CF-Connecting-IP without other CF headers
             // suggests header spoofing
             $cfRay = $request->getHeader('Cf-Ray');
@@ -157,7 +154,8 @@ final class RateLimitBypassAnalyzer implements AnalyzerInterface
         // Multiple IP-related headers present = stronger signal
         $ipHeaderCount = 0;
         foreach (self::IP_HEADERS as $header) {
-            if ($request->getHeader($header) !== null) {
+            $value = $request->getHeader($header);
+            if ($value !== null && ($header === 'X-Forwarded-For' ? $ips !== [] : !RequestInput::isSetByProxy($request, $value))) {
                 $ipHeaderCount++;
             }
         }

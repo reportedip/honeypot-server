@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace ReportedIp\Honeypot\Detection;
 
 use ReportedIp\Honeypot\Core\Request;
+use ReportedIp\Honeypot\Network\IpResolver;
 
 /**
  * Labelled request values, as the payload-scanning analyzers look at them.
@@ -178,6 +179,67 @@ final class RequestInput
         }
 
         return $targets;
+    }
+
+    /**
+     * The part of X-Forwarded-For that the client sent itself. Behind a proxy
+     * everything from the client's address on was appended on the way here.
+     *
+     * @return list<string>
+     */
+    public static function claimedHops(Request $request): array
+    {
+        $hops = IpResolver::forwardedFor($request);
+        $client = self::clientPosition($request, $hops);
+
+        return $client !== null
+            ? array_slice($hops, 0, $client)
+            : array_values(array_filter($hops, static fn (string $hop): bool => !self::isSetByProxy($request, $hop)));
+    }
+
+    /**
+     * Whether an address in a header can come from a proxy in front of us: it
+     * names the client, or the previous proxy as the next one saw it.
+     */
+    public static function isSetByProxy(Request $request, string $address): bool
+    {
+        $address = IpResolver::normalize($address);
+        if ($address === IpResolver::normalize($request->getIp())) {
+            return true;
+        }
+
+        // Cloudflare itself sends nothing but the address of the client
+        if (!self::isProxied($request) || filter_var($address, FILTER_VALIDATE_IP) === false
+            || IpResolver::isCloudflare(IpResolver::normalize($request->getServerParam('REMOTE_ADDR') ?? ''))) {
+            return false;
+        }
+        if (!IpResolver::isPublic($address) || IpResolver::isCloudflare($address)) {
+            return true;
+        }
+        $hops = IpResolver::forwardedFor($request);
+        $client = self::clientPosition($request, $hops);
+
+        return $client !== null && in_array($address, array_slice($hops, $client), true);
+    }
+
+    /**
+     * Where a proxy put the client's address into the chain.
+     *
+     * @param list<string> $hops
+     */
+    private static function clientPosition(Request $request, array $hops): ?int
+    {
+        $found = self::isProxied($request) ? array_keys($hops, IpResolver::normalize($request->getIp()), true) : [];
+
+        return $found === [] ? null : end($found);
+    }
+
+    /**
+     * Whether the client address was taken from the headers of a trusted proxy.
+     */
+    private static function isProxied(Request $request): bool
+    {
+        return IpResolver::normalize($request->getServerParam('REMOTE_ADDR') ?? '') !== IpResolver::normalize($request->getIp());
     }
 
     /**

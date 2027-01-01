@@ -238,11 +238,45 @@ final class Request
      * Whether a browser says this request was triggered by another website.
      *
      * Any page can embed a honeypot URL and make its visitors request it, so
-     * such a request is no proof that the visitor is an attacker.
+     * such a request is no proof that the visitor is an attacker. Any client can
+     * send the header too, so it counts only for what a page can really cause.
      */
     public function isCrossSite(): bool
     {
-        return strtolower($this->getHeader('Sec-Fetch-Site') ?? '') === 'cross-site';
+        return strtolower($this->getHeader('Sec-Fetch-Site') ?? '') === 'cross-site' && $this->isPossibleFromAnyPage();
+    }
+
+    /**
+     * Whether a page on another website can make a browser send this method and
+     * content type. Everything else needs our consent (CORS); before it the
+     * browser only asks with OPTIONS.
+     */
+    private function isPossibleFromAnyPage(): bool
+    {
+        $type = strtolower(trim(explode(';', $this->getContentType() ?? '', 2)[0]));
+
+        return in_array($this->method, ['GET', 'HEAD', 'POST', 'OPTIONS'], true)
+            && in_array($type, ['', 'application/x-www-form-urlencoded', 'multipart/form-data', 'text/plain'], true);
+    }
+
+    /**
+     * The same visitor opening the front page: without the URL, the body and the
+     * headers that a page on another website can choose.
+     */
+    public function withoutPageInput(): self
+    {
+        $server = array_diff_key($this->server, array_flip([
+            'HTTP_REFERER', 'HTTP_ORIGIN', 'HTTP_ACCEPT_LANGUAGE', 'HTTP_CONTENT_LANGUAGE', 'HTTP_RANGE',
+            'HTTP_CONTENT_TYPE', 'HTTP_CONTENT_LENGTH', 'CONTENT_TYPE', 'CONTENT_LENGTH',
+            'HTTP_ACCESS_CONTROL_REQUEST_METHOD', 'HTTP_ACCESS_CONTROL_REQUEST_HEADERS',
+        ]));
+        $request = new self(
+            ['REQUEST_URI' => '/', 'REQUEST_METHOD' => 'GET', 'HTTP_ACCEPT' => '*/*'] + $server,
+            cookies: $this->cookies
+        );
+        $request->setIp($this->ip);
+
+        return $request;
     }
 
     /**

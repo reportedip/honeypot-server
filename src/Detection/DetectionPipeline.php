@@ -67,6 +67,29 @@ final class DetectionPipeline
     }
 
     /**
+     * Whether another website is behind everything that was found.
+     *
+     * Such a page chooses the URL and the form, not the User-Agent, the cookies
+     * or the other headers. What these give away is the client's own doing.
+     *
+     * @param DetectionResult[] $results
+     */
+    public static function isCausedByOtherSite(Request $request, array $results): bool
+    {
+        if (!$request->isCrossSite()) {
+            return false;
+        }
+        foreach ($results as $result) {
+            // Found in a cookie or the Authorization header, see App
+            if ($result->getAnalyzerName() === 'Honeytoken') {
+                return false;
+            }
+        }
+
+        return self::createDefault()->analyze($request->withoutPageInput()) === [];
+    }
+
+    /**
      * Run all registered analyzers against the given request.
      *
      * @param Request $request The incoming HTTP request.

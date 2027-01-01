@@ -8,7 +8,9 @@ use ReportedIp\Honeypot\Core\Config;
 use ReportedIp\Honeypot\Core\Request;
 use ReportedIp\Honeypot\Core\Version;
 use ReportedIp\Honeypot\Detection\CategoryRegistry;
+use ReportedIp\Honeypot\Detection\DetectionPipeline;
 use ReportedIp\Honeypot\Detection\DetectionResult;
+use ReportedIp\Honeypot\Network\IpResolver;
 use ReportedIp\Honeypot\Persistence\WebhookRepository;
 
 /**
@@ -92,14 +94,16 @@ final class WebhookDispatcher
      * Dispatch detections to all matching enabled webhooks.
      *
      * Requests another website triggered are left out: webhooks can forward to
-     * abuse databases, and the visitor is not the attacker.
+     * abuse databases, and the visitor is not the attacker. The same goes for
+     * public addresses that are never reported, such as Cloudflare's.
      *
      * @param DetectionResult[] $results
      * @return int Number of successfully delivered webhooks.
      */
     public function dispatch(Request $request, array $results): int
     {
-        if (empty($results) || $request->isCrossSite()) {
+        if (empty($results) || DetectionPipeline::isCausedByOtherSite($request, $results)
+            || (IpResolver::isPublic($request->getIp()) && !(new IpResolver($this->config))->isReportable($request))) {
             return 0;
         }
 

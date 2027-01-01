@@ -58,14 +58,14 @@ final class HeaderAnomalyAnalyzer implements AnalyzerInterface
         }
 
         // Check for X-Forwarded-For manipulation
-        $xff = $request->getHeader('X-Forwarded-For');
-        if ($xff !== null) {
-            if ($this->containsLoopbackEntry($xff)) {
+        $hops = RequestInput::claimedHops($request);
+        if ($hops !== []) {
+            if ($this->containsLoopbackEntry($hops)) {
                 $findings[] = 'Suspicious X-Forwarded-For with loopback address';
                 $maxScore = max($maxScore, 45);
             }
             // Multiple X-Forwarded-For entries suggesting header injection
-            if (substr_count($xff, ',') > 5) {
+            if (count($hops) > 6) {
                 $findings[] = 'Excessive X-Forwarded-For chain (possible header injection)';
                 $maxScore = max($maxScore, 40);
             }
@@ -119,19 +119,18 @@ final class HeaderAnomalyAnalyzer implements AnalyzerInterface
     /**
      * Check if an X-Forwarded-For chain contains a loopback/unspecified entry.
      *
+     * @param list<string> $hops
+     *
      * Vergleicht jeden Eintrag exakt, damit IPv6-Adressen wie
      * 2a06:98c0:3600::103 (enthalten "::1" als Substring) nicht
      * fälschlich als Loopback erkannt werden.
      */
-    private function containsLoopbackEntry(string $xff): bool
+    private function containsLoopbackEntry(array $hops): bool
     {
         $suspicious = ['localhost', '::1', '0.0.0.0', '::'];
 
-        foreach (explode(',', $xff) as $entry) {
-            $entry = strtolower(trim($entry));
-            // Optionalen Port abschneiden (z. B. "127.0.0.1:8080")
-            $entry = preg_replace('/^(\d{1,3}(?:\.\d{1,3}){3}):\d+$/', '$1', $entry) ?? $entry;
-
+        foreach ($hops as $entry) {
+            $entry = strtolower($entry);
             if (in_array($entry, $suspicious, true) || str_starts_with($entry, '127.')) {
                 return true;
             }

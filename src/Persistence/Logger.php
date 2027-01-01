@@ -7,6 +7,7 @@ namespace ReportedIp\Honeypot\Persistence;
 use ReportedIp\Honeypot\Api\ReportComment;
 use ReportedIp\Honeypot\Core\Config;
 use ReportedIp\Honeypot\Core\Request;
+use ReportedIp\Honeypot\Detection\DetectionPipeline;
 use ReportedIp\Honeypot\Detection\DetectionResult;
 use ReportedIp\Honeypot\Network\IpResolver;
 
@@ -23,7 +24,7 @@ final class Logger
     public const STATUS_SENT = 1;
     /** The API refused the report for good. Older rows: also whitelisted IPs. */
     public const STATUS_REJECTED = 2;
-    /** Private, loopback, link-local or reserved address: never reported. */
+    /** Private or reserved address, a proxy, or unclear who it was: never reported. */
     public const STATUS_NOT_PUBLIC = 3;
     /** Another website made the visitor's browser send it: never reported. */
     public const STATUS_CROSS_SITE = 4;
@@ -61,9 +62,9 @@ final class Logger
     {
         $ip = $request->getIp();
         $status = match (true) {
-            $request->isCrossSite()     => self::STATUS_CROSS_SITE,
-            !IpResolver::isPublic($ip)  => self::STATUS_NOT_PUBLIC,
-            default                     => self::STATUS_PENDING,
+            DetectionPipeline::isCausedByOtherSite($request, $detectionResults) => self::STATUS_CROSS_SITE,
+            !(new IpResolver($this->config))->isReportable($request)           => self::STATUS_NOT_PUBLIC,
+            default                                                            => self::STATUS_PENDING,
         };
 
         $postData = $request->getPostData();

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace ReportedIp\Honeypot\Tests\Unit;
 
 use ReportedIp\Honeypot\Core\Config;
+use ReportedIp\Honeypot\Detection\DetectionPipeline;
 use ReportedIp\Honeypot\Network\IpResolver;
 use ReportedIp\Honeypot\Tests\TestCase;
 
@@ -150,14 +151,56 @@ final class IpResolverTest extends TestCase
         $this->t->assertEquals('10.0.0.1', $this->resolve('10.0.0.1', '192.168.1.5'));
     }
 
-    public function testCloudflareIsOnlyTrustedWhenConfigured(): void
+    /**
+     * Who is resolved and whether that address may be reported, for every way a
+     * request can reach us. The attacker is 45.134.26.7 and forges 9.9.9.9.
+     */
+    public function testEveryChainWithAndWithoutForgedHeaders(): void
     {
-        $resolver = new IpResolver(new Config(['trusted_proxies' => []]));
-        $request = $this->createRequest([
-            'ip'      => '172.68.10.10',
-            'headers' => ['Cf-Connecting-Ip' => '8.8.4.4', 'X-Forwarded-For' => '8.8.4.4'],
-        ]);
-        $this->t->assertEquals('172.68.10.10', $resolver->resolve($request));
+        $me = '45.134.26.7';
+        $v4 = '172.68.1.2';
+        $v6 = '2400:cb00:1234::5';
+        $local = ['127.0.0.1/32', '10.0.0.0/8'];
+        $forged = ['X-Forwarded-For' => '9.9.9.9', 'X-Real-Ip' => '9.9.9.9', 'Cf-Connecting-Ip' => '9.9.9.9'];
+
+        foreach ([
+            // trusted_proxies, REMOTE_ADDR, headers, resolved, reportable
+            'direct'                               => [$local, $me, [], $me, true],
+            'direct, forged'                       => [$local, $me, $forged, $me, true],
+            'direct, forged, no proxies'           => [[], $me, $forged, $me, true],
+            'Cloudflare IPv4, empty list'          => [[], $v4, ['Cf-Connecting-Ip' => $me, 'X-Forwarded-For' => $me], $me, true],
+            'Cloudflare IPv6, IPv4 list'           => [['172.64.0.0/13'], $v6, ['Cf-Connecting-Ip' => $me, 'X-Forwarded-For' => $me], $me, true],
+            'Cloudflare, forged'                   => [$local, $v4, ['Cf-Connecting-Ip' => $me, 'X-Forwarded-For' => "9.9.9.9, {$me}", 'X-Real-Ip' => '9.9.9.9'], $me, true],
+            'Cloudflare without any header'        => [[], $v4, [], $v4, false],
+            'Cloudflare, local proxy'              => [$local, '127.0.0.1', ['Cf-Connecting-Ip' => $me, 'X-Forwarded-For' => "{$me}, {$v4}", 'X-Real-Ip' => $v4], $me, true],
+            'Cloudflare IPv6, local proxy, forged' => [$local, '127.0.0.1', ['Cf-Connecting-Ip' => $me, 'X-Forwarded-For' => "9.9.9.9, {$me}, {$v6}", 'X-Real-Ip' => $v6], $me, true],
+            'Cloudflare, proxy replaces the chain' => [$local, '127.0.0.1', ['Cf-Connecting-Ip' => $me, 'X-Forwarded-For' => $v4, 'X-Real-Ip' => $v4], $me, true],
+            'Cloudflare, proxy sets X-Real-IP'     => [$local, '127.0.0.1', ['Cf-Connecting-Ip' => $me, 'X-Real-Ip' => $v4], $me, true],
+            'local proxy'                          => [$local, '10.0.0.1', ['X-Forwarded-For' => $me, 'X-Real-Ip' => $me], $me, true],
+            'local proxy, forged'                  => [$local, '10.0.0.1', ['X-Forwarded-For' => "9.9.9.9, {$me}", 'X-Real-Ip' => $me, 'Cf-Connecting-Ip' => '9.9.9.9'], $me, true],
+            'local proxy, forged Cloudflare hop'   => [$local, '10.0.0.1', ['X-Forwarded-For' => "{$v4}, {$me}", 'Cf-Connecting-Ip' => '9.9.9.9'], $me, true],
+            'X-Real-IP only'                       => [$local, '10.0.0.1', ['X-Real-Ip' => $me], $me, true],
+            'X-Real-IP only, forged Cloudflare'    => [$local, '10.0.0.1', ['X-Real-Ip' => $me, 'X-Forwarded-For' => $v4, 'Cf-Connecting-Ip' => '9.9.9.9'], $me, true],
+            // The proxy vouches for one of the two, we cannot know for which
+            'X-Real-IP only, forged chain'         => [$local, '10.0.0.1', ['X-Real-Ip' => $me, 'X-Forwarded-For' => '9.9.9.9'], '9.9.9.9', false],
+            'X-Real-IP only, both in the chain'    => [$local, '10.0.0.1', ['X-Real-Ip' => $me, 'X-Forwarded-For' => "{$me}, 9.9.9.9"], '9.9.9.9', false],
+            'local proxy without headers'          => [$local, '10.0.0.1', [], '10.0.0.1', false],
+            'public proxy without headers'         => [['45.9.20.1'], '45.9.20.1', [], '45.9.20.1', false],
+            'everybody trusted'                    => [['0.0.0.0/0'], $me, [], $me, true],
+            'IPv6 in long form'                    => [$local, '10.0.0.1', ['X-Forwarded-For' => '2A01:4F8:0:0::7', 'X-Real-Ip' => '2a01:4f8::7'], '2a01:4f8::7', true],
+        ] as $case => [$trusted, $remoteAddr, $headers, $expected, $reportable]) {
+            $resolver = new IpResolver(new Config(['trusted_proxies' => $trusted]));
+            $request = $this->createRequest(['ip' => $remoteAddr, 'headers' => $headers]);
+            $request->setIp($resolver->resolve($request));
+            $this->t->assertEquals([$expected, $reportable], [$request->getIp(), $resolver->isReportable($request)], $case);
+
+            // What our own proxies add is no attempt to get around a limit
+            if (!str_contains($case, 'forged') && $reportable) {
+                $request = $this->createRequest(['ip' => $remoteAddr, 'headers' => $headers + ['Cf-Ray' => '8f-FRA', 'True-Client-Ip' => $expected]]);
+                $request->setIp($expected);
+                $this->t->assertEquals([], DetectionPipeline::createDefault()->analyze($request), $case);
+            }
+        }
     }
 
     public function testIpv4MappedAddressIsNormalised(): void

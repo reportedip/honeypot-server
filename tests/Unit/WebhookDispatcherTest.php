@@ -296,4 +296,11 @@ final class WebhookDispatcherTest extends TestCase
         $this->repo->update($id, ['name' => 'Dead', 'url' => 'unsupported://other']);
         $this->t->assertFalse(WebhookDispatcher::isPaused($this->repo->getById($id)));
     }
+
+    public function testDispatchSkipsProxyAddresses(): void
+    {
+        $id = $this->repo->add(['name' => 'All', 'url' => 'unsupported://hook']);
+        $this->dispatcher->dispatch($this->createRequest(['ip' => '172.68.1.1']), [$this->makeResult()]);
+        $this->t->assertEquals('', (string) $this->repo->getById($id)['last_status']);
+    }
 }

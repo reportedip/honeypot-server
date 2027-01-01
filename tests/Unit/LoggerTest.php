@@ -246,4 +246,14 @@ final class LoggerTest extends TestCase
         $this->t->assertEquals('', $output);
         $this->t->assertEquals([30, 30], array_values($this->db->query('SELECT COUNT(*) AS n, COUNT(DISTINCT ip) AS ips FROM honeypot_logs')->fetch()));
     }
+
+    public function testProxyAndCloudflareAddressesAreNeverQueued(): void
+    {
+        $results = [new DetectionResult([15], 'probe', 50, 'Probe')];
+        foreach (['172.68.1.1', '2606:4700::1'] as $ip) {
+            $this->logger->log($this->createRequest(['ip' => $ip]), $results);
+            $this->t->assertEquals(Logger::STATUS_NOT_PUBLIC, (int) $this->logger->getLogsByIp($ip)[0]['sent'], $ip);
+        }
+        $this->t->assertEquals(0, $this->logger->getStats()['pending']);
+    }
 }

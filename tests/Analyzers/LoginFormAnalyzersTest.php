@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace ReportedIp\Honeypot\Tests\Analyzers;
 
 use ReportedIp\Honeypot\Detection\Analyzers\BruteForceAnalyzer;
+use ReportedIp\Honeypot\Detection\Analyzers\HeaderAnomalyAnalyzer;
 use ReportedIp\Honeypot\Detection\Analyzers\PasswordResetAbuseAnalyzer;
 use ReportedIp\Honeypot\Detection\Analyzers\RateLimitBypassAnalyzer;
 use ReportedIp\Honeypot\Detection\Analyzers\SessionHijackingAnalyzer;
@@ -58,5 +59,20 @@ final class LoginFormAnalyzersTest extends TestCase
         $analyzer = new RateLimitBypassAnalyzer();
         $this->t->assertNotNull($analyzer->analyze($this->createRequest(['headers' => ['X-Forwarded-For' => '127.0.0.1']])));
         $this->t->assertNull($analyzer->analyze($this->createRequest(['headers' => ['X-Forwarded-For' => '192.168.1.23']])));
+    }
+
+    public function testForgedAddressHeadersAreStillFound(): void
+    {
+        $analyzer = new RateLimitBypassAnalyzer();
+        $forged = ['X-Forwarded-For' => '127.0.0.1', 'X-Real-Ip' => '9.9.9.9', 'X-Client-Ip' => '127.0.0.1', 'True-Client-Ip' => '8.8.4.4'];
+        $this->t->assertNotNull($analyzer->analyze($this->createRequest(['headers' => $forged])), 'direct');
+
+        // Through Cloudflare and a local proxy, which append what they saw
+        foreach ([['172.68.1.2', '127.0.0.1, 45.134.26.7'], ['10.0.0.1', '127.0.0.1, 45.134.26.7, 172.68.1.2']] as [$remoteAddr, $chain]) {
+            $request = $this->createRequest(['ip' => $remoteAddr, 'headers' => ['X-Forwarded-For' => $chain] + $forged]);
+            $request->setIp('45.134.26.7');
+            $this->t->assertContains('X-Forwarded-For contains suspicious IP', (string) $analyzer->analyze($request)?->getComment(), $remoteAddr);
+            $this->t->assertNotNull((new HeaderAnomalyAnalyzer())->analyze($request), $remoteAddr);
+        }
     }
 }
