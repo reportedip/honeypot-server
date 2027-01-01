@@ -1,192 +1,138 @@
 <?php
+
 /**
- * Joomla administrator control panel template.
+ * Joomla administration (Atum).
  *
- * Variables: $site_name, $site_url, $joomla_version, $request_path
+ * Variables: see parts/setup.php, plus $request_query, $upload_failed
  */
 
-$siteUrl = htmlspecialchars($site_url ?? '', ENT_QUOTES, 'UTF-8');
-$siteName = htmlspecialchars($site_name ?? 'My Joomla Site', ENT_QUOTES, 'UTF-8');
-$version = htmlspecialchars($joomla_version ?? '4.4.2', ENT_QUOTES, 'UTF-8');
+use ReportedIp\Honeypot\Profile\CmsVersion;
+
+require __DIR__ . '/parts/setup.php';
+
+$menu = [
+    'com_cpanel'    => ['Home Dashboard', 'home'],
+    'com_content'   => ['Content', 'file-alt'],
+    'com_menus'     => ['Menus', 'list'],
+    'com_modules'   => ['Modules', 'cube'],
+    'com_plugins'   => ['Plugins', 'plug'],
+    'com_users'     => ['Users', 'users'],
+    'com_installer' => ['Extensions: Install', 'puzzle-piece'],
+    'com_config'    => ['Global Configuration', 'cog'],
+];
+$titles = ['com_content' => 'Articles'] + array_map(static fn (array $item): string => $item[0], $menu)
+    + ['com_categories' => 'Articles: Categories', 'com_media' => 'Media', 'com_cache' => 'Cache: Clear Cache', 'com_checkin' => 'Maintenance: Global Check-in'];
+$option = $request_query['option'] ?? 'com_cpanel';
+$option = is_string($option) && isset($titles[$option]) ? $option : 'com_cpanel';
+$title = $titles[$option];
+$link = static fn (string $component): string => '/administrator/index.php?option=' . $component;
+$siteIcons = [
+    'com_users' => ['Users', 'users'],
+    'com_content' => ['Articles', 'file-alt'],
+    'com_categories' => ['Article Categories', 'folder-open'],
+    'com_media' => ['Media', 'images'],
+    'com_modules' => ['Modules', 'cube'],
+    'com_plugins' => ['Plugins', 'plug'],
+];
+$systemIcons = ['com_checkin' => ['Global Checkin', 'wrench'], 'com_cache' => ['Cache', 'cube'], 'com_config' => ['Global Configuration', 'cog']];
+$list = match ($option) {
+    'com_menus'      => [['Title', 'Published'], [['Main Menu', (string) (count($pages) + 2)]]],
+    'com_modules'    => [['Title', 'Position', 'Type'], [['Main Menu', 'menu', 'Menu'], ['Login Form', 'sidebar-right', 'Login'], ['Breadcrumbs', 'breadcrumbs', 'Breadcrumbs'], ['Search', 'search', 'Smart Search']]],
+    'com_plugins'    => [['Plugin Name', 'Type', 'Element'], [['Authentication - Joomla', 'authentication', 'joomla'], ['Content - Page Break', 'content', 'pagebreak'], ['Editor - TinyMCE', 'editors', 'tinymce'], ['System - Redirect', 'system', 'redirect'], ['User - Joomla!', 'user', 'joomla']]],
+    'com_users'      => [['Name', 'Username', 'Enabled', 'User Groups'], [['Super User', 'admin', 'Yes', 'Super Users'], ['Editor', 'editor', 'Yes', 'Editor']]],
+    'com_categories' => [['Title', 'Published'], [['Uncategorised', (string) count($entries)]]],
+    default          => null,
+};
 ?>
 <!DOCTYPE html>
-<html lang="en-GB" dir="ltr">
+<html lang="en-gb" dir="ltr" data-color-scheme-os>
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="robots" content="noindex, nofollow">
-<title>Home Dashboard - <?php echo $siteName; ?> - Administration</title>
-<style type="text/css">
-*{margin:0;padding:0;box-sizing:border-box}
-body{font-family:"Roboto",-apple-system,BlinkMacSystemFont,"Segoe UI","Helvetica Neue",Arial,sans-serif;font-size:14px;line-height:1.5;color:#212529;background:#f0f4fb}
-a{color:#457b9d;text-decoration:none}
-a:hover{color:#1d3557}
-.header{position:fixed;top:0;left:0;right:0;height:50px;background:#1d3557;z-index:999;display:flex;align-items:center;padding:0 16px}
-.header .logo{color:#fff;font-weight:700;font-size:18px;margin-right:30px}
-.header .logo span{color:#a8dadc}
-.header nav a{color:#a8dadc;padding:14px 16px;font-size:14px;display:inline-block}
-.header nav a:hover{color:#fff;background:rgba(255,255,255,0.1)}
-.header .header-right{margin-left:auto;display:flex;align-items:center;gap:12px}
-.header .header-right a{color:#a8dadc;font-size:13px}
-.header .header-right a:hover{color:#fff}
-.sidebar{position:fixed;top:50px;left:0;bottom:0;width:250px;background:#fff;border-right:1px solid #dee2e6;overflow-y:auto}
-.sidebar .menu{list-style:none;padding:10px 0}
-.sidebar .menu li{border-bottom:1px solid #f0f0f0}
-.sidebar .menu li a{display:block;padding:10px 20px;color:#495057;font-size:14px}
-.sidebar .menu li a:hover{background:#f0f4fb;color:#1d3557}
-.sidebar .menu li.active a{background:#e7f1ff;color:#1d3557;font-weight:600;border-left:3px solid #457b9d}
-.main-container{margin-left:250px;padding:70px 24px 24px}
-.main-container h1{font-size:22px;font-weight:600;margin-bottom:20px;color:#1d3557}
-.cpanel-modules{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:16px;margin-bottom:30px}
-.cpanel-item{background:#fff;border:1px solid #dee2e6;border-radius:8px;padding:20px;text-align:center;transition:box-shadow .15s}
-.cpanel-item:hover{box-shadow:0 2px 8px rgba(0,0,0,0.1)}
-.cpanel-item .icon{font-size:36px;color:#457b9d;margin-bottom:8px}
-.cpanel-item .title{font-size:14px;font-weight:500;color:#212529}
-.cpanel-item .badge{display:inline-block;background:#dc3545;color:#fff;font-size:11px;padding:2px 8px;border-radius:10px;margin-left:4px}
-.info-panels{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:20px;margin-top:20px}
-.info-panel{background:#fff;border:1px solid #dee2e6;border-radius:8px;overflow:hidden}
-.info-panel .panel-header{background:#f8f9fa;padding:12px 16px;border-bottom:1px solid #dee2e6;font-weight:600;font-size:15px;color:#1d3557}
-.info-panel .panel-body{padding:16px}
-.info-panel table{width:100%;border-collapse:collapse;font-size:13px}
-.info-panel th,.info-panel td{text-align:left;padding:6px 8px;border-bottom:1px solid #f0f0f0}
-.info-panel th{font-weight:600;color:#495057}
-.footer{position:fixed;bottom:0;left:250px;right:0;padding:8px 16px;background:#f8f9fa;border-top:1px solid #dee2e6;font-size:12px;color:#6c757d}
-.footer a{color:#457b9d}
-@media(max-width:768px){.sidebar{width:60px}.sidebar .menu li a{font-size:0;padding:14px}.main-container{margin-left:60px}.footer{left:60px}}
-</style>
+	<meta charset="utf-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1">
+	<meta name="generator" content="Joomla! - Open Source Content Management">
+	<title><?php echo $title, ' - ', $siteName; ?> - Administration</title>
+	<?php require __DIR__ . '/parts/admin-styles.php'; ?>
+
+	<script type="application/json" class="joomla-script-options new"><?php echo $scriptOptions('/administrator'); ?></script>
 </head>
-<body>
+<body class="admin admin-view <?php echo $option; ?> layout-default">
+	<header id="header" class="header">
+		<div class="logo">Joomla!</div>
+		<button type="button" class="nav-toggle" popovertarget="sidebar-wrapper" aria-label="Toggle Menu"><span class="icon-bars" aria-hidden="true"></span></button>
+		<h1 class="page-title"><span class="icon-<?php echo $menu[$option][1] ?? 'folder-open'; ?>" aria-hidden="true"></span> <?php echo $title; ?></h1>
+		<div class="header-items">
+			<div class="header-item"><div class="header-item-content joomlaversion"><span class="visually-hidden">The currently installed Joomla! version is "&#x200E;<?php echo CmsVersion::JOOMLA; ?>"</span><span aria-hidden="true">&#x200E;<?php echo CmsVersion::JOOMLA; ?></span></div></div>
+			<div class="header-item"><a href="<?php echo $base; ?>/" class="header-item-content" title="Open frontend of <?php echo $siteName; ?> in a new window." target="_blank"><span class="icon-external-link-alt" aria-hidden="true"></span><span class="header-item-text"><?php echo $siteName; ?></span></a></div>
+			<div class="header-item"><a href="<?php echo $link('com_login'); ?>&amp;task=logout&amp;<?php echo $token; ?>=1" class="header-item-content"><span class="icon-user" aria-hidden="true"></span><span class="header-item-text">Log out</span></a></div>
+		</div>
+	</header>
+	<div id="wrapper" class="wrapper flex-grow-1">
+		<div id="sidebar-wrapper" class="sidebar-wrapper sidebar-menu admin-menu" popover>
+			<nav class="main-nav-container" aria-label="Main Menu"><ul id="menu12" class="nav flex-column main-nav list-unstyled">
+<?php foreach ($menu as $component => [$label, $icon]): ?>
+				<li class="item item-level-1<?php echo $component === $option ? ' mm-active' : ''; ?>"><a class="no-dropdown" href="<?php echo $link($component); ?>"<?php echo $component === $option ? ' aria-current="page"' : ''; ?>><span class="icon-<?php echo $icon; ?> icon-fw" aria-hidden="true"></span><span class="sidebar-item-title"><?php echo $label; ?></span></a></li>
+<?php endforeach; ?>
+			</ul></nav>
+		</div>
+		<div class="container-fluid container-main">
+			<section id="content" class="content">
+				<div id="system-message-container" aria-live="polite"><?php echo !empty($upload_failed) ? $alert('danger', 'There was an error uploading this file to the server.') : ''; ?></div>
+				<main>
+<?php if ($option === 'com_cpanel'): ?>
+<div id="cpanel-modules" class="cpanel-modules cpanel"><div class="card-columns">
+<?php foreach (['Site' => $siteIcons, 'System' => $systemIcons] as $heading => $icons): ?>
+	<div class="card">
+		<div class="card-header"><h2><?php echo $heading; ?></h2></div>
+		<nav class="quick-icons" aria-label="Quick Links <?php echo $heading; ?>"><ul class="nav flex-wrap">
+<?php foreach ($icons as $component => [$label, $icon]): ?>
+			<li class="quickicon quickicon-single"><a href="<?php echo $link($component); ?>"><div class="quickicon-icon"><div class="icon-<?php echo $icon; ?>" aria-hidden="true"></div></div><div class="quickicon-name"><?php echo $label; ?></div></a></li>
+<?php endforeach; ?>
+		</ul></nav>
+	</div>
+<?php endforeach; ?>
+	<div class="card">
+		<div class="card-header"><h2>Logged-in Users</h2></div>
+		<div class="table-responsive"><table class="table"><thead><tr><th scope="col">Name</th><th scope="col">Location</th><th scope="col">Date</th></tr></thead><tbody><tr><td><a href="<?php echo $link('com_users'); ?>">Super User</a></td><td>Administration</td><td><?php echo date('Y-m-d H:i'); ?></td></tr></tbody></table></div>
+	</div>
+	<div class="card">
+		<div class="card-header"><h2>Recently Added Articles</h2></div>
+		<div class="table-responsive"><table class="table"><thead><tr><th scope="col">Title</th><th scope="col">Author</th><th scope="col">Date Created</th></tr></thead><tbody>
+<?php foreach (array_slice($posts, 0, 5) as $item): ?>
+			<tr><td><a href="<?php echo $link('com_content'); ?>"><?php echo $e($item['title']); ?></a></td><td><?php echo $e($item['author']); ?></td><td><?php echo date('Y-m-d', strtotime($item['published_date']) ?: 0); ?></td></tr>
+<?php endforeach; ?>
+		</tbody></table></div>
+	</div>
+</div></div>
+<?php elseif ($option === 'com_content'): ?>
+<div class="main-card table-responsive"><table class="table itemList" id="articleList"><thead><tr><th scope="col">Status</th><th scope="col">Title</th><th scope="col">Access</th><th scope="col">Author</th><th scope="col">Date Created</th><th scope="col">ID</th></tr></thead><tbody>
+<?php foreach ($entries as $item): ?>
+	<tr><td>Published</td><td><a href="<?php echo $e($item['url']); ?>"><?php echo $e($item['title']); ?></a></td><td>Public</td><td><?php echo $e($item['author']); ?></td><td><?php echo date('Y-m-d', strtotime($item['published_date']) ?: 0); ?></td><td><?php echo (int) $item['id']; ?></td></tr>
+<?php endforeach; ?>
+</tbody></table></div>
+<?php elseif ($option === 'com_installer'): ?>
+<form enctype="multipart/form-data" action="<?php echo $link('com_installer'); ?>&amp;view=install" method="post" name="adminForm" id="adminForm" class="main-card">
+	<h2>Upload Package File</h2>
+	<div class="form-group"><label for="install_package">Extension package file</label><input class="form-control" type="file" id="install_package" name="install_package" required></div>
+	<p>Maximum upload size: <strong><?php echo ini_get('upload_max_filesize'); ?>B</strong></p>
+	<button class="btn btn-primary" type="submit" id="installbutton_package">Upload &amp; Install</button>
+	<input type="hidden" name="type" value="">
+	<input type="hidden" name="installtype" value="upload">
+	<input type="hidden" name="task" value="install.install">
+	<?php echo $tokenField; ?>
 
-<div class="header">
-<div class="logo"><span>J!</span> <?php echo $siteName; ?></div>
-<nav>
-<a href="<?php echo $siteUrl; ?>/administrator/index.php">System</a>
-<a href="<?php echo $siteUrl; ?>/administrator/index.php?option=com_content">Content</a>
-<a href="<?php echo $siteUrl; ?>/administrator/index.php?option=com_menus">Menus</a>
-<a href="<?php echo $siteUrl; ?>/administrator/index.php?option=com_modules">Extensions</a>
-<a href="<?php echo $siteUrl; ?>/administrator/index.php?option=com_users">Users</a>
-</nav>
-<div class="header-right">
-<a href="<?php echo $siteUrl; ?>/" title="Preview site">Visit Site</a>
-<a href="<?php echo $siteUrl; ?>/administrator/index.php?option=com_admin&task=profile.edit">Super User</a>
-<a href="<?php echo $siteUrl; ?>/administrator/index.php?option=com_login&task=logout">Logout</a>
-</div>
-</div>
-
-<div class="sidebar">
-<ul class="menu">
-<li class="active"><a href="<?php echo $siteUrl; ?>/administrator/">Home Dashboard</a></li>
-<li><a href="<?php echo $siteUrl; ?>/administrator/index.php?option=com_cpanel&view=cpanel&dashboard=system">System Dashboard</a></li>
-<li><a href="<?php echo $siteUrl; ?>/administrator/index.php?option=com_config">Global Configuration</a></li>
-<li><a href="<?php echo $siteUrl; ?>/administrator/index.php?option=com_checkin">Global Check-in</a></li>
-<li><a href="<?php echo $siteUrl; ?>/administrator/index.php?option=com_cache">Clear Cache</a></li>
-<li><a href="<?php echo $siteUrl; ?>/administrator/index.php?option=com_installer">Install Extensions</a></li>
-<li><a href="<?php echo $siteUrl; ?>/administrator/index.php?option=com_installer&view=update">Update Extensions</a></li>
-<li><a href="<?php echo $siteUrl; ?>/administrator/index.php?option=com_installer&view=languages">Install Languages</a></li>
-</ul>
-</div>
-
-<div class="main-container">
-<h1>Home Dashboard</h1>
-
-<div class="cpanel-modules">
-<a class="cpanel-item" href="<?php echo $siteUrl; ?>/administrator/index.php?option=com_content">
-<div class="icon">&#128196;</div>
-<div class="title">Articles</div>
-</a>
-<a class="cpanel-item" href="<?php echo $siteUrl; ?>/administrator/index.php?option=com_categories">
-<div class="icon">&#128193;</div>
-<div class="title">Categories</div>
-</a>
-<a class="cpanel-item" href="<?php echo $siteUrl; ?>/administrator/index.php?option=com_media">
-<div class="icon">&#127748;</div>
-<div class="title">Media</div>
-</a>
-<a class="cpanel-item" href="<?php echo $siteUrl; ?>/administrator/index.php?option=com_modules">
-<div class="icon">&#128230;</div>
-<div class="title">Modules</div>
-</a>
-<a class="cpanel-item" href="<?php echo $siteUrl; ?>/administrator/index.php?option=com_users">
-<div class="icon">&#128101;</div>
-<div class="title">Users</div>
-</a>
-<a class="cpanel-item" href="<?php echo $siteUrl; ?>/administrator/index.php?option=com_menus">
-<div class="icon">&#9776;</div>
-<div class="title">Menus</div>
-</a>
-<a class="cpanel-item" href="<?php echo $siteUrl; ?>/administrator/index.php?option=com_plugins">
-<div class="icon">&#128268;</div>
-<div class="title">Plugins</div>
-</a>
-<a class="cpanel-item" href="<?php echo $siteUrl; ?>/administrator/index.php?option=com_templates">
-<div class="icon">&#127912;</div>
-<div class="title">Templates</div>
-</a>
-<a class="cpanel-item" href="<?php echo $siteUrl; ?>/administrator/index.php?option=com_languages">
-<div class="icon">&#127760;</div>
-<div class="title">Languages</div>
-</a>
-<a class="cpanel-item" href="<?php echo $siteUrl; ?>/administrator/index.php?option=com_installer&view=update">
-<div class="icon">&#128260;</div>
-<div class="title">Updates <span class="badge">2</span></div>
-</a>
-</div>
-
-<div class="info-panels">
-<div class="info-panel">
-<div class="panel-header">Site Information</div>
-<div class="panel-body">
-<table>
-<tr><th>PHP</th><td>8.2.14</td></tr>
-<tr><th>Database</th><td>MySQL 8.0.35-0ubuntu0.22.04.1</td></tr>
-<tr><th>Joomla! Version</th><td><?php echo $version; ?> Stable</td></tr>
-<tr><th>Web Server</th><td>Apache/2.4.58</td></tr>
-<tr><th>PHP Memory Limit</th><td>256M</td></tr>
-<tr><th>Configuration File</th><td>Writable</td></tr>
-</table>
-</div>
-</div>
-
-<div class="info-panel">
-<div class="panel-header">Logged-in Users</div>
-<div class="panel-body">
-<table>
-<tr><th>Name</th><th>Location</th><th>Last Activity</th></tr>
-<tr><td>Super User</td><td>Administrator</td><td><?php echo date('H:i'); ?></td></tr>
-</table>
-</div>
-</div>
-
-<div class="info-panel">
-<div class="panel-header">Recently Added Articles</div>
-<div class="panel-body">
-<table>
-<tr><th>Title</th><th>Date</th><th>Author</th></tr>
-<tr><td><a href="<?php echo $siteUrl; ?>/administrator/index.php?option=com_content&task=article.edit&id=3">Latest News and Announcements</a></td><td>Feb 5, 2024</td><td>Super User</td></tr>
-<tr><td><a href="<?php echo $siteUrl; ?>/administrator/index.php?option=com_content&task=article.edit&id=2">Our Services</a></td><td>Jan 20, 2024</td><td>Super User</td></tr>
-<tr><td><a href="<?php echo $siteUrl; ?>/administrator/index.php?option=com_content&task=article.edit&id=1">Welcome</a></td><td>Jan 15, 2024</td><td>Super User</td></tr>
-</table>
-</div>
-</div>
-
-<div class="info-panel">
-<div class="panel-header">Popular Articles</div>
-<div class="panel-body">
-<table>
-<tr><th>Title</th><th>Hits</th></tr>
-<tr><td>Welcome to <?php echo $siteName; ?></td><td>1,247</td></tr>
-<tr><td>Our Services</td><td>853</td></tr>
-<tr><td>Latest News and Announcements</td><td>412</td></tr>
-</table>
-</div>
-</div>
-</div>
-
-</div>
-
-<div class="footer">
-Joomla! <?php echo $version; ?> Stable <a href="https://www.joomla.org">Joomla!</a> is free software released under the GNU General Public License.
-</div>
-
+</form>
+<?php elseif ($list !== null): ?>
+<div class="main-card table-responsive"><table class="table itemList"><thead><tr><?php foreach ($list[0] as $column): ?><th scope="col"><?php echo $column; ?></th><?php endforeach; ?></tr></thead><tbody>
+<?php foreach ($list[1] as $row): ?>
+	<tr><?php foreach ($row as $value): ?><td><?php echo $value; ?></td><?php endforeach; ?></tr>
+<?php endforeach; ?>
+</tbody></table></div>
+<?php else: ?>
+<div class="main-card"><div class="alert">No Matching Results</div></div>
+<?php endif; ?>
+				</main>
+			</section>
+		</div>
+	</div>
 </body>
 </html>

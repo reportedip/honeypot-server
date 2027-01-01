@@ -1,145 +1,157 @@
 <?php
+
 /**
- * Joomla administrator login form template.
+ * Joomla administrator login (Atum) and the member forms of the site (Cassiopeia).
  *
- * Variables: $site_name, $site_url, $joomla_version, $error, $username_value,
- *            Optional: $is_registration_page, $registration_success, $registration_message
+ * Variables: see parts/setup.php, plus
+ * $error, $username_value, $request_path, $request_query, $is_registration_page, $registration_success
  */
 
-$siteUrl = htmlspecialchars($site_url ?? '', ENT_QUOTES, 'UTF-8');
-$siteName = htmlspecialchars($site_name ?? 'My Joomla Site', ENT_QUOTES, 'UTF-8');
-$version = htmlspecialchars($joomla_version ?? '4.4.2', ENT_QUOTES, 'UTF-8');
-$errorMsg = $error ?? '';
-$usernameVal = htmlspecialchars($username_value ?? '', ENT_QUOTES, 'UTF-8');
-$isRegister = !empty($is_registration_page);
-$regSuccess = !empty($registration_success);
-$regMessage = $registration_message ?? '';
+require __DIR__ . '/parts/setup.php';
+
+$failed = ($error ?? '') !== '';
+$mismatch = $t(
+    'Username and password do not match or you do not have an account yet.',
+    'Benutzername und Passwort falsch oder das Benutzerkonto existiert noch nicht.'
+);
+
+if (!str_starts_with((string) ($request_path ?? ''), '/administrator')) {
+    $view = match (true) {
+        !empty($is_registration_page) => 'registration',
+        default => preg_match('#/(reset|remind)/?$#', (string) ($request_path ?? ''), $match) ? $match[1] : ($request_query['view'] ?? 'login'),
+    };
+    $view = in_array($view, ['registration', 'reset', 'remind'], true) ? $view : 'login';
+    $pageTitle = match ($view) {
+        'registration' => $t('User Registration', 'Benutzerregistrierung'),
+        'reset'        => $t('Forgot your password?', 'Passwort vergessen?'),
+        'remind'       => $t('Forgot your username?', 'Benutzername vergessen?'),
+        default        => $t('Log in', 'Anmelden'),
+    };
+    $bodyClass = 'com_users wrapper-static view-' . $view . ' no-layout no-task itemid-101 has-sidebar-right';
+    $notice = match (true) {
+        !empty($registration_success) => $alert('success', $t(
+            'Your account has been created and an activation link has been sent to the email address you entered.',
+            'Ihr Benutzerkonto wurde angelegt. Ein Aktivierungslink wurde an die angegebene E-Mail-Adresse gesendet.'
+        )),
+        $failed && $view === 'login' => $alert('warning', $mismatch),
+        $failed => $alert('success', $t(
+            'If the email address you entered is registered on this site you will shortly receive an email with further instructions.',
+            'Wenn die angegebene E-Mail-Adresse auf dieser Website registriert ist, erhalten Sie in Kürze eine E-Mail mit weiteren Anweisungen.'
+        )),
+        default => '',
+    };
+
+    require __DIR__ . '/parts/header.php';
+    ?>
+<div class="com-users-<?php echo $view === 'remind' ? 'reset' : $view; ?> <?php echo $view; ?>">
+	<div class="page-header"><h1><?php echo $pageTitle; ?></h1></div>
+<?php if ($view === 'registration'): ?>
+	<form id="member-registration" action="/index.php/component/users/registration?task=registration.register" method="post" class="com-users-registration__form form-validate">
+		<fieldset>
+			<?php echo $field('text', 'jform[name]', $t('Name', 'Name'), 'autocomplete="name"'),
+                $field('text', 'jform[username]', $t('Username', 'Benutzername'), 'autocomplete="username"'),
+                $field('password', 'jform[password1]', $t('Password', 'Passwort'), 'autocomplete="new-password"'),
+                $field('password', 'jform[password2]', $t('Confirm Password', 'Passwort bestätigen'), 'autocomplete="new-password"'),
+                $field('email', 'jform[email1]', $t('Email Address', 'E-Mail-Adresse'), 'autocomplete="email"'); ?>
+		</fieldset>
+		<button type="submit" class="com-users-registration__register btn btn-primary validate"><?php echo $t('Register', 'Registrieren'); ?></button>
+		<input type="hidden" name="option" value="com_users">
+		<input type="hidden" name="task" value="registration.register">
+		<?php echo $tokenField; ?>
+
+	</form>
+<?php elseif ($view !== 'login'): ?>
+	<form id="user-registration" action="/index.php/component/users/<?php echo $view; ?>?task=<?php echo $view === 'reset' ? 'reset.request' : 'remind.remind'; ?>" method="post" class="com-users-<?php echo $view; ?>__form form-validate">
+		<fieldset>
+			<p><?php echo $t('Please enter the email address for your account.', 'Bitte geben Sie die E-Mail-Adresse Ihres Benutzerkontos ein.'); ?></p>
+			<?php echo $field('email', 'jform[email]', $t('Email Address', 'E-Mail-Adresse'), 'autocomplete="email"'); ?>
+		</fieldset>
+		<button type="submit" class="btn btn-primary validate"><?php echo $t('Submit', 'Absenden'); ?></button>
+		<?php echo $tokenField; ?>
+
+	</form>
+<?php else: ?>
+	<form action="/index.php/component/users/login?task=user.login" method="post" id="com-users-login__form" class="com-users-login__form form-validate form-horizontal well">
+		<fieldset>
+			<div class="com-users-login__input control-group"><div class="control-label"><label id="username-lbl" for="username" class="required"><?php echo $t('Username', 'Benutzername'); ?><span class="star" aria-hidden="true">&#160;*</span></label></div><div class="controls"><input type="text" name="username" id="username" value="<?php echo $e($username_value ?? ''); ?>" class="validate-username required form-control" size="25" required autocomplete="username"></div></div>
+			<?php echo $field('password', 'password', $t('Password', 'Passwort'), 'autocomplete="current-password"'); ?>
+			<button type="submit" class="btn btn-primary"><?php echo $t('Log in', 'Anmelden'); ?></button>
+			<input type="hidden" name="return" value="">
+			<?php echo $tokenField; ?>
+
+		</fieldset>
+	</form>
+<?php endif; ?>
+</div>
+<?php
+    require __DIR__ . '/parts/footer.php';
+
+    return;
+}
 ?>
 <!DOCTYPE html>
-<html lang="<?php echo htmlspecialchars($language ?? 'en-GB', ENT_QUOTES, 'UTF-8'); ?>" dir="ltr">
+<html lang="<?php echo $lang; ?>" dir="ltr" data-color-scheme-os>
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="robots" content="noindex, nofollow">
-<title><?php echo $isRegister ? 'Create Account' : ($siteName . ' - Administration'); ?></title>
-<style type="text/css">
-*{margin:0;padding:0;box-sizing:border-box}
-body{font-family:"Roboto",-apple-system,BlinkMacSystemFont,"Segoe UI","Helvetica Neue",Arial,sans-serif;font-size:16px;line-height:1.5;background:#f0f4fb;min-height:100vh;display:flex;align-items:center;justify-content:center}
-.login-wrapper{width:400px;max-width:90%;padding:20px}
-.login-logo{text-align:center;margin-bottom:30px}
-.login-logo svg{width:80px;height:80px}
-.login-logo h1{font-size:18px;font-weight:400;color:#495057;margin-top:10px}
-.login-card{background:#fff;border-radius:8px;box-shadow:0 2px 10px rgba(0,0,0,0.1);padding:30px;margin-bottom:20px}
-.login-card h2{font-size:20px;font-weight:600;color:#1d3557;margin-bottom:20px;text-align:center}
-.form-group{margin-bottom:16px}
-.form-group label{display:block;font-size:14px;font-weight:500;color:#495057;margin-bottom:6px}
-.form-group input{width:100%;padding:10px 14px;border:1px solid #ced4da;border-radius:4px;font-size:15px;font-family:inherit;background:#fff;color:#212529;transition:border-color .15s}
-.form-group input:focus{border-color:#457b9d;outline:0;box-shadow:0 0 0 3px rgba(69,123,157,0.25)}
-.form-group select{width:100%;padding:10px 14px;border:1px solid #ced4da;border-radius:4px;font-size:15px;background:#fff}
-.btn-login{width:100%;padding:12px;background:#457b9d;color:#fff;border:none;border-radius:4px;font-size:16px;font-weight:600;cursor:pointer;transition:background .15s}
-.btn-login:hover{background:#1d3557}
-.remember-me{display:flex;align-items:center;gap:8px;margin-bottom:16px;font-size:14px;color:#495057}
-.remember-me input{margin:0}
-.alert-error{background:#f8d7da;border:1px solid #f5c6cb;color:#721c24;padding:12px 16px;border-radius:4px;margin-bottom:16px;font-size:14px}
-.alert-success{background:#d1e7dd;border:1px solid #badbcc;color:#0f5132;padding:12px 16px;border-radius:4px;margin-bottom:16px;font-size:14px}
-.login-links{text-align:center;font-size:13px;color:#6c757d}
-.login-links a{color:#457b9d}
-.login-footer{text-align:center;font-size:12px;color:#adb5bd;margin-top:20px}
-.login-footer a{color:#6c757d}
-</style>
+	<meta charset="utf-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1">
+	<meta name="generator" content="Joomla! - Open Source Content Management">
+	<title><?php echo $siteName; ?> - Administration</title>
+	<style>:root {
+		--hue: 214;
+		--template-bg-light: #f0f4fb;
+		--template-text-dark: #495057;
+		--template-text-light: #ffffff;
+		--link-color: #2a69b8;
+		--template-special-color: #001b4c;
+	}</style>
+	<?php require __DIR__ . '/parts/admin-styles.php'; ?>
+
+	<script type="application/json" class="joomla-script-options new"><?php echo $scriptOptions('/administrator'); ?></script>
 </head>
-<body>
+<body class="admin com_login view-login layout-default">
+	<header id="header" class="header d-flex">
+		<div class="header-title d-flex"><div class="d-flex align-items-center"><div class="logo">Joomla!</div></div></div>
+		<div class="header-items d-flex ms-auto"><div class="header-item"><a href="<?php echo $base; ?>/" class="header-item-content" title="<?php echo $t('Open frontend of', 'Frontend öffnen:'), ' ', $siteName; ?>" target="_blank"><span class="header-item-icon"><span class="icon-external-link-alt" aria-hidden="true"></span></span><span class="header-item-text"><?php echo $siteName; ?></span></a></div></div>
+	</header>
+	<div id="wrapper" class="wrapper flex-grow-1">
+		<div class="container-fluid container-main">
+			<section id="content" class="content h-100">
+				<div class="login_message"><div id="system-message-container" aria-live="polite"><?php echo $failed ? $alert('warning', $mismatch) : ''; ?></div></div>
+				<main class="d-flex justify-content-center align-items-center h-100">
+					<div class="login">
+						<form class="form-validate" action="/administrator/index.php" method="post" id="form-login">
+							<fieldset>
+								<legend class="visually-hidden"><?php echo $t('Login Form', 'Anmeldeformular'); ?></legend>
+								<div class="form-group"><label for="mod-login-username"><?php echo $t('Username', 'Benutzername'); ?></label><div class="input-group"><input name="username" id="mod-login-username" type="text" class="form-control" value="<?php echo $e($username_value ?? ''); ?>" required="required" autofocus autocomplete="username"></div></div>
+								<div class="form-group"><label for="mod-login-password"><?php echo $t('Password', 'Passwort'); ?></label><div class="input-group"><input name="passwd" id="mod-login-password" type="password" class="form-control input-full" required="required" autocomplete="current-password"></div></div>
+								<div class="mt-4">
+									<button type="submit" id="btn-login-submit" class="btn btn-primary w-100 btn-lg"><?php echo $t('Log in', 'Anmelden'); ?></button>
+									<input type="hidden" name="option" value="com_login">
+									<input type="hidden" name="task" value="login">
+									<input type="hidden" name="return" value="aW5kZXgucGhw">
+									<?php echo $tokenField; ?>
 
-<div class="login-wrapper">
-<div class="login-logo">
-<svg viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg">
-<rect width="100" height="100" rx="20" fill="#1d3557"/>
-<text x="50" y="65" text-anchor="middle" fill="#fff" font-size="40" font-weight="bold" font-family="Arial">J!</text>
-</svg>
-<h1><?php echo $siteName; ?></h1>
-</div>
-
-<?php if ($regSuccess): ?>
-<div class="alert-success"><?php echo htmlspecialchars($regMessage, ENT_QUOTES, 'UTF-8'); ?></div>
-<?php endif; ?>
-
-<?php if ($errorMsg && !$isRegister): ?>
-<div class="alert-error"><?php echo htmlspecialchars($errorMsg, ENT_QUOTES, 'UTF-8'); ?></div>
-<?php endif; ?>
-
-<div class="login-card">
-
-<?php if ($isRegister && !$regSuccess): ?>
-<h2>Create Account</h2>
-<form method="post" action="<?php echo $siteUrl; ?>/index.php?option=com_users&task=registration.register">
-<div class="form-group">
-<label for="jform_name">Name</label>
-<input type="text" id="jform_name" name="jform[name]" required>
-</div>
-<div class="form-group">
-<label for="jform_username">Username</label>
-<input type="text" id="jform_username" name="jform[username]" required>
-</div>
-<div class="form-group">
-<label for="jform_email1">Email Address</label>
-<input type="email" id="jform_email1" name="jform[email1]" required>
-</div>
-<div class="form-group">
-<label for="jform_password1">Password</label>
-<input type="password" id="jform_password1" name="jform[password1]" required>
-</div>
-<div class="form-group">
-<label for="jform_password2">Confirm Password</label>
-<input type="password" id="jform_password2" name="jform[password2]" required>
-</div>
-<button type="submit" class="btn-login">Register</button>
-</form>
-
-<?php else: ?>
-<h2>Log in</h2>
-<form method="post" action="<?php echo $siteUrl; ?>/administrator/index.php" id="form-login">
-<div class="form-group">
-<label for="mod-login-username">Username</label>
-<input type="text" id="mod-login-username" name="username" autocomplete="username" value="<?php echo $usernameVal; ?>" required>
-</div>
-<div class="form-group">
-<label for="mod-login-password">Password</label>
-<input type="password" id="mod-login-password" name="passwd" autocomplete="current-password" required>
-</div>
-<div class="form-group">
-<label for="lang">Language</label>
-<select id="lang" name="lang">
-<option value="">- Default -</option>
-<option value="en-GB">English (en-GB)</option>
-<option value="de-DE">German (de-DE)</option>
-<option value="fr-FR">French (fr-FR)</option>
-<option value="es-ES">Spanish (es-ES)</option>
-</select>
-</div>
-<label class="remember-me"><input type="checkbox" name="remember" value="1"> Remember me</label>
-<button type="submit" class="btn-login">Log in</button>
-<input type="hidden" name="option" value="com_login">
-<input type="hidden" name="task" value="login">
-<input type="hidden" name="return" value="aW5kZXgucGhw">
-</form>
-<?php endif; ?>
-
-</div>
-
-<div class="login-links">
-<a href="<?php echo $siteUrl; ?>/">Go to site home page</a>
-<?php if (!$isRegister): ?>
-| <a href="<?php echo $siteUrl; ?>/index.php?option=com_users&view=reset">Forgot your password?</a>
-<?php else: ?>
-| <a href="<?php echo $siteUrl; ?>/administrator">Log in</a>
-<?php endif; ?>
-</div>
-
-<div class="login-footer">
-<p>&copy; <?php echo date('Y'); ?> <?php echo $siteName; ?>. Powered by <a href="https://www.joomla.org">Joomla!</a> <?php echo $version; ?></p>
-<p style="font-size:11px;opacity:0.7;margin-top:6px;">Protected by <a href="https://reportedip.com/" target="_blank" rel="noopener noreferrer">reportedip.com</a></p>
-</div>
-</div>
-
+								</div>
+							</fieldset>
+						</form>
+						<div class="text-center"><a href="https://docs.joomla.org/Special:MyLanguage/How_do_you_recover_or_reset_your_admin_password%3F" target="_blank" rel="noopener nofollow"><?php echo $t('Forgot your login details?', 'Zugangsdaten vergessen?'); ?></a></div>
+					</div>
+				</main>
+			</section>
+		</div>
+		<div id="sidebar-wrapper" class="sidebar-wrapper px-3 pb-3">
+			<div id="main-brand" class="main-brand"><h1><?php echo $siteName; ?></h1><h2><?php echo $t('Joomla Administrator Login', 'Joomla-Administrator-Anmeldung'); ?></h2></div>
+			<div id="sidebar"><div class="card pt-3">
+				<h3 class="card-header"><?php echo $t('Need Support?', 'Benötigen Sie Hilfe?'); ?></h3>
+				<section class="loginsupport"><p><?php echo $t('You can find help here:', 'Hier finden Sie Hilfe:'); ?></p>
+					<ul class="list-unstyled">
+						<li><a href="https://forum.joomla.org/" target="_blank" rel="nofollow noopener"><?php echo $t('Joomla! Support Forum', 'Joomla!-Support-Forum'); ?></a></li>
+						<li><a href="https://docs.joomla.org/" target="_blank" rel="nofollow noopener"><?php echo $t('Joomla! Documentation', 'Joomla!-Dokumentation'); ?></a></li>
+						<li><a href="https://www.joomla.org/announcements.html" target="_blank" rel="nofollow noopener"><?php echo $t('Joomla! News', 'Joomla!-Neuigkeiten'); ?></a></li>
+					</ul>
+				</section>
+			</div></div>
+		</div>
+	</div>
 </body>
 </html>
