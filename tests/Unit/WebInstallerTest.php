@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace ReportedIp\Honeypot\Tests\Unit;
 
 use ReportedIp\Honeypot\Installer\WebInstaller;
+use ReportedIp\Honeypot\Network\IpResolver;
 use ReportedIp\Honeypot\Persistence\Database;
 use ReportedIp\Honeypot\Persistence\Whitelist;
 use ReportedIp\Honeypot\Tests\TestCase;
@@ -99,6 +100,28 @@ final class WebInstallerTest extends TestCase
         $this->t->assertTrue((new Whitelist(new Database($this->dir . '/data/honeypot.sqlite')))->isWhitelisted('127.0.0.1'));
 
         $this->t->assertEquals(302, $this->installer->respond('POST', $form)->getStatusCode(), 'only once');
+    }
+
+    public function testNamesTheProxyThatHasToBeTrusted(): void
+    {
+        $server = $_SERVER;
+        try {
+            $_SERVER['REMOTE_ADDR'] = '10.0.0.2';
+            $this->t->assertNotContains('10.0.0.2', $this->installer->respond('POST', ['setup_token' => $this->token()])->getBody(), 'no proxy, no warning');
+
+            $_SERVER['HTTP_X_FORWARDED_FOR'] = '203.0.113.9';
+            $this->t->assertContains('<code>10.0.0.2</code>', $this->installer->respond('POST', ['setup_token' => $this->token()])->getBody());
+            $this->t->assertContains("<code>'10.0.0.2'</code>", $this->installer->respond('POST', $this->form())->getBody());
+            $this->t->assertEquals([], (require $this->dir . '/config/config.php')['trusted_proxies'], 'only the operator can know this');
+        } finally {
+            $_SERVER = $server;
+        }
+    }
+
+    public function testTrustsCloudflareWhenChosen(): void
+    {
+        $this->installer->respond('POST', $this->form(['cloudflare' => '1']));
+        $this->t->assertEquals(IpResolver::CLOUDFLARE_RANGES, (require $this->dir . '/config/config.php')['trusted_proxies']);
     }
 
     public function testRefusesWhenOnlyTheConfigIsMissing(): void

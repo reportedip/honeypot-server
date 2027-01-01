@@ -64,7 +64,7 @@ ob_start();
             <li class="rip-tasks rip-tasks--<?= $item['level'] ?>">
                 <div class="rip-tasks__row"><?= Html::icon($item['level']) ?>
                 <div><strong><?= Html::e($item['title']) ?></strong><p><?= Html::e($item['text']) ?></p></div>
-                <a class="rip-btn rip-btn--sm rip-tasks__action" href="<?= Html::e(str_starts_with($item['link'], '/') ? $admin_path . $item['link'] : $item['link']) ?>"><?= Html::e($item['label']) ?></a></div>
+                <?php if ($item['link'] !== ''): ?><a class="rip-btn rip-btn--sm rip-tasks__action" href="<?= Html::e(str_starts_with($item['link'], '/') ? $admin_path . $item['link'] : $item['link']) ?>"><?= Html::e($item['label']) ?></a><?php endif; ?></div>
             </li>
         <?php endforeach; ?>
     </ul>
@@ -92,7 +92,7 @@ ob_start();
 <?php else: ?>
     <section class="rip-box">
         <div class="rip-box__head">
-            <h3><?= number_format($total) ?> detections from <?= number_format($sources) ?> <?= $sources === 1 ? 'address' : 'addresses' ?></h3>
+            <h3><?= Html::count($total, 'detection') ?> from <?= number_format($sources) ?> <?= $sources === 1 ? 'address' : 'addresses' ?></h3>
             <span class="rip-box__note"><?php
                 if ($previous > 0) {
                     $change = (int) round(($total - $previous) / $previous * 100);
@@ -150,7 +150,7 @@ ob_start();
         <section class="rip-box">
             <div class="rip-box__head"><h3>Requested paths</h3></div>
             <?php $rank('Most requested paths', 'Path', array_map(static fn (array $p): array
-                => ['<a class="rip-clip rip-mono" href="' . Html::e($admin_path . '/logs?search=' . rawurlencode($p['path'])) . '">' . Html::e(substr($p['path'], 0, 120)) . '</a>', '', (int) $p['count']], $top_paths)); ?>
+                => ['<a class="rip-clip rip-mono" href="' . Html::e($admin_path . '/logs?search=' . rawurlencode($p['path'])) . '">' . Html::raw(mb_strcut($p['path'], 0, 120)) . '</a>', '', (int) $p['count']], $top_paths)); ?>
         </section>
     </div>
 <?php endif; ?>
@@ -177,7 +177,7 @@ ob_start();
         <div class="rip-box__head"><h2>Threat intel</h2><a href="<?= Html::e($admin_path) ?>/intel">Show threat intel</a></div>
         <div class="rip-box__body">
             <dl class="rip-figures">
-                <div><dt>Honeytokens handed out</dt><dd><?= number_format($intel['tokens_issued']) ?></dd></div>
+                <div><dt>Honeytokens issued</dt><dd><?= number_format($intel['tokens_issued']) ?></dd></div>
                 <div><dt>Honeytokens used</dt><dd><?= number_format($intel['tokens_triggered']) ?></dd></div>
                 <div><dt>Captured payloads</dt><dd><?= number_format($intel['captures']) ?><small><?= Html::bytes($intel['capture_bytes']) ?></small></dd></div>
             </dl>

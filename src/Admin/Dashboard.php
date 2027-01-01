@@ -4,9 +4,12 @@ declare(strict_types=1);
 
 namespace ReportedIp\Honeypot\Admin;
 
+use ReportedIp\Honeypot\Api\ReportClient;
 use ReportedIp\Honeypot\Core\Config;
+use ReportedIp\Honeypot\Core\Request;
 use ReportedIp\Honeypot\Core\Version;
 use ReportedIp\Honeypot\Detection\CategoryRegistry;
+use ReportedIp\Honeypot\Network\IpResolver;
 use ReportedIp\Honeypot\Persistence\Database;
 use ReportedIp\Honeypot\Persistence\VisitorLogger;
 use ReportedIp\Honeypot\Update\UpdateChecker;
@@ -33,25 +36,32 @@ final class Dashboard
 
     public function __construct(
         private readonly Database $db,
-        private readonly Config $config
+        private readonly Config $config,
+        private readonly string $reportClient = ReportClient::class
     ) {}
 
     /**
+     * @param Request|null $request Request of the operator, shows whether a proxy is missing in the configuration.
      * @return array<string, mixed>
      */
-    public function getData(string $range): array
+    public function getData(string $range, ?Request $request = null): array
     {
         $range = isset(self::RANGES[$range]) ? $range : '24h';
         [$step, $bars] = self::RANGES[$range];
         // Full buckets only: the last bar is the current hour or day.
         $start = (intdiv(time(), $step) - $bars + 1) * $step;
         $since = gmdate('Y-m-d H:i:s', $start);
-        $reporting = $this->getReporting();
+        $keyProblem = $this->getKeyProblem();
+        $proxy = $request === null ? null : ProxyCheck::missingProxy(
+            $request,
+            (array) $this->config->get('trusted_proxies', IpResolver::CLOUDFLARE_RANGES)
+        );
+        $reporting = $this->getReporting($keyProblem, $proxy);
 
         return [
             'range'      => $range,
             'reporting'  => $reporting,
-            'attention'  => $this->getAttention($reporting),
+            'attention'  => $this->getAttention($keyProblem, $proxy),
             'top_cves'   => array_slice((new LogViewer($this->db))->countByCve($since), 0, self::TOP),
             'top_paths'  => $this->getTopPaths($since),
             'recent'     => $this->db->query('SELECT * FROM honeypot_logs ORDER BY timestamp DESC, id DESC LIMIT 8')->fetchAll(),
@@ -64,19 +74,20 @@ final class Dashboard
     /**
      * State of the reporting: queue, last run, last successful report, errors.
      *
+     * @param array{since: int, http_code: int, message: string}|null $keyProblem
      * @return array<string, mixed> state is ok, warn or error.
      */
-    public function getReporting(): array
+    public function getReporting(?array $keyProblem = null, ?string $proxy = null): array
     {
         $mode = $this->config->get('queue_mode', 'web') === 'cron' ? 'cron' : 'web';
         $run = $this->readRunStatus();
-        $last = $run['last_result'] ?? [];
-        $lastRun = self::timestamp($run['last_run'] ?? null);
+        $last = $run['last_result'];
+        $lastRun = self::timestamp($run['last_run']);
 
         $lastSuccess = null;
-        foreach ($run['history'] ?? [] as $entry) {
-            if (($entry['sent'] ?? 0) > 0) {
-                $lastSuccess = self::timestamp($entry['time'] ?? null);
+        foreach ($run['history'] as $entry) {
+            if ($entry['sent'] > 0) {
+                $lastSuccess = self::timestamp($entry['time']);
                 break;
             }
         }
@@ -91,6 +102,14 @@ final class Dashboard
             (string) $this->config->get('api_key', '') === '' => [
                 'error', 'Attacks are logged, but not reported',
                 'No Community Access Key is configured.',
+            ],
+            $keyProblem !== null => [
+                'error', 'reportedIP refuses your Community Access Key',
+                'Attacks are logged, but nothing has been reported since ' . gmdate('j F Y, H:i', $keyProblem['since']) . ' UTC.',
+            ],
+            $proxy !== null => [
+                'error', 'The attackers cannot be identified',
+                'This website is behind a proxy that is missing in the configuration. See "Needs attention".',
             ],
             $idle && $mode === 'cron' => [
                 'error', 'Reports are waiting because the cron job is not running',
@@ -127,19 +146,19 @@ final class Dashboard
             'oldest'       => $oldest,
             'last_run'     => $lastRun,
             'last_success' => $lastSuccess,
-            'total_sent'   => (int) ($run['total_sent'] ?? 0),
-            'total_failed' => (int) ($run['total_failed'] ?? 0),
-            'history'      => array_reverse($run['history'] ?? []),
+            'total_sent'   => $run['total_sent'],
+            'total_failed' => $run['total_failed'],
+            'history'      => $run['history'],
         ];
     }
 
     /**
      * Things the operator should look at, most urgent first.
      *
-     * @param array<string, mixed> $reporting
+     * @param array{since: int, http_code: int, message: string}|null $keyProblem
      * @return list<array{level: string, title: string, text: string, link: string, label: string}>
      */
-    private function getAttention(array $reporting): array
+    private function getAttention(?array $keyProblem, ?string $proxy): array
     {
         $items = [];
         $add = static function (string $level, string $title, string $text, string $link, string $label) use (&$items): void {
@@ -150,13 +169,31 @@ final class Dashboard
             $add('error', 'Add your Community Access Key', 'Enter it as api_key in config/config.php. You get a free key from 1@reportedip.com.', 'mailto:1@reportedip.com', 'Request a key');
         }
 
-        // A refusal because the address is whitelisted upstream is normal.
+        if ($keyProblem !== null) {
+            $add('error', 'Check your Community Access Key', sprintf(
+                'The API answered with HTTP %d: %s. Correct api_key in config/config.php, or write to 1@reportedip.com.',
+                $keyProblem['http_code'],
+                rtrim($keyProblem['message'], '. ') ?: 'no reason given'
+            ), 'mailto:1@reportedip.com', 'Ask for help');
+        }
+
+        if ($proxy === ProxyCheck::CLOUDFLARE) {
+            $add('error', 'Cloudflare is missing in trusted_proxies', 'Requests arrive through Cloudflare, but its networks are not trusted. Reports would name Cloudflare instead of the attackers. Copy the list from config/config.example.php into config/config.php.', '', '');
+        } elseif ($proxy !== null) {
+            $add('error', 'Add the proxy ' . $proxy . ' to trusted_proxies', sprintf(
+                'Every visitor appears with the address of this proxy, so no attacker is reported. In config/config.php, add \'%s\' to the list trusted_proxies.',
+                $proxy
+            ), '', '');
+        }
+
+        // A refusal because the address is whitelisted upstream is normal. A
+        // refused key is listed above.
         $failure = $this->db->query(
             "SELECT id, last_failure_reason FROM honeypot_logs
               WHERE last_failure_at >= datetime('now', '-1 day') AND COALESCE(last_failure_reason, '') NOT LIKE '%whitelist%'
               ORDER BY last_failure_at DESC LIMIT 1"
         )->fetch();
-        if ($failure !== false) {
+        if ($failure !== false && $keyProblem === null) {
             $add('error', 'A report failed in the last 24 hours', 'Answer of the API: ' . ($failure['last_failure_reason'] ?: 'no reason given'), '/logs/view/' . (int) $failure['id'], 'Show entry');
         }
 
@@ -285,22 +322,46 @@ final class Dashboard
     }
 
     /**
-     * Status of the queue runs, written by cli.php and WebCronProcessor.
+     * Set when the API refuses the key.
      *
-     * @return array<string, mixed>
+     * @return array{since: int, http_code: int, message: string}|null
+     */
+    private function getKeyProblem(): ?array
+    {
+        return method_exists($this->reportClient, 'getKeyProblem') ? $this->reportClient::getKeyProblem($this->config) : null;
+    }
+
+    /**
+     * Status of the queue runs. The file may come from an older version or be
+     * damaged, so every value gets its type here.
+     *
+     * @return array{last_run: string, last_result: array<string, mixed>, total_sent: int, total_failed: int, history: list<array{time: string, sent: int, failed: int}>}
      */
     private function readRunStatus(): array
     {
         $file = dirname((string) $this->config->get('db_path', '')) . '/cron_status.json';
         $data = is_file($file) ? json_decode((string) file_get_contents($file), true) : null;
+        $data = is_array($data) ? $data : [];
+        $text = static fn (mixed $value): string => is_string($value) ? $value : '';
 
-        return is_array($data) ? $data : [];
+        $history = [];
+        foreach (array_filter((array) ($data['history'] ?? []), 'is_array') as $run) {
+            $history[] = ['time' => $text($run['time'] ?? ''), 'sent' => (int) ($run['sent'] ?? 0), 'failed' => (int) ($run['failed'] ?? 0)];
+        }
+
+        return [
+            'last_run'     => $text($data['last_run'] ?? ''),
+            'last_result'  => (array) ($data['last_result'] ?? []),
+            'total_sent'   => (int) ($data['total_sent'] ?? 0),
+            'total_failed' => (int) ($data['total_failed'] ?? 0),
+            'history'      => $history,
+        ];
     }
 
     /** The status file holds server-local time, unlike the database. */
-    private static function timestamp(?string $local): ?int
+    private static function timestamp(string $local): ?int
     {
-        $ts = $local === null ? false : strtotime($local);
+        $ts = strtotime($local);
 
         return $ts === false ? null : $ts;
     }
