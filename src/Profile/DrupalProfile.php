@@ -7,7 +7,7 @@ namespace ReportedIp\Honeypot\Profile;
 /**
  * Drupal CMS profile.
  *
- * Emulates Drupal 10.2.2 URL structure, headers, and behaviour.
+ * Emulates Drupal URL structure, headers, and behaviour.
  */
 class DrupalProfile extends CmsProfile
 {
@@ -27,15 +27,21 @@ class DrupalProfile extends CmsProfile
     public function getDefaultHeaders(): array
     {
         return [
-            'X-Generator'  => 'Drupal 10 (https://www.drupal.org)',
+            'X-Generator'  => 'Drupal ' . (int) CmsVersion::DRUPAL . ' (https://www.drupal.org)',
             'X-Drupal-Cache' => 'HIT',
+            'X-Drupal-Dynamic-Cache' => 'MISS',
+            'Content-language' => ($this->config['content_language'] ?? '') === 'de' ? 'de' : 'en',
+            'X-Content-Type-Options' => 'nosniff',
+            'X-Frame-Options' => 'SAMEORIGIN',
+            'Cache-Control' => 'must-revalidate, no-cache, private',
+            'Expires' => 'Sun, 19 Nov 1978 05:00:00 GMT',
             'X-Powered-By'  => 'PHP/8.2.14',
         ];
     }
 
     public function getVersion(): string
     {
-        return '10.2.2';
+        return CmsVersion::DRUPAL;
     }
 
     /**
@@ -62,7 +68,7 @@ class DrupalProfile extends CmsProfile
     public function matchRoute(string $path, string $method, array $queryParams = []): string
     {
         // Login
-        if ($path === '/user/login' || $path === '/user/login/') {
+        if (in_array(rtrim($path, '/'), ['/user/login', '/user/password'], true)) {
             return 'login';
         }
 
@@ -121,8 +127,8 @@ class DrupalProfile extends CmsProfile
             return 'home';
         }
 
-        // AI-generated content: /node/ID (ID >= 10) or /blog/slug
-        if (preg_match('#^/node/(\d+)$#', $path, $m) && (int) $m[1] >= 10) {
+        // Stored content: /node/ID or /blog/slug
+        if (preg_match('#^/node/\d+$#', $path)) {
             return 'content';
         }
         if (preg_match('#^/blog/[\w-]+/?$#', $path)) {
@@ -137,13 +143,17 @@ class DrupalProfile extends CmsProfile
      */
     public function getTemplateData(): array
     {
+        $lang = $this->config['content_language'] ?? 'en';
+
         return [
-            'site_name'    => 'My Drupal Site',
+            'site_name'    => $this->getSiteName('Meridian Digital'),
             'site_url'     => $this->getSiteUrl(),
             'drupal_version' => $this->getVersion(),
             'theme'        => 'olivero',
-            'language'     => 'en',
+            'language'     => $lang === 'de' ? 'de' : 'en',
+            'content_language' => $lang,
             'admin_email'  => 'admin@example.com',
+            'site_content' => $this->getSiteContent(),
         ];
     }
 }

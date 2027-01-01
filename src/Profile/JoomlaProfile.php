@@ -7,7 +7,7 @@ namespace ReportedIp\Honeypot\Profile;
 /**
  * Joomla CMS profile.
  *
- * Emulates Joomla 4.4.2 URL structure, headers, and behaviour.
+ * Emulates Joomla URL structure, headers, and behaviour.
  */
 class JoomlaProfile extends CmsProfile
 {
@@ -27,14 +27,19 @@ class JoomlaProfile extends CmsProfile
     public function getDefaultHeaders(): array
     {
         return [
-            'X-Content-Encoded-By' => 'Joomla! 4.4',
-            'X-Powered-By'         => 'PHP/8.2.14',
+            'x-frame-options' => 'SAMEORIGIN',
+            'referrer-policy' => 'strict-origin-when-cross-origin',
+            'cross-origin-opener-policy' => 'same-origin',
+            'Expires' => 'Wed, 17 Aug 2005 00:00:00 GMT',
+            'Cache-Control' => 'no-store, no-cache, must-revalidate, post-check=0, pre-check=0',
+            'Pragma' => 'no-cache',
+            'X-Powered-By' => 'PHP/8.2.14',
         ];
     }
 
     public function getVersion(): string
     {
-        return '4.4.2';
+        return CmsVersion::JOOMLA;
     }
 
     /**
@@ -63,7 +68,7 @@ class JoomlaProfile extends CmsProfile
         if ($path === '/administrator' || str_starts_with($path, '/administrator/')) {
             // Joomla admin login is the admin area entry point
             if ($path === '/administrator' || $path === '/administrator/' || $path === '/administrator/index.php') {
-                return 'login';
+                return in_array($queryParams['option'] ?? '', ['', 'com_login'], true) ? 'login' : 'admin';
             }
             return 'admin';
         }
@@ -73,21 +78,32 @@ class JoomlaProfile extends CmsProfile
             return 'api';
         }
 
+        // Components are addressed by ?option=com_x&view=y or by /component/x/y
+        $option = is_string($queryParams['option'] ?? null) ? $queryParams['option'] : '';
+        $view = is_string($queryParams['view'] ?? null) ? $queryParams['view'] : '';
+        if (preg_match('#^(?:/index\.php)?/component/(\w+)(?:/(\w+))?/?$#', $path, $match)) {
+            $option = 'com_' . $match[1];
+            $view = $match[2] ?? '';
+        }
+
         // Search
-        if (str_starts_with($path, '/search') || str_contains($path, 'option=com_search')
-            || str_contains($path, 'option=com_finder')) {
+        if (str_starts_with($path, '/search') || $option === 'com_search' || $option === 'com_finder') {
             return 'search';
         }
 
         // Contact form
-        if (str_contains($path, 'option=com_contact') || $path === '/contact'
-            || $path === '/contact/') {
+        if ($option === 'com_contact' || $path === '/contact' || $path === '/contact/') {
             return 'contact';
         }
 
-        // User registration
-        if (str_contains($path, 'option=com_users') && str_contains($path, 'view=registration')) {
-            return 'register';
+        // User registration, login and password reset
+        if ($option === 'com_users') {
+            return $view === 'registration' ? 'register' : 'login';
+        }
+
+        // Feeds
+        if (($queryParams['format'] ?? '') === 'feed') {
+            return 'misc';
         }
 
         // Vulnerability paths
@@ -108,8 +124,7 @@ class JoomlaProfile extends CmsProfile
         }
 
         // Featured content view
-        if (isset($queryParams['option']) && $queryParams['option'] === 'com_content'
-            && isset($queryParams['view']) && $queryParams['view'] === 'featured') {
+        if ($option === 'com_content' && $view === 'featured') {
             return 'home';
         }
 
@@ -126,13 +141,17 @@ class JoomlaProfile extends CmsProfile
      */
     public function getTemplateData(): array
     {
+        $lang = $this->config['content_language'] ?? 'en';
+
         return [
-            'site_name'      => 'My Joomla Site',
+            'site_name'      => $this->getSiteName('Meridian Digital'),
             'site_url'       => $this->getSiteUrl(),
             'joomla_version' => $this->getVersion(),
             'template'       => 'cassiopeia',
-            'language'       => 'en-GB',
+            'language'       => $lang === 'de' ? 'de-DE' : 'en-GB',
+            'content_language' => $lang,
             'admin_email'    => 'admin@example.com',
+            'site_content'   => $this->getSiteContent(),
         ];
     }
 }
