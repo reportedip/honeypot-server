@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 namespace ReportedIp\Honeypot\Profile;
 
+use ReportedIp\Honeypot\Core\Request;
+use ReportedIp\Honeypot\Core\Response;
+
 /**
  * Joomla CMS profile.
  *
@@ -26,15 +29,48 @@ class JoomlaProfile extends CmsProfile
      */
     public function getDefaultHeaders(): array
     {
-        return [
-            'x-frame-options' => 'SAMEORIGIN',
-            'referrer-policy' => 'strict-origin-when-cross-origin',
+        return ['X-Powered-By' => 'PHP/8.2.14'];
+    }
+
+    public function applyRouteHeaders(string $trap, Request $request, Response $response): void
+    {
+        parent::applyRouteHeaders($trap, $request, $response);
+
+        if (!$this->isRendered($trap, $request, $response)) {
+            return;
+        }
+
+        if ($trap === 'rest_api') {
+            $response->setHeader('X-Powered-By', 'JoomlaAPI/1.0');
+        } else {
+            $this->startSession($request, $response);
+        }
+        foreach ([
+            'x-frame-options'            => 'SAMEORIGIN',
+            'referrer-policy'            => 'strict-origin-when-cross-origin',
             'cross-origin-opener-policy' => 'same-origin',
-            'Expires' => 'Wed, 17 Aug 2005 00:00:00 GMT',
-            'Cache-Control' => 'no-store, no-cache, must-revalidate, post-check=0, pre-check=0',
-            'Pragma' => 'no-cache',
-            'X-Powered-By' => 'PHP/8.2.14',
-        ];
+            'Content-Type'               => str_replace('UTF-8', 'utf-8', $response->getHeaders()['Content-Type'] ?? 'text/html; charset=utf-8'),
+            'Expires'                    => 'Wed, 17 Aug 2005 00:00:00 GMT',
+            'Last-Modified'              => gmdate('D, d M Y H:i:s') . ' GMT',
+            'Cache-Control'              => 'no-store, no-cache, must-revalidate, post-check=0, pre-check=0',
+            'Pragma'                     => 'no-cache',
+        ] as $name => $value) {
+            $response->setHeader($name, $value);
+        }
+    }
+
+    /**
+     * Set the session cookie unless the client has one. Joomla names it after a
+     * hash of the site secret, different for the site and the administration.
+     */
+    private function startSession(Request $request, Response $response): void
+    {
+        $client = str_starts_with($request->getPath(), '/administrator') ? 'administrator' : 'site';
+        $name = hash_hmac('md5', $client . $this->siteUrl, (string) ($this->config['api_key'] ?? ''));
+        if (!str_contains($request->getHeader('Cookie') ?? '', $name . '=')) {
+            $secure = str_starts_with($this->siteUrl, 'https:') ? ' secure;' : '';
+            $response->addHeader('Set-Cookie', $name . '=' . bin2hex(random_bytes(16)) . '; path=/;' . $secure . ' HttpOnly');
+        }
     }
 
     public function getVersion(): string
@@ -118,7 +154,10 @@ class JoomlaProfile extends CmsProfile
         }
 
         // Misc files
-        if ($path === '/robots.txt' || $path === '/sitemap.xml') {
+        if ($path === '/robots.txt' || $path === '/sitemap.xml' || $path === '/favicon.ico') {
+            return 'misc';
+        }
+        if (preg_match('#^/media/(system|templates|vendor)/.+\.(ico|svg|css|js)$#', $path)) {
             return 'misc';
         }
 

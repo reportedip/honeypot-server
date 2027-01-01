@@ -30,6 +30,10 @@ final class ContentTrap implements TrapInterface, DatabaseAwareInterface
 
     public function handle(Request $request, Response $response, CmsProfile $profile): Response
     {
+        foreach ($profile->getDefaultHeaders() as $name => $value) {
+            $response->setHeader($name, $value);
+        }
+
         if ($this->db === null) {
             return (new NotFoundTrap())->handle($request, $response, $profile);
         }
@@ -68,6 +72,11 @@ final class ContentTrap implements TrapInterface, DatabaseAwareInterface
             }
         }
 
+        // Short addresses WordPress forwards unless a page has that name
+        if ($post === null && $profileName === 'wordpress' && preg_match('#^/(login|admin|dashboard)/?$#', $path, $match) === 1) {
+            return $response->redirect($match[1] === 'login' ? '/wp-login.php' : '/wp-admin/');
+        }
+
         if ($post === null) {
             return (new NotFoundTrap())->handle($request, $response, $profile);
         }
@@ -75,20 +84,17 @@ final class ContentTrap implements TrapInterface, DatabaseAwareInterface
         // Add URL to post data
         $post['url'] = ContentUrlGenerator::getPostUrl($post);
 
+        // ?p=1 and the like lead to the permalink
+        if (isset($queryId) && $profileName === 'wordpress') {
+            return $response->redirect($post['url'], 301);
+        }
+
         // Get recent posts for sidebar
         $recentPosts = $repo->getPublished($profileName, 5);
         foreach ($recentPosts as &$rp) {
             $rp['url'] = ContentUrlGenerator::getPostUrl($rp);
         }
         unset($rp);
-
-        // Apply CMS-specific default headers
-        foreach ($profile->getDefaultHeaders() as $name => $value) {
-            $response->setHeader($name, $value);
-        }
-
-        // Allow indexing of content pages
-        $response->setHeader('X-Robots-Tag', 'index, follow');
 
         $templatePath = __DIR__ . '/../../templates/' . $profile->getTemplatePath() . '/content.php';
         $data = array_merge($profile->getTemplateData(), [

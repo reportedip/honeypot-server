@@ -11,8 +11,8 @@ use ReportedIp\Honeypot\Profile\CmsProfile;
 /**
  * Comment submission trap.
  *
- * Accepts spam comments, shows a "comment awaiting moderation" message,
- * and logs all submitted data for analysis.
+ * Accepts spam comments and sends the visitor back to the commented post, as
+ * the real systems do with a comment that waits for moderation.
  */
 class CommentTrap implements TrapInterface
 {
@@ -28,29 +28,26 @@ class CommentTrap implements TrapInterface
         }
 
         if (!$request->isPost()) {
-            // GET requests to comment endpoints redirect to home
-            $response->redirect('/', 302);
-            return $response;
+            return $response->setStatusCode(405)->setHeader('Allow', 'POST')->setContentType('text/plain;charset=UTF-8')->setBody('');
         }
 
-        // Real WordPress does a 302 redirect after comment submission
+        $isWordPress = $profile->getName() === 'wordpress';
+        $postId = $isWordPress
+            ? (int) $request->getPostParam('comment_post_ID')
+            : (preg_match('#^/comment/reply/node/(\d+)#', $request->getPath(), $match) === 1 ? (int) $match[1] : 0);
         $commentId = random_int(100, 9999);
-        $redirectUrl = '/?p=1&comment_approved=0#comment-' . $commentId;
-        $response->redirect($redirectUrl, 302);
 
-        return $response;
-    }
+        foreach ($profile->getSiteContent() as $entry) {
+            if ((int) $entry['id'] === $postId) {
+                return $isWordPress
+                    ? $response->redirect($entry['url'] . '?unapproved=' . $commentId . '&moderation-hash=' . bin2hex(random_bytes(16)) . '#comment-' . $commentId)
+                    : $response->redirect($entry['url'], 303);
+            }
+        }
 
-    /**
-     * Get a CMS-appropriate comment moderation message.
-     */
-    private function getSuccessMessage(string $cms): string
-    {
-        return match ($cms) {
-            'wordpress' => 'Your comment is awaiting moderation. This is a preview; your comment will be visible after it has been approved.',
-            'drupal'    => 'Your comment has been queued for review by site administrators and will be published after approval.',
-            'joomla'    => 'Your comment has been submitted and is pending approval.',
-            default     => 'Your comment has been submitted and is awaiting moderation.',
-        };
+        // WordPress answers a comment on an unknown post with an empty page
+        return $isWordPress
+            ? $response->setContentType('text/html; charset=UTF-8')->setBody('')
+            : (new NotFoundTrap())->handle($request, $response, $profile);
     }
 }

@@ -5,7 +5,7 @@
  *
  * Variables: see parts/setup.php, plus
  * $search_term (escaped), $is_search_page, $is_author_page, $author_name,
- * $is_contact_page, $show_contact_form, $contact_success, $contact_message
+ * $is_contact_page, $show_contact_form, $contact_success
  */
 
 use ReportedIp\Honeypot\Trap\Data\WordPressPluginRegistry;
@@ -79,7 +79,7 @@ require __DIR__ . '/parts/header.php';
 <div style="position:absolute;left:-9999px" aria-hidden="true"><label>Leave this field empty <input type="text" name="url_verify" value="" tabindex="-1" autocomplete="off" /></label></div>
 <p><input class="wpcf7-form-control wpcf7-submit wp-element-button wp-block-button__link" type="submit" value="<?php echo $t('Submit', 'Senden'); ?>" /></p>
 <?php if (!empty($contact_success)): ?>
-<div class="wpcf7-response-output" role="status"><?php echo $e($contact_message ?? ''); ?></div>
+<div class="wpcf7-response-output" role="status"><?php echo $t('Thank you for your message. It has been sent.', 'Vielen Dank für Ihre Nachricht. Sie wurde gesendet.'); ?></div>
 <?php endif; ?>
 </form>
 </div>

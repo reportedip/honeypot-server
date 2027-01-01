@@ -18,6 +18,13 @@ use ReportedIp\Honeypot\Profile\CmsProfile;
  */
 class LoginTrap implements TrapInterface
 {
+    /** Form fields of username and password. */
+    private const FIELDS = [
+        'wordpress' => ['log', 'pwd'],
+        'drupal'    => ['name', 'pass'],
+        'joomla'    => ['username', 'passwd'],
+    ];
+
     /** Usernames that the honeypot pretends exist (triggers "incorrect password"). */
     private const KNOWN_USERNAMES = ['admin', 'editor', 'administrator', 'webmaster'];
 
@@ -39,33 +46,30 @@ class LoginTrap implements TrapInterface
             $response->setHeader($name, $value);
         }
 
-        // WordPress sets a test cookie on the login page
-        if ($profile->getName() === 'wordpress') {
-            $response->setHeader('Set-Cookie', 'wordpress_test_cookie=WP%20Cookie%20check; path=/; HttpOnly');
-        }
-
         // Handle ?action=lostpassword for WordPress
         if ($profile->getName() === 'wordpress' && $this->isLostPasswordAction($request)) {
             return $this->handleLostPassword($request, $response, $profile);
         }
 
         $data = $profile->getTemplateData();
-        $data['error'] = '';
+        $data['errors'] = [];
         $data['username_value'] = '';
 
         if ($request->isPost()) {
             // Simulate authentication delay (100-500ms)
             usleep(random_int(100000, 500000));
 
-            $username = $this->extractUsername($request, $profile->getName());
+            [$userField, $passwordField] = self::FIELDS[$profile->getName()] ?? self::FIELDS['joomla'];
+            $username = $request->getPostParam($userField) ?? '';
+            $password = $request->getPostParam($passwordField) ?? '';
 
             // Occasionally "accept" the login for a known username and hand the
             // attacker a fake, inert admin session (sticky admin).
-            if ($this->isAdminLogin($request, $profile) && $this->shouldGrantStickyAdmin($username)) {
+            if ($password !== '' && $this->isAdminLogin($request, $profile) && $this->shouldGrantStickyAdmin($username)) {
                 return $this->grantStickyAdmin($response, $profile, $username);
             }
 
-            $data['error'] = $this->getErrorMessage($profile->getName(), $username);
+            $data['errors'] = $this->getErrors($username, $password);
             $data['username_value'] = $username;
         }
 
@@ -101,43 +105,49 @@ class LoginTrap implements TrapInterface
         if (self::STICKY_ADMIN_CHANCE <= 0) {
             return false;
         }
-        $lower = strtolower(trim($username));
-        if ($lower === '' || !in_array($lower, self::KNOWN_USERNAMES, true)) {
-            return false;
-        }
-        return random_int(1, 100) <= self::STICKY_ADMIN_CHANCE;
+        return $this->isKnownUser($username) && random_int(1, 100) <= self::STICKY_ADMIN_CHANCE;
+    }
+
+    private function isKnownUser(string $username): bool
+    {
+        return in_array(strtolower(trim($username)), self::KNOWN_USERNAMES, true);
     }
 
     /**
      * Issue a fake auth cookie and redirect to the admin dashboard.
      *
-     * The cookie name matches what {@see AdminTrap} looks for; the session is
-     * entirely fake and grants no real capability.
+     * The cookie name matches what {@see AdminTrap} looks for and is built from
+     * the site address like in the real systems. The session is entirely fake
+     * and grants no real capability.
      */
     private function grantStickyAdmin(Response $response, CmsProfile $profile, string $username): Response
     {
-        $hash = bin2hex(random_bytes(16));
+        $site = $profile->getSiteUrl();
+        $host = (string) parse_url($site, PHP_URL_HOST);
+        $isHttps = str_starts_with($site, 'https:');
+        $secure = $isHttps ? ' secure;' : '';
 
-        [$cookie, $target] = match ($profile->getName()) {
-            'drupal' => [
-                'SESS' . $hash . '=' . bin2hex(random_bytes(16)) . '; path=/; HttpOnly',
-                '/admin',
-            ],
-            'joomla' => [
-                'joomla_user_state=logged_in; path=/; HttpOnly',
-                '/administrator/index.php?option=com_cpanel',
-            ],
-            default => [
-                'wordpress_logged_in_' . $hash . '='
-                    . rawurlencode($username) . '%7C' . (time() + 172800) . '%7C' . bin2hex(random_bytes(21))
-                    . '%7C' . bin2hex(random_bytes(32)) . '; path=/; HttpOnly',
-                '/wp-admin/',
-            ],
-        };
+        switch ($profile->getName()) {
+            case 'drupal':
+                $response->setHeader('Set-Cookie', ($isHttps ? 'SSESS' : 'SESS') . substr(hash('sha256', $host), 0, 32)
+                    . '=' . bin2hex(random_bytes(16)) . '; expires=' . gmdate('D, d M Y H:i:s', time() + 2000000)
+                    . ' GMT; Max-Age=2000000; path=/;' . $secure . ' HttpOnly; SameSite=Lax');
+                return $response->redirect('/admin', 303);
 
-        $response->setHeader('Set-Cookie', $cookie);
-        $response->redirect($target, 302);
-        return $response;
+            case 'joomla':
+                $response->setHeader('Set-Cookie', 'joomla_user_state=logged_in; path=/;' . $secure . ' HttpOnly');
+                return $response->redirect('/administrator/index.php?option=com_cpanel', 303);
+
+            default:
+                $value = rawurlencode($username) . '%7C' . (time() + 172800) . '%7C' . bin2hex(random_bytes(21)) . '%7C';
+                $auth = ($isHttps ? 'wordpress_sec_' : 'wordpress_') . md5($site) . '=' . $value . bin2hex(random_bytes(32));
+                foreach (['/wp-content/plugins', '/wp-admin'] as $path) {
+                    $response->addHeader('Set-Cookie', $auth . '; path=' . $path . ';' . $secure . ' HttpOnly');
+                }
+                $response->addHeader('Set-Cookie', 'wordpress_logged_in_' . md5($site) . '=' . $value
+                    . bin2hex(random_bytes(32)) . '; path=/;' . $secure . ' HttpOnly');
+                return $response->redirect('/wp-admin/');
+        }
     }
 
     /**
@@ -150,17 +160,23 @@ class LoginTrap implements TrapInterface
     }
 
     /**
-     * Render a fake password-reset form.
+     * Render a fake password-reset form. WordPress tells whether the account
+     * exists, and so do we, with the same usernames as the login.
      */
     private function handleLostPassword(Request $request, Response $response, CmsProfile $profile): Response
     {
         $data = $profile->getTemplateData();
-        $data['error'] = '';
+        $data['errors'] = [];
         $data['username_value'] = '';
 
         if ($request->isPost()) {
             usleep(random_int(100000, 300000));
-            $data['lost_password_sent'] = true;
+            $username = $request->getPostParam('user_login') ?? '';
+            if ($this->isKnownUser($username)) {
+                return $response->redirect('/wp-login.php?checkemail=confirm');
+            }
+            $data['errors'] = [trim($username) === '' ? 'empty_reset' : 'unknown_reset'];
+            $data['username_value'] = $username;
         }
 
         $data['is_lost_password'] = true;
@@ -173,44 +189,27 @@ class LoginTrap implements TrapInterface
     }
 
     /**
-     * Get a CMS-appropriate login error message.
+     * Get the codes of the login errors; the templates turn them into text.
      *
-     * For WordPress, this emulates real username enumeration behaviour:
-     * known usernames get "incorrect password", unknown get "invalid username".
+     * WordPress tells unknown usernames from wrong passwords, which is what
+     * username enumeration relies on.
+     *
+     * @return list<string>
      */
-    private function getErrorMessage(string $cms, string $username = ''): string
+    private function getErrors(string $username, string $password): array
     {
-        if ($cms === 'wordpress') {
-            $lowerUsername = strtolower(trim($username));
-            if ($lowerUsername !== '' && in_array($lowerUsername, self::KNOWN_USERNAMES, true)) {
-                return '<strong>Error:</strong> The password you entered for the username <strong>'
-                    . htmlspecialchars($username, ENT_QUOTES, 'UTF-8')
-                    . '</strong> is incorrect. <a href="/wp-login.php?action=lostpassword">Lost your password?</a>';
-            }
-            return '<strong>Error:</strong> The username <strong>'
-                . htmlspecialchars($username, ENT_QUOTES, 'UTF-8')
-                . '</strong> is not registered on this site. If you are unsure of your username, try your email address instead.';
+        $errors = [];
+        if (trim($username) === '') {
+            $errors[] = 'empty_username';
+        }
+        if ($password === '') {
+            $errors[] = 'empty_password';
         }
 
-        return match ($cms) {
-            'drupal'  => 'Unrecognized username or password. <a href="/user/password">Have you forgotten your password?</a>',
-            'joomla'  => 'Username and password do not match or you do not have an account yet.',
-            default   => 'Invalid credentials.',
-        };
-    }
-
-    /**
-     * Extract the submitted username using CMS-specific field names.
-     */
-    private function extractUsername(Request $request, string $cms): string
-    {
-        $field = match ($cms) {
-            'wordpress' => 'log',
-            'drupal'    => 'name',
-            'joomla'    => 'username',
-            default     => 'username',
-        };
-
-        return $request->getPostParam($field) ?? '';
+        return $errors ?: [match (true) {
+            $this->isKnownUser($username) => 'incorrect_password',
+            str_contains($username, '@')  => 'invalid_email',
+            default                       => 'invalid_username',
+        }];
     }
 }

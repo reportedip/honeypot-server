@@ -18,9 +18,8 @@ $version = CmsVersion::WORDPRESS;
 $isGerman = ($content_language ?? 'en') === 'de';
 $t = static fn (string $en, string $de): string => $isGerman ? $de : $en;
 
-// The default tagline contains HTML entities, a configured one may not.
 $siteName = $e($site_name ?? '');
-$siteTagline = $e(html_entity_decode((string) ($tagline ?? ''), ENT_QUOTES, 'UTF-8'));
+$siteTagline = $e($tagline ?? '');
 
 // Cache-busting values that change with every release, like the real build hashes.
 $hash = static fn (string $handle): string => substr(sha1($handle . $version), 0, 20);
@@ -51,10 +50,6 @@ $blocks = static function (string $html) use ($base): string {
 $entries = $site_content ?? [];
 $posts = array_values(array_filter($entries, static fn (array $entry): bool => $entry['content_type'] === 'post'));
 $pages = array_values(array_filter($entries, static fn (array $entry): bool => $entry['content_type'] === 'page'));
-
-// Nobody keeps the install defaults next to real content.
-$ownPosts = array_values(array_filter($posts, static fn (array $entry): bool => $entry['slug'] !== 'hello-world'));
-$posts = $ownPosts ?: $posts;
 $menuPages = array_values(array_filter(
     $pages,
     static fn (array $entry): bool => !in_array($entry['slug'], ['privacy-policy', 'sample-page', 'contact'], true)

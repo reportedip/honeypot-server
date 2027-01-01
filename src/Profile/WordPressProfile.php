@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 namespace ReportedIp\Honeypot\Profile;
 
+use ReportedIp\Honeypot\Core\Request;
+use ReportedIp\Honeypot\Core\Response;
+
 /**
  * WordPress CMS profile.
  *
@@ -26,13 +29,82 @@ class WordPressProfile extends CmsProfile
      */
     public function getDefaultHeaders(): array
     {
-        $base = $this->getSiteUrl();
+        return ['Server' => 'Apache/2.4.58 (Ubuntu)'];
+    }
 
-        return [
-            'X-Pingback'              => $base . '/xmlrpc.php',
-            'Link'                     => '<' . $base . '/wp-json/>; rel="https://api.w.org/"',
-            'Server'                   => 'Apache/2.4.58 (Ubuntu)',
-        ];
+    public function applyRouteHeaders(string $trap, Request $request, Response $response): void
+    {
+        parent::applyRouteHeaders($trap, $request, $response);
+
+        $path = $request->getPath();
+        $status = $response->getStatusCode();
+        $isRedirect = isset($response->getHeaders()['Location']);
+        $isNotFound = $status === 404 && $trap !== 'rest_api';
+
+        if ($isRedirect) {
+            $response->setHeader('X-Redirect-By', 'WordPress');
+        }
+        if ($isNotFound || in_array($trap, ['login', 'registration', 'admin', 'comment'], true)) {
+            $response->setHeader('Expires', 'Wed, 11 Jan 1984 05:00:00 GMT');
+            $response->setHeader('Cache-Control', 'no-cache, must-revalidate, max-age=0, no-store, private');
+        }
+        if (in_array($trap, ['login', 'registration'], true)) {
+            $secure = str_starts_with($this->siteUrl, 'https:') ? ' secure;' : '';
+            $response->addHeader('Set-Cookie', 'wordpress_test_cookie=WP%20Cookie%20check; path=/;' . $secure . ' HttpOnly');
+        }
+        if (in_array($trap, ['login', 'registration'], true) || ($trap === 'admin' && $status === 200)) {
+            $response->setHeader('X-Frame-Options', 'SAMEORIGIN');
+            $response->setHeader('Content-Security-Policy', "frame-ancestors 'self';");
+            $response->setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+        }
+
+        $isFrontPage = $isNotFound
+            || in_array($trap, ['home', 'content', 'search', 'contact'], true)
+            || preg_match('#^/(author/|robots\.txt$|(.+/)?feed/?$)#', $path) === 1;
+        if ($trap === 'rest_api' || ($isFrontPage && !$isRedirect) || $path === '/favicon.ico') {
+            $response->setHeader('Link', '<' . $this->siteUrl . '/wp-json/>; rel="https://api.w.org/"');
+        }
+        if ($trap === 'content' && $status < 400) {
+            $this->applyEntryHeaders($path, $response);
+        }
+        if ($trap === 'rest_api') {
+            $response->setHeader('X-Robots-Tag', 'noindex');
+            $response->setHeader('X-Content-Type-Options', 'nosniff');
+            $response->setHeader('Access-Control-Expose-Headers', 'X-WP-Total, X-WP-TotalPages, Link');
+            $response->setHeader('Access-Control-Allow-Headers', 'Authorization, X-WP-Nonce, Content-Disposition, Content-MD5, Content-Type');
+            $response->setHeader('Vary', 'Origin');
+            if ($status !== 404) {
+                $response->setHeader('Allow', 'GET');
+            }
+        }
+        if (preg_match('#(^|/)feed/?$#', $path) === 1 && $status === 200) {
+            $posts = array_filter($this->getSiteContent(), static fn (array $entry): bool => $entry['content_type'] === 'post');
+            $changed = gmdate('D, d M Y H:i:s', strtotime((string) (reset($posts)['published_date'] ?? '')) ?: time()) . ' GMT';
+            $response->setHeader('Last-Modified', $changed);
+            $response->setHeader('ETag', '"' . md5($changed) . '"');
+        }
+    }
+
+    /**
+     * Headers that describe the shown post or page, or the one redirected to.
+     */
+    private function applyEntryHeaders(string $path, Response $response): void
+    {
+        $location = $response->getHeaders()['Location'] ?? null;
+        foreach ($this->getSiteContent() as $entry) {
+            if (rtrim($this->siteUrl . $entry['url'], '/') !== rtrim($location ?? $this->siteUrl . $path, '/')) {
+                continue;
+            }
+            if ($entry['content_type'] === 'post') {
+                $response->setHeader('X-Pingback', $this->siteUrl . '/xmlrpc.php');
+            }
+            if ($location !== null) {
+                continue;
+            }
+            $response->addHeader('Link', '<' . $this->siteUrl . '/wp-json/wp/v2/' . $entry['content_type'] . 's/' . (int) $entry['id']
+                . '>; rel="alternate"; title="JSON"; type="application/json"');
+            $response->addHeader('Link', '<' . $this->siteUrl . '/?p=' . (int) $entry['id'] . '>; rel=shortlink');
+        }
     }
 
     public function getVersion(): string
@@ -67,10 +139,7 @@ class WordPressProfile extends CmsProfile
     {
         // Login / registration
         if ($path === '/wp-login.php' || str_starts_with($path, '/wp-login.php')) {
-            if (str_contains($path, 'action=register')) {
-                return 'register';
-            }
-            return 'login';
+            return ($queryParams['action'] ?? '') === 'register' ? 'register' : 'login';
         }
 
         // XML-RPC
@@ -87,7 +156,7 @@ class WordPressProfile extends CmsProfile
         }
 
         // Misc WordPress files (robots.txt, feed, wp-cron, sitemap, jquery, index.php)
-        if ($path === '/robots.txt' || $path === '/sitemap.xml' || $path === '/wp-sitemap.xml') {
+        if ($path === '/robots.txt' || $path === '/favicon.ico' || preg_match('#^/(wp-)?sitemap(-posts-(post|page)-1|-index)?\.x[ms]l$#', $path)) {
             return 'misc';
         }
         if (preg_match('#(?:^|/)feed/?$#', $path)) {
@@ -96,7 +165,7 @@ class WordPressProfile extends CmsProfile
         if ($path === '/wp-cron.php') {
             return 'misc';
         }
-        if (preg_match('#^/wp-includes/(js|css)/.+\.(js|css)$#', $path)) {
+        if (preg_match('#^/wp-(includes|admin)/(js|css|images)/.+\.(js|css|png)$|^/wp-admin/load-(styles|scripts)\.php$#', $path)) {
             return 'misc';
         }
 
@@ -186,7 +255,7 @@ class WordPressProfile extends CmsProfile
 
         $defaultName = $isGerman ? 'Meridian Digitalagentur' : 'Meridian Digital Solutions';
         $defaultTagline = $isGerman
-            ? 'Webdesign & IT-L&ouml;sungen f&uuml;r wachsende Unternehmen'
+            ? 'Webdesign & IT-Lösungen für wachsende Unternehmen'
             : 'Web Design & IT Solutions for Growing Businesses';
 
         $siteName = !empty($this->config['site_name'])

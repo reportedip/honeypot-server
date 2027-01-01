@@ -4,7 +4,8 @@
  * WordPress administration: dashboard, content, plugin and user lists and the
  * upload forms. Everything else answers with the core permission message.
  *
- * Variables: see parts/setup.php, plus $request_path, $request_query, $upload_failed
+ * Variables: see parts/setup.php, plus $request_path, $request_query, $upload_failed,
+ * $die_message (HTML, shown instead of the screen)
  */
 
 use ReportedIp\Honeypot\Trap\Data\WordPressPluginRegistry;
@@ -35,6 +36,9 @@ $menu = [
 ];
 
 $currentItem = $screen . ($screen === 'edit.php' && $postType === 'page' ? '?post_type=page' : '');
+if ($upload !== null) {
+    $currentItem = $upload === 'theme' ? 'themes.php' : 'plugin-install.php';
+}
 $currentMenu = 'index.php';
 foreach ($menu as $slug => [, , $submenu]) {
     if ($slug === $currentItem || isset($submenu[$currentItem])) {
@@ -44,20 +48,21 @@ foreach ($menu as $slug => [, , $submenu]) {
 }
 
 $plugins = WordPressPluginRegistry::getPlugins();
+uasort($plugins, static fn (array $a, array $b): int => strnatcasecmp($a['name'], $b['name']));
 $listed = $postType === 'page' ? $pages : $posts;
 $comments = in_array('hello-world', array_column($posts, 'slug'), true) ? 1 : 0;
 $title = match (true) {
-    $upload !== null               => 'Install ' . ucfirst($upload) . 's',
+    !empty($die_message)             => 'WordPress &rsaquo; Error',
+    $upload !== null                 => 'Install ' . ucfirst($upload) . 's',
     $screen === 'index.php'          => 'Dashboard',
     $screen === 'edit.php'           => $postType === 'page' ? 'Pages' : 'Posts',
     $screen === 'plugins.php'        => 'Plugins',
     $screen === 'users.php'          => 'Users',
     $screen === 'plugin-install.php' => 'Add Plugins',
-    $screen === 'theme-install.php'  => 'Add Themes',
-    default                          => 'WordPress &rsaquo; Error',
+    default                          => 'Add Themes',
 };
 
-if ($title === 'WordPress &rsaquo; Error') {
+if (!empty($die_message)) {
     ?>
 <!DOCTYPE html>
 <html lang="en-US">
@@ -71,7 +76,7 @@ if ($title === 'WordPress &rsaquo; Error') {
 	</style>
 </head>
 <body id="error-page">
-	<div class="wp-die-message"><p>Sorry, you are not allowed to access this page.</p></div></body>
+	<div class="wp-die-message"><?php echo $die_message; ?></div></body>
 </html>
     <?php
     return;
@@ -97,9 +102,9 @@ a{color:#3858e9}a:hover{color:#183ad6}a:focus-visible,button:focus-visible,input
 #wpadminbar{background:#1e1e1e;color:#fff;display:flex;height:32px;justify-content:space-between;left:0;line-height:32px;position:fixed;right:0;top:0;z-index:99999}#wpadminbar ul{display:flex;height:100%;list-style:none;margin:0;padding:0}#wpadminbar a{align-items:center;color:#fff;display:flex;gap:6px;height:100%;padding:0 9px;text-decoration:none}#wpadminbar li,#wpadminbar nav{height:100%}#wpadminbar a:hover{background:#0c0c0c;color:#7b90ff}#wp-admin-bar-menu-toggle{display:none}
 #adminmenumain{background:#1e1e1e;bottom:0;box-sizing:border-box;left:0;overflow-y:auto;padding-top:12px;position:fixed;top:32px;width:160px}#adminmenu,#adminmenu ul{list-style:none;margin:0;padding:0}#adminmenu a{color:#fff;display:flex;text-decoration:none}#adminmenu .menu-top>a{align-items:center;font-size:14px;gap:8px;line-height:1.3;padding:8px}#adminmenu .menu-top>a:hover,#adminmenu .wp-has-current-submenu>a{background:#3858e9}#adminmenu .wp-submenu{background:#0c0c0c;padding:7px 0 8px}#adminmenu .wp-submenu a{color:#bbb;padding:5px 12px}#adminmenu .wp-submenu a:hover{color:#7b90ff}#adminmenu .wp-submenu .current a{color:#fff;font-weight:600}#menu-edit-php,#menu-themes-php{margin-top:11px}
 #wpcontent{margin-left:160px;min-height:calc(100vh - 32px);padding:0 20px 65px 22px;position:relative}.wrap h1{color:#1d2327;font-size:23px;font-weight:400;line-height:1.3;margin:0;padding:19px 0 4px}.wrap h1.wp-heading-inline{display:inline-block;margin-right:5px}
-.button{background:#fff;border:1px solid #3858e9;border-radius:2px;color:#3858e9;cursor:pointer;display:inline-block;font:500 13px/2.3 inherit;font-family:inherit;min-height:32px;padding:0 12px;text-decoration:none}.button-primary{background:#3858e9;color:#fff;min-height:40px;padding:0 16px}.button-primary:hover{background:#183ad6;color:#fff}
+.button{background:#fff;border:1px solid #3858e9;border-radius:2px;color:#3858e9;cursor:pointer;display:inline-block;font-family:inherit;font-size:13px;font-weight:500;line-height:2.3;min-height:32px;padding:0 12px;text-decoration:none}.button-primary{background:#3858e9;color:#fff;min-height:40px;padding:0 16px}.button-primary:hover{background:#183ad6;color:#fff}
 .welcome-panel{font-size:14px;line-height:1.3;margin:16px 0}.welcome-panel-header-wrap{background:#151515;border-radius:8px 8px 0 0;color:#fff;padding:48px 48px 80px}.welcome-panel-header-wrap h2{color:#fff;font-size:48px;font-weight:600;line-height:1.25;margin:0}.welcome-panel-header-wrap p{font-size:20px;line-height:1.4;margin:.5em 0 0}.welcome-panel-header-wrap a{color:#fff}.welcome-panel-column-container{background:#fff;border:1px solid #c3c4c7;border-radius:0 0 8px 8px;border-top:0;display:grid;gap:32px;grid-template-columns:repeat(3,1fr);padding:24px}.welcome-panel-column h3{color:#1d2327;font-size:20px;font-weight:400;line-height:1.4;margin:0}
-#dashboard-widgets{column-gap:16px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));margin-top:26px}.postbox{background:#fff;border:1px solid #c3c4c7;border-radius:8px;margin-bottom:20px}.postbox-header{border-bottom:1px solid #c3c4c7}.hndle{color:#1d2327;font-size:14px;font-weight:600;line-height:1.4;margin:0;padding:12px 16px}.inside{line-height:1.5;padding:12px}.inside p{margin:0 0 1em}.inside>:last-child{margin-bottom:0}.inside ul{list-style:none;margin:0 0 1em;padding:0}#dashboard_right_now ul{display:grid;gap:10px;grid-template-columns:repeat(2,1fr)}#dashboard_right_now li a,#dashboard_activity a{text-decoration:none}#dashboard_activity h3{color:#1d2327;font-size:14px;font-weight:400;margin:0 0 8px}#published-posts li{display:flex;gap:12px;padding:4px 0}#published-posts span{color:#646970;flex:0 0 165px}.input-text-wrap label{display:inline-block;margin-bottom:4px}#quick-press input[type=text],#quick-press textarea{border:1px solid #949494;border-radius:2px;box-sizing:border-box;font:14px/1.5 inherit;font-family:inherit;margin-bottom:12px;padding:8px 12px;width:100%}
+#dashboard-widgets{column-gap:16px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));margin-top:26px}.postbox{background:#fff;border:1px solid #c3c4c7;border-radius:8px;margin-bottom:20px}.postbox-header{border-bottom:1px solid #c3c4c7}.hndle{color:#1d2327;font-size:14px;font-weight:600;line-height:1.4;margin:0;padding:12px 16px}.inside{line-height:1.5;padding:12px}.inside p{margin:0 0 1em}.inside>:last-child{margin-bottom:0}.inside ul{list-style:none;margin:0 0 1em;padding:0}#dashboard_right_now ul{display:grid;gap:10px;grid-template-columns:repeat(2,1fr)}#dashboard_right_now li a,#dashboard_activity a{text-decoration:none}#dashboard_activity h3{color:#1d2327;font-size:14px;font-weight:400;margin:0 0 8px}#published-posts li{display:flex;gap:12px;padding:4px 0}#published-posts span{color:#646970;flex:0 0 165px}.input-text-wrap label{display:inline-block;margin-bottom:4px}#quick-press input[type=text],#quick-press textarea{border:1px solid #949494;border-radius:2px;box-sizing:border-box;font-family:inherit;font-size:14px;line-height:1.5;margin-bottom:12px;padding:8px 12px;width:100%}
 .subsubsub{list-style:none;margin:8px 0;padding:0}.subsubsub .current{color:#000;font-weight:600;text-decoration:none}.table-scroll{overflow-x:auto}.wp-list-table{background:#fff;border:1px solid #c3c4c7;border-collapse:collapse;width:100%}.wp-list-table th,.wp-list-table td{font-size:14px;padding:8px 10px;text-align:left;vertical-align:top}.wp-list-table td{font-size:13px}.wp-list-table thead th{border-bottom:1px solid #c3c4c7;font-weight:400}.wp-list-table tbody tr:nth-child(odd){background:#f6f7f7}.wp-list-table .row-title{font-size:14px;font-weight:600;text-decoration:none}
 .upload-plugin{text-align:center}.wp-upload-form{background:#f6f7f7;border:1px solid #c3c4c7;margin:30px auto;max-width:380px;padding:30px}.upload-plugin .install-help{color:#50575e;font-size:18px;margin-top:40px}
 #wpfooter{bottom:0;color:#50575e;display:flex;gap:20px;justify-content:space-between;left:0;padding:10px 20px;position:absolute;right:0}#wpfooter p{margin:0}#wpbody{padding-bottom:20px}#wpwrap{position:relative}
@@ -188,7 +193,7 @@ a{color:#3858e9}a:hover{color:#183ad6}a:focus-visible,button:focus-visible,input
 	<thead><tr><th scope="col">Plugin</th><th scope="col">Description</th></tr></thead>
 	<tbody id="the-list">
 <?php foreach ($plugins as $slug => $plugin): ?>
-	<tr class="active" data-slug="<?php echo $e($slug); ?>"><td class="plugin-title column-primary"><strong><?php echo $e($plugin['name']); ?></strong></td><td class="column-description desc"><?php echo $e($plugin['description']); ?><br />Version <?php echo $e($plugin['version']); ?> | By <?php echo $e($plugin['author']); ?></td></tr>
+	<tr class="active" data-slug="<?php echo $e($slug); ?>"><td class="plugin-title column-primary"><strong><?php echo $e($plugin['name']); ?></strong></td><td class="column-description desc"><?php echo $e($plugin['description']); ?><br />Version <?php echo $e($plugin['version']); ?><?php echo $plugin['author'] !== '' ? ' | By ' . $e($plugin['author']) : ''; ?></td></tr>
 <?php endforeach; ?>
 	</tbody>
 </table></div>

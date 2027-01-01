@@ -28,7 +28,6 @@ class XmlRpcTrap implements TrapInterface
         }
 
         $response->setContentType('text/xml; charset=UTF-8');
-        $response->setHeader('Server', 'Apache/2.4.58');
 
         // Really Simple Discovery, linked from the head of every page
         if ($request->isGet() && array_key_exists('rsd', $request->getQueryParams())) {
@@ -37,9 +36,11 @@ class XmlRpcTrap implements TrapInterface
             return $response;
         }
 
-        if ($request->isGet()) {
-            $response->setStatusCode(200);
-            $response->setBody($this->getServerInfo());
+        if (!$request->isPost()) {
+            $response->setStatusCode(405);
+            $response->setHeader('Allow', 'POST');
+            $response->setContentType('text/plain;charset=UTF-8');
+            $response->setBody('XML-RPC server accepts POST requests only.');
             return $response;
         }
 
@@ -100,23 +101,6 @@ class XmlRpcTrap implements TrapInterface
 {$apis}		</apis>
 	</service>
 </rsd>
-XML;
-    }
-
-    /**
-     * GET response: XML-RPC server info page.
-     */
-    private function getServerInfo(): string
-    {
-        return <<<'XML'
-<?xml version="1.0" encoding="UTF-8"?>
-<methodResponse>
-  <params>
-    <param>
-      <value><string>XML-RPC server accepts POST requests only.</string></value>
-    </param>
-  </params>
-</methodResponse>
 XML;
     }
 

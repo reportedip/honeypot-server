@@ -37,6 +37,19 @@ final class Response
     }
 
     /**
+     * Add a value to a header that may appear several times (Set-Cookie, Link).
+     *
+     * The values are kept as lines of one string and sent as separate headers,
+     * see send().
+     */
+    public function addHeader(string $name, string $value): self
+    {
+        $value = str_replace(["\r", "\n"], '', $value);
+        $this->headers[$name] = isset($this->headers[$name]) ? $this->headers[$name] . "\n" . $value : $value;
+        return $this;
+    }
+
+    /**
      * Set the response body.
      */
     public function setBody(string $body): self
@@ -115,7 +128,11 @@ final class Response
             http_response_code($this->statusCode);
 
             foreach ($this->headers as $name => $value) {
-                header(sprintf('%s: %s', $name, $value));
+                // Only these repeat; any other line break is refused by header()
+                $lines = in_array($name, ['Set-Cookie', 'Link'], true) ? explode("\n", $value) : [$value];
+                foreach ($lines as $index => $line) {
+                    header($name . ': ' . $line, $index === 0);
+                }
             }
         }
 

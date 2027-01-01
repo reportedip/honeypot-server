@@ -6,7 +6,7 @@
  * Drupal renders them in the front theme, not in the administration theme.
  *
  * Variables: see parts/setup.php, plus
- * $error, $username_value, $request_path, $is_registration_page, $registration_success
+ * $errors (codes, see LoginTrap), $username_value, $request_path, $is_registration_page, $registration_success
  */
 
 require __DIR__ . '/parts/setup.php';
@@ -23,7 +23,7 @@ $currentPath = match (true) {
 };
 $pageTitle = $headTitle = $tabs[$currentPath];
 $bodyClass = 'path-user';
-$failed = ($error ?? '') !== '';
+$failed = !empty($errors);
 
 $status = match (true) {
     !empty($registration_success) => $message('status', $t(

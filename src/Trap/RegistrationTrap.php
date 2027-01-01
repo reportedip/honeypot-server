@@ -29,14 +29,15 @@ class RegistrationTrap implements TrapInterface
 
         $data = $profile->getTemplateData();
         $data['registration_success'] = false;
-        $data['registration_error'] = '';
 
         if ($request->isPost()) {
             // Simulate processing delay
             usleep(random_int(200000, 600000));
 
+            if ($profile->getName() === 'wordpress') {
+                return $response->redirect('/wp-login.php?checkemail=registered');
+            }
             $data['registration_success'] = true;
-            $data['registration_message'] = $this->getSuccessMessage($profile->getName());
         }
 
         $data['is_registration_page'] = true;
@@ -49,18 +50,5 @@ class RegistrationTrap implements TrapInterface
         $response->renderTemplate($templatePath, $data);
 
         return $response;
-    }
-
-    /**
-     * Get a CMS-appropriate registration success message.
-     */
-    private function getSuccessMessage(string $cms): string
-    {
-        return match ($cms) {
-            'wordpress' => 'Registration complete. Please check your email.',
-            'drupal'    => 'A welcome message with further instructions has been sent to your email address.',
-            'joomla'    => 'Your account has been created. An activation link has been sent to the email address you provided.',
-            default     => 'Registration complete. Please check your email.',
-        };
     }
 }
