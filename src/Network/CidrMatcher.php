@@ -15,7 +15,7 @@ final class CidrMatcher
     public static function matches(string $ip, string $cidr): bool
     {
         if (!str_contains($cidr, '/')) {
-            return $ip === $cidr;
+            return IpResolver::normalize($ip) === IpResolver::normalize($cidr);
         }
 
         [$subnet, $bits] = explode('/', $cidr, 2);

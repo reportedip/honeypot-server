@@ -190,7 +190,7 @@ final class AdminAuth
             $adminPath = $this->config->get('admin_path', '/_hp_admin');
 
             session_set_cookie_params([
-                'lifetime' => self::SESSION_LIFETIME,
+                'lifetime' => 0, // the server ends the session, an hour after the last request
                 'path'     => $adminPath,
                 'secure'   => $this->isHttps(),
                 'httponly'  => true,

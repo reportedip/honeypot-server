@@ -152,6 +152,13 @@ final class DetectionPipelineTest extends TestCase
             'body' => '<?xml version="1.0" encoding="utf-8"?><Autodiscover xmlns="http://schemas.microsoft.com/exchange/autodiscover/outlook/requestschema/2006"><Request><EMailAddress>a@example.com</EMailAddress></Request></Autodiscover>',
         ]);
         $this->t->assertEquals([], DetectionPipeline::createDefault()->analyze($request));
-        $this->t->assertTrue(DetectionPipeline::createDefault()->analyze($this->createRequest(['uri' => '/autodiscover/autodiscover.json?@evil.example.net/mapi/nspi'])) !== []);
+        foreach (['?Email=erika%40shop.example.net&Protocol=ActiveSync&RedirectCount=1', '/v1.0/erika@shop.example.net?Protocol=Autodiscoverv1'] as $question) {
+            $request = $this->createRequest(['uri' => '/autodiscover/autodiscover.json' . $question]);
+            $this->t->assertEquals([], DetectionPipeline::createDefault()->analyze($request), $question);
+        }
+        foreach (['?@evil.example.net/mapi/nspi', '', '?@evil.example.net/owa/&Email=autodiscover/autodiscover.json%3F@evil.example.net', '?a=b@evil.example.net/powershell/'] as $attack) {
+            $request = $this->createRequest(['uri' => '/autodiscover/autodiscover.json' . $attack]);
+            $this->t->assertTrue(DetectionPipeline::createDefault()->analyze($request) !== [], $attack);
+        }
     }
 }

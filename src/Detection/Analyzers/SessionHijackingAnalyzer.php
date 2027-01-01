@@ -19,7 +19,7 @@ use ReportedIp\Honeypot\Detection\DetectionResult;
 final class SessionHijackingAnalyzer implements AnalyzerInterface
 {
     /** Maximum reasonable cookie header size in bytes. */
-    private const MAX_COOKIE_SIZE = 4096;
+    private const MAX_COOKIE_SIZE = 8192;
 
     /** Suspicious cookie patterns indicating privilege escalation attempts. */
     private const SUSPICIOUS_COOKIE_PATTERNS = [

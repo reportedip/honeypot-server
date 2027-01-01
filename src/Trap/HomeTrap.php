@@ -65,13 +65,14 @@ class HomeTrap implements TrapInterface, DatabaseAwareInterface
     }
 
     /**
-     * Embed a hidden link to the spider-trap bait path. A human never sees it;
+     * Embed a hidden link to the spider-trap bait path. A human never sees it
+     * and cannot reach it with the keyboard;
      * a scraper that follows every link walks straight into SpiderTrapAnalyzer.
      */
     private function injectHiddenBaitLink(Response $response): void
     {
         $path = SpiderTrap::hiddenPath();
-        $link = '<a href="' . $path . '" style="position:absolute;left:-9999px" aria-hidden="true" rel="nofollow">'
+        $link = '<a href="' . $path . '" style="position:absolute;left:-9999px" aria-hidden="true" tabindex="-1" rel="nofollow">'
             . ucfirst(explode('-', trim($path, '/'))[0]) . '</a>';
 
         $body = $response->getBody();

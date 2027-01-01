@@ -160,6 +160,14 @@ final class LoggerTest extends TestCase
         $this->t->assertEquals(1, $this->logger->getStats()['pending']);
     }
 
+    public function testUnreportableRowDoesNotHideALaterAttack(): void
+    {
+        $results = [new DetectionResult([15], 'probe', 50, 'Probe')];
+        $this->db->insert('honeypot_logs', ['ip' => '8.8.8.5', 'categories' => '15', 'comment' => 'x', 'sent' => Logger::STATUS_NOT_PUBLIC]);
+        $this->logger->log($this->createRequest(['ip' => '8.8.8.5']), $results);
+        $this->t->assertEquals(1, $this->logger->getStats()['pending']);
+    }
+
     public function testLargePostDataIsCut(): void
     {
         $this->logger->log(

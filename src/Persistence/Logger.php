@@ -99,7 +99,7 @@ final class Logger
 
         $cooldownMinutes = (int) $this->config->get('category_cooldown_minutes', 15);
         if ($cooldownMinutes > 0) {
-            [$loggedCategories, $loggedCves] = $this->getRecentlyLogged($ip, $cooldownMinutes, $status !== self::STATUS_CROSS_SITE);
+            [$loggedCategories, $loggedCves] = $this->getRecentlyLogged($ip, $cooldownMinutes, $status);
 
             $detectionResults = array_filter(
                 $detectionResults,
@@ -323,11 +323,16 @@ final class Logger
      *                              they cannot hide a later genuine attack.
      * @return array{0: int[], 1: string[]}
      */
-    private function getRecentlyLogged(string $ip, int $minutes, bool $ignoreCrossSite): array
+    private function getRecentlyLogged(string $ip, int $minutes, int $status): array
     {
+        $ignored = match ($status) {
+            self::STATUS_CROSS_SITE => [],
+            self::STATUS_PENDING    => [self::STATUS_CROSS_SITE, self::STATUS_NOT_PUBLIC],
+            default                 => [self::STATUS_CROSS_SITE],
+        };
         $rows = $this->db->query(
             'SELECT categories, cve FROM honeypot_logs WHERE ip = ? AND timestamp >= datetime(\'now\', ?)'
-                . ($ignoreCrossSite ? ' AND sent <> ' . self::STATUS_CROSS_SITE : ''),
+                . ($ignored === [] ? '' : ' AND sent NOT IN (' . implode(',', $ignored) . ')'),
             [$ip, '-' . $minutes . ' minutes']
         )->fetchAll();
 

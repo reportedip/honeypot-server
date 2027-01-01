@@ -185,7 +185,7 @@ final class Dashboard
 
         if ($proxy !== null) {
             $add('error', 'Add the proxy ' . $proxy . ' to trusted_proxies', sprintf(
-                'Every visitor appears with the address of this proxy, so no attacker is reported. In config/config.php, add \'%s\' to the list trusted_proxies. The proxy must set X-Forwarded-For itself, in nginx with: %s',
+                'Every visitor appears with the address of this proxy, so no attacker is reported. In config/config.php, add \'%s\' to the list trusted_proxies. The proxy must set X-Real-IP and X-Forwarded-For itself, in nginx with: %s',
                 $proxy,
                 ProxyCheck::NGINX_HEADER
             ), '', '');

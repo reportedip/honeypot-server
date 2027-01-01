@@ -47,7 +47,8 @@ return [
 
     // Addresses or networks of your own reverse proxies, e.g. ['10.0.0.2'].
     // Cloudflare is always recognised and needs no entry. The proxy must set
-    // X-Forwarded-For itself, or attackers can name any address in it. nginx:
+    // both headers itself, or attackers can avoid being reported. nginx:
+    // proxy_set_header X-Real-IP $remote_addr;
     // proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
     'trusted_proxies' => [],
 

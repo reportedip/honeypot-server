@@ -67,7 +67,7 @@ require __DIR__ . '/head.php';
                 <?php if ($proxy !== null): ?>
                     <div class="rip-note rip-note--warn"><?= Html::icon('warn') ?><p>This page was requested through a proxy with the address <code><?= Html::e($proxy) ?></code>. If it is yours, enter this address below. Otherwise every visitor has the address of the proxy, and no attacker is reported.</p></div>
                 <?php endif; ?>
-                <?php $field('trusted_proxies', 'Your own reverse proxy (optional)', 'IP address of a proxy in front of this website. Cloudflare is recognised without an entry. The proxy must set X-Forwarded-For itself, in nginx with: ' . ProxyCheck::NGINX_HEADER, 'autocomplete="off" spellcheck="false"'); ?>
+                <?php $field('trusted_proxies', 'Your own reverse proxy (optional)', 'IP address of a proxy in front of this website. Cloudflare is recognised without an entry. The proxy must set X-Real-IP and X-Forwarded-For itself, in nginx with: ' . ProxyCheck::NGINX_HEADER, 'autocomplete="off" spellcheck="false"'); ?>
             </section>
 
             <section class="rip-step">
@@ -101,5 +101,8 @@ require __DIR__ . '/head.php';
     </div>
     <?php require __DIR__ . '/badges.php'; ?>
 </main>
+<script nonce="<?= Html::e($nonce) ?>">
+document.querySelector('form').addEventListener('submit', function (event) { event.target.querySelector('[type=submit]').disabled = true; });
+</script>
 </body>
 </html>

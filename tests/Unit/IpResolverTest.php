@@ -160,6 +160,7 @@ final class IpResolverTest extends TestCase
         $me = '45.134.26.7';
         $v4 = '172.68.1.2';
         $v6 = '2400:cb00:1234::5';
+        $worker = '2a06:98c0:3600::103';
         $local = ['127.0.0.1/32', '10.0.0.0/8'];
         $forged = ['X-Forwarded-For' => '9.9.9.9', 'X-Real-Ip' => '9.9.9.9', 'Cf-Connecting-Ip' => '9.9.9.9'];
 
@@ -180,13 +181,25 @@ final class IpResolverTest extends TestCase
             'local proxy, forged'                  => [$local, '10.0.0.1', ['X-Forwarded-For' => "9.9.9.9, {$me}", 'X-Real-Ip' => $me, 'Cf-Connecting-Ip' => '9.9.9.9'], $me, true],
             'local proxy, forged Cloudflare hop'   => [$local, '10.0.0.1', ['X-Forwarded-For' => "{$v4}, {$me}", 'Cf-Connecting-Ip' => '9.9.9.9'], $me, true],
             'X-Real-IP only'                       => [$local, '10.0.0.1', ['X-Real-Ip' => $me], $me, true],
-            'X-Real-IP only, forged Cloudflare'    => [$local, '10.0.0.1', ['X-Real-Ip' => $me, 'X-Forwarded-For' => $v4, 'Cf-Connecting-Ip' => '9.9.9.9'], $me, true],
             // The proxy vouches for one of the two, we cannot know for which
+            'X-Real-IP only, forged Cloudflare'    => [$local, '10.0.0.1', ['X-Real-Ip' => $me, 'X-Forwarded-For' => $v4, 'Cf-Connecting-Ip' => '9.9.9.9'], $me, false],
             'X-Real-IP only, forged chain'         => [$local, '10.0.0.1', ['X-Real-Ip' => $me, 'X-Forwarded-For' => '9.9.9.9'], '9.9.9.9', false],
             'X-Real-IP only, both in the chain'    => [$local, '10.0.0.1', ['X-Real-Ip' => $me, 'X-Forwarded-For' => "{$me}, 9.9.9.9"], '9.9.9.9', false],
             'local proxy without headers'          => [$local, '10.0.0.1', [], '10.0.0.1', false],
             'public proxy without headers'         => [['45.9.20.1'], '45.9.20.1', [], '45.9.20.1', false],
             'everybody trusted'                    => [['0.0.0.0/0'], $me, [], $me, true],
+            // The client is a Cloudflare Worker or a made-up address: nobody to report,
+            // least of all the address it wrote into the header
+            'Worker'                               => [[], $v4, ['Cf-Connecting-Ip' => $worker, 'X-Forwarded-For' => "9.9.9.9, {$worker}"], $worker, false],
+            'Pseudo IPv4'                          => [[], $v4, ['Cf-Connecting-Ip' => '240.16.0.1', 'X-Forwarded-For' => '9.9.9.9, 240.16.0.1'], '240.16.0.1', false],
+            'Worker, local proxy'                  => [$local, '127.0.0.1', ['Cf-Connecting-Ip' => $worker, 'X-Forwarded-For' => "9.9.9.9, {$worker}, {$v4}", 'X-Real-Ip' => $v4], $worker, false],
+            'Worker, proxy sets X-Real-IP'         => [$local, '127.0.0.1', ['Cf-Connecting-Ip' => $worker, 'X-Forwarded-For' => "9.9.9.9, {$worker}", 'X-Real-Ip' => $v4], '9.9.9.9', false],
+            'Worker, real_ip module'               => [$local, '127.0.0.1', ['Cf-Connecting-Ip' => $worker, 'X-Forwarded-For' => "9.9.9.9, {$worker}, {$worker}", 'X-Real-Ip' => $worker], $worker, false],
+            'Worker calls the local proxy'         => [$local, '127.0.0.1', ['Cf-Connecting-Ip' => $worker, 'X-Forwarded-For' => "9.9.9.9, {$worker}"], '9.9.9.9', false],
+            'Pseudo IPv4, local proxy'             => [$local, '127.0.0.1', ['Cf-Connecting-Ip' => '240.16.0.1', 'X-Forwarded-For' => "9.9.9.9, 240.16.0.1, {$v4}"], '240.16.0.1', false],
+            'Pseudo IPv4, real_ip module'          => [$local, '127.0.0.1', ['Cf-Connecting-Ip' => '240.16.0.1', 'X-Forwarded-For' => '9.9.9.9, 240.16.0.1', 'X-Real-Ip' => '240.16.0.1'], '240.16.0.1', false],
+            'proxy replaces the chain, forged'     => [$local, '127.0.0.1', ['Cf-Connecting-Ip' => $me, 'X-Forwarded-For' => $v4, 'X-Real-Ip' => '9.9.9.9'], '9.9.9.9', false],
+            'own IPv6 proxy in long form'          => [['2A01:4F8:0001:0::1'], '2a01:4f8:1::1', ['X-Forwarded-For' => $me, 'X-Real-Ip' => $me], $me, true],
             'IPv6 in long form'                    => [$local, '10.0.0.1', ['X-Forwarded-For' => '2A01:4F8:0:0::7', 'X-Real-Ip' => '2a01:4f8::7'], '2a01:4f8::7', true],
         ] as $case => [$trusted, $remoteAddr, $headers, $expected, $reportable]) {
             $resolver = new IpResolver(new Config(['trusted_proxies' => $trusted]));

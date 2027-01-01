@@ -19,7 +19,7 @@ require __DIR__ . '/head.php';
         <p>From now on this website looks like an ordinary one. Your panel is at this address, save it now:</p>
         <p class="rip-pre rip-mono rip-break"><?= Html::e($admin_path) ?></p>
         <?php if ($proxy !== null): ?>
-            <div class="rip-note rip-note--warn"><?= Html::icon('warn') ?><p>One step is missing before attackers are reported. Open <code>config/config.php</code> and add <code>'<?= Html::e($proxy) ?>'</code> to the list <code>trusted_proxies</code>. This is the address of your proxy. It must set <code>X-Forwarded-For</code> itself, in nginx with <code><?= Html::e(ProxyCheck::NGINX_HEADER) ?></code></p></div>
+            <div class="rip-note rip-note--warn"><?= Html::icon('warn') ?><p>One step is missing before attackers are reported. Open <code>config/config.php</code> and add <code>'<?= Html::e($proxy) ?>'</code> to the list <code>trusted_proxies</code>. This is the address of your proxy. It must set <code>X-Real-IP</code> and <code>X-Forwarded-For</code> itself, in nginx with <code><?= Html::e(ProxyCheck::NGINX_HEADER) ?></code></p></div>
         <?php endif; ?>
         <ul class="rip-list rip-step">
             <li>Add your own address to the whitelist before you test, or you report yourself.</li>

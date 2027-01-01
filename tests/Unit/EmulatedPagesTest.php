@@ -411,6 +411,22 @@ final class EmulatedPagesTest extends TestCase
         $this->t->assertEquals(1, count($repo->getPublished('joomla', 100)));
     }
 
+    public function testNoSentenceOfThePagesIsOnEveryInstallation(): void
+    {
+        $this->boot('wordpress');
+        $repo = new ContentRepository($this->db);
+        foreach (['en', 'de'] as $language) {
+            $common = null;
+            for ($i = 0; $i < 25; $i++) {
+                StarterContent::seed($repo, "{$language}{$i}", $language);
+                $text = strip_tags(str_replace('<', "\n<", implode("\n", array_column($repo->getPublished("{$language}{$i}", 100), 'content'))));
+                $sentences = array_filter(preg_split('/(?<=[.!?])\s+|\n/', $text) ?: [], static fn (string $s): bool => strlen($s) > 40);
+                $common = $common === null ? $sentences : array_intersect($common, $sentences);
+            }
+            $this->t->assertEquals([], array_values($common), $language);
+        }
+    }
+
     private function adminUrl(string $cms): string
     {
         return ['wordpress' => '/wp-admin/', 'drupal' => '/admin', 'joomla' => '/administrator/index.php?option=com_cpanel'][$cms];

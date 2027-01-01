@@ -10,7 +10,7 @@ The largest release so far: reporting, detection, admin panel and the emulated w
 
 ### Please check after the update
 - **nginx:** the old `config/nginx.conf.example` sent the source code of `index.php` to visitors. If you copied it, replace your configuration with the current example. The self-update does not touch your web server.
-- **Your own reverse proxy:** it must be listed in `trusted_proxies` and set `X-Forwarded-For` itself, in nginx with `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;`. Otherwise attackers can name somebody else's address. Cloudflare is always recognised, whatever the list contains.
+- **Your own reverse proxy:** it must be listed in `trusted_proxies` and set both headers itself, in nginx with `proxy_set_header X-Real-IP $remote_addr;` and `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;`. Otherwise attackers can avoid being reported. Cloudflare is always recognised, whatever the list contains.
 - **Cron mode:** run `process-queue` as the user PHP runs as. It now also cleans up and installs updates.
 
 ### Reporting
@@ -19,7 +19,7 @@ The largest release so far: reporting, detection, admin panel and the emulated w
 - **Nothing is lost when the API refuses the access key or cannot be reached.** Reports stay in the queue, attempts are made at growing intervals of up to one hour. After 48 hours a report expires instead of being sent as a current attack.
 - Private and reserved addresses are never reported, and neither are requests that another website triggers in a visitor's browser.
 - Behind a reverse proxy, a forged `X-Forwarded-For` header can no longer put the blame on someone else.
-- **Cloudflare and your own proxies are never reported.** Lists in `trusted_proxies` without Cloudflare's IPv6 networks made the honeypot report Cloudflare's servers. If `X-Real-IP` and `X-Forwarded-For` name different clients, the request is logged but not reported.
+- **Cloudflare and your own proxies are never reported.** Lists in `trusted_proxies` without Cloudflare's IPv6 networks made the honeypot report Cloudflare's servers. If the headers of the proxies name different clients, the request is logged but not reported.
 - The worst attacks are reported first, and older ones still get their turn before they expire. One IPv6 /64 network gets at most five reports per run.
 - A webhook target that fails three times in a row is paused for 15 minutes. Requests with invalid UTF-8 no longer make a webhook fail.
 

@@ -204,7 +204,7 @@ final class ContentGenerator
             'excerpt'          => $parsed['excerpt'] ?? '',
             'author'           => $parsed['author'] ?? 'admin',
             'category'         => $parsed['category'] ?? 'Uncategorized',
-            'meta_description' => substr($parsed['meta_description'] ?? '', 0, 160),
+            'meta_description' => mb_substr($parsed['meta_description'] ?? '', 0, 160),
             'content_type'     => 'post',
             'status'           => 'published',
             'published_date'   => date('Y-m-d H:i:s'),

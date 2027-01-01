@@ -913,6 +913,18 @@ final class PatternLibrary
     ];
 
     /**
+     * Whether a mail client asks for the settings of an address (Autodiscover v2).
+     * ProxyShell needs a second path behind the "@", which does not match here.
+     */
+    public static function isMailClientLookup(string $uri): bool
+    {
+        return preg_match(
+            '#^/autodiscover/autodiscover\.json(?:/v1\.0/(?:[\w.+@-]|%40|%2B)+)?\?(?:(?:Email=(?:[\w.+@-]|%40|%2B)+|Protocol=\w+|RedirectCount=\d+)(?:&|$))+$#Di',
+            $uri
+        ) === 1;
+    }
+
+    /**
      * Whether the path ends in the name of a known webshell.
      */
     public static function isWebshellFile(string $path): bool
@@ -990,7 +1002,7 @@ final class PatternLibrary
 
             // Microsoft servers
             '#/owa(?:/|$)|^/ecp/#i'                    => 'Microsoft Exchange OWA',
-            // Outlook asks for autodiscover.xml on every mail domain
+            // Outlook asks for autodiscover.xml, and for .json as in isMailClientLookup()
             '#/autodiscover/autodiscover\.json#i' => 'Exchange Autodiscover (ProxyShell)',
             '#/_layouts/(?:1\d/)?\w+\.aspx#i'         => 'Microsoft SharePoint',
             '#^/ReportServer(?:/|$)#i'                 => 'SQL Server Reporting Services',

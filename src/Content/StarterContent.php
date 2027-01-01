@@ -127,16 +127,16 @@ final class StarterContent
                 'slug'    => 'about',
                 'excerpt' => '{Who we are and how we work.|The people behind the name.|A few words about our team.}',
                 'content' => '<p>We are a {small team with short distances between desks|team of seven|small office with people who have worked together for a long time}. Most of our customers come from the region, and {many have been with us for years|many of them came because a neighbour told them about us}.</p>'
-                    . '<h2>How we work</h2><p>{You talk to the person who does the job.|The person you call is the person who does the work.} We agree on the scope and the price before we start, and we call you when something changes along the way.</p>'
-                    . '<h2>Where to find us</h2><p>Our office is open from Monday to {Friday|Thursday, and on Friday until noon}. Please arrange an appointment before you come by, so that the right person has time for you.</p>',
+                    . '<h2>How we work</h2><p>{You talk to the person who does the job.|The person you call is the person who does the work.} {We agree on the scope and the price before we start.|Scope and price are settled before anything begins.|You know the price before the work starts.} {If something changes along the way, we call you.|Should plans change, you hear from us first.|We get in touch as soon as something changes.}</p>'
+                    . '<h2>Where to find us</h2><p>{Our office is open|We are in the office|You can reach us} from Monday to {Friday|Thursday, and on Friday until noon}. {Please arrange an appointment before you come by.|A short call before your visit helps us to make time for you.|It is best to book a time in advance.}</p>',
             ],
             [
                 'title'   => 'Services',
                 'slug'    => 'services',
                 'excerpt' => '{What we can do for you.|An overview of our work.|How we can help.}',
-                'content' => '<p>{Every project starts with a conversation.|It all starts with a talk.} Tell us what you need and we will tell you honestly whether we are the right people for it.</p>'
+                'content' => '<p>{Every project starts with a conversation.|It all starts with a talk.} {Tell us what you need, and you get an honest answer.|Describe your plans, and we say openly whether we can help.|We listen first and then make a suggestion.}</p>'
                     . '<ul><li>{Advice and planning|Consultation and planning}</li><li>{Implementation with a fixed contact person|Implementation from one source}</li><li>{Maintenance and support after handover|Support after the handover}</li></ul>'
-                    . '<h2>What it costs</h2><p>You receive a written quote with all items listed. It is free of charge and valid for {30 days|four weeks|six weeks}.</p>',
+                    . '<h2>What it costs</h2><p>{You receive a written quote with all items listed.|Every quote lists the single items.|We send you a detailed quote in writing.} {It is free of charge and valid for|It costs nothing and stays valid for} {30 days|four weeks|six weeks}.</p>',
             ],
         ];
     }
@@ -225,16 +225,16 @@ final class StarterContent
                 'slug'    => 'ueber-uns',
                 'excerpt' => '{Wer wir sind und wie wir arbeiten.|Die Menschen hinter dem Namen.|Ein paar Worte über unser Team.}',
                 'content' => '<p>Wir sind {ein kleines Team mit kurzen Wegen|ein Team von sieben Leuten|ein kleines Büro, in dem sich alle seit Langem kennen}. Die meisten Kunden kommen aus der Region, {viele begleiten wir seit Jahren|viele kamen auf Empfehlung}.</p>'
-                    . '<h2>So arbeiten wir</h2><p>{Sie sprechen mit der Person, die Ihren Auftrag erledigt.|Wer bei Ihnen ans Telefon geht, kennt auch Ihren Auftrag.} Umfang und Preis stehen fest, bevor wir anfangen. Ändert sich unterwegs etwas, rufen wir Sie an.</p>'
-                    . '<h2>So finden Sie uns</h2><p>Unser Büro ist von Montag bis {Freitag|Donnerstag und am Freitag bis mittags} besetzt. Bitte vereinbaren Sie vorher einen Termin, damit die richtige Person Zeit für Sie hat.</p>',
+                    . '<h2>So arbeiten wir</h2><p>{Sie sprechen mit der Person, die Ihren Auftrag erledigt.|Wer bei Ihnen ans Telefon geht, kennt auch Ihren Auftrag.} {Umfang und Preis stehen fest, bevor wir anfangen.|Den Preis kennen Sie, bevor die Arbeit beginnt.|Vor dem Start klären wir Umfang und Kosten.} {Ändert sich unterwegs etwas, rufen wir Sie an.|Wenn sich etwas ändert, erfahren Sie es sofort.|Bei Änderungen melden wir uns gleich bei Ihnen.}</p>'
+                    . '<h2>So finden Sie uns</h2><p>{Unser Büro ist|Das Telefon ist|Unser Empfang ist} von Montag bis {Freitag|Donnerstag und am Freitag bis mittags} besetzt. {Bitte vereinbaren Sie vor einem Besuch einen Termin.|Rufen Sie vor Ihrem Besuch kurz an, dann nehmen wir uns Zeit.|Am besten sprechen Sie Ihren Besuch vorher mit uns ab.}</p>',
             ],
             [
                 'title'   => 'Leistungen',
                 'slug'    => 'leistungen',
                 'excerpt' => '{Was wir für Sie tun können.|Unsere Arbeit im Überblick.|So helfen wir Ihnen weiter.}',
-                'content' => '<p>{Jeder Auftrag beginnt mit einem Gespräch.|Am Anfang steht immer ein Gespräch.} Sagen Sie uns, was Sie brauchen, und wir sagen Ihnen ehrlich, ob wir die Richtigen dafür sind.</p>'
+                'content' => '<p>{Jeder Auftrag beginnt mit einem Gespräch.|Am Anfang steht immer ein Gespräch.} {Sagen Sie uns, was Sie brauchen, und Sie bekommen eine ehrliche Antwort.|Schildern Sie uns Ihr Vorhaben, wir sagen offen, ob wir helfen können.|Wir hören erst zu und machen dann einen Vorschlag.}</p>'
                     . '<ul><li>{Beratung und Planung|Beratung, Planung und Angebot}</li><li>{Umsetzung mit festem Ansprechpartner|Umsetzung aus einer Hand}</li><li>{Wartung und Betreuung nach der Übergabe|Betreuung nach der Übergabe}</li></ul>'
-                    . '<h2>Was es kostet</h2><p>Sie erhalten ein schriftliches Angebot mit allen Positionen. Es ist kostenlos und {30 Tage|vier Wochen|sechs Wochen} gültig.</p>',
+                    . '<h2>Was es kostet</h2><p>{Sie erhalten ein schriftliches Angebot mit allen Positionen.|Im Angebot steht jede Position einzeln.|Wir schicken Ihnen ein ausführliches Angebot.} {Es ist kostenlos und|Es kostet nichts und ist} {30 Tage|vier Wochen|sechs Wochen} gültig.</p>',
             ],
         ];
     }

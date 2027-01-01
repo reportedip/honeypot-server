@@ -43,6 +43,9 @@ final class IpResolver
         '2c0f:f248::/32',
     ];
 
+    /** Cloudflare can write IPv6 clients as made-up addresses of this range. */
+    private const PSEUDO_IPV4 = '240.0.0.0/4';
+
     /** @var string[] */
     private readonly array $trustedProxies;
 
@@ -119,24 +122,27 @@ final class IpResolver
         }
 
         $cfIp = self::normalize($request->getHeader('Cf-Connecting-Ip') ?? '');
-        if (self::isCloudflare($remoteAddr) && self::isPublic($cfIp)) {
+        if (self::isCloudflare($remoteAddr) && $this->isValidIp($cfIp)) {
+            // Also when it cannot be reported (Workers, Pseudo IPv4): what else
+            // the headers say was written by that client.
             return $cfIp;
         }
 
         // Every proxy appends the address it saw, so only the right end is
         // trustworthy: the first public address from the right that is not one
-        // of our proxies is the client.
+        // of our proxies is the client. Cloudflare wrote the hop before its own
+        // address, so that one is the client in any case.
         $proxyHop = '';
         foreach (array_reverse(self::forwardedFor($request)) as $hop) {
             if (!$this->isValidIp($hop)) {
                 // Unreadable hop: everything left of it may be made up
                 break;
             }
-            if ($this->isReportableAddress($hop)) {
+            if ($this->isReportableAddress($hop) || self::isCloudflare($proxyHop) || CidrMatcher::matches($hop, self::PSEUDO_IPV4)) {
                 return $hop;
             }
             if (self::isPublic($hop)) {
-                $proxyHop = $proxyHop ?: $hop;
+                $proxyHop = self::isCloudflare($hop) ? $hop : ($proxyHop ?: $hop);
             }
         }
 
@@ -170,7 +176,8 @@ final class IpResolver
      *
      * A proxy that sets X-Real-IP only hands X-Forwarded-For through as the
      * client made it up, and the other way round. When the two name different
-     * clients, one of them may be an uninvolved third party.
+     * clients, one of them may be an uninvolved third party. The same applies
+     * when the request came through Cloudflare and its header names another one.
      */
     public function isReportable(Request $request): bool
     {
@@ -182,10 +189,35 @@ final class IpResolver
         $remoteAddr = self::normalize($request->getServerParam('REMOTE_ADDR') ?? '');
         $realIp = self::normalize($request->getHeader('X-Real-Ip') ?? '');
 
-        return $remoteAddr === $ip
-            || $realIp === $ip
-            || !$this->isReportableAddress($realIp)
-            || (self::isCloudflare($remoteAddr) && $ip === self::normalize($request->getHeader('Cf-Connecting-Ip') ?? ''));
+        $cfIp = self::normalize($request->getHeader('Cf-Connecting-Ip') ?? '');
+        if ($remoteAddr === $ip || (self::isCloudflare($remoteAddr) && $ip === $cfIp)) {
+            return true;
+        }
+        if ($this->isValidIp($cfIp) && $cfIp !== $ip && $this->cameThroughCloudflare($request, $realIp, $ip)) {
+            return false;
+        }
+
+        return $realIp === $ip || !$this->isReportableAddress($realIp);
+    }
+
+    /**
+     * Whether a Cloudflare server stands between our own proxy and the client.
+     */
+    private function cameThroughCloudflare(Request $request, string $realIp, string $client): bool
+    {
+        if (self::isCloudflare($realIp)) {
+            return true;
+        }
+        foreach (array_reverse(self::forwardedFor($request)) as $hop) {
+            if ($hop === $client) {
+                return false;
+            }
+            if (self::isCloudflare($hop)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**

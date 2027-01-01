@@ -150,6 +150,7 @@ final class ContentController
             default                                        => '',
         };
         if ($error === '') {
+            $data['published_date'] = date('Y-m-d H:i:s', strtotime($data['published_date']));
             try {
                 $this->repository->update($id, $data);
             } catch (\PDOException) {

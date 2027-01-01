@@ -32,6 +32,9 @@ final class SystemInfoTrap implements TrapInterface
             $response->setHeader('Server', $serverHeader);
         }
         $path = $request->getPath();
+        if (CmsProfile::runsOnNginx() && preg_match('#/server-(?:info|status)$#i', $path)) {
+            return (new NotFoundTrap())->handle($request, $response, $profile); // pages of Apache
+        }
         $response->setStatusCode(200);
         $response->setHeader('X-Content-Type-Options', 'nosniff');
 
@@ -76,6 +79,9 @@ final class SystemInfoTrap implements TrapInterface
         $traffic = number_format($accesses * SiteSeed::int('request-size', 9000, 40000) / 1048576, 1, '.', '');
         $host = htmlspecialchars((string) parse_url($profile->getSiteUrl(), PHP_URL_HOST), ENT_QUOTES, 'UTF-8');
         $address = ServerPage::address($profile);
+        $busy = random_int(1, 4);
+        $idle = 10 - $busy;
+        $slots = str_pad(str_repeat('W', $busy) . str_repeat('_', 10 - $busy), 64, '.');
 
         return <<<HTML
         <!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 3.2 Final//EN">
@@ -87,9 +93,9 @@ final class SystemInfoTrap implements TrapInterface
         <dt>Current Time: {$now}</dt>
         <dt>Restart Time: {$restart}</dt>
         <dt>Total accesses: {$accesses} - Total Traffic: {$traffic} MB</dt>
-        <dt>2 requests currently being processed, 8 idle workers</dt>
+        <dt>{$busy} requests currently being processed, {$idle} idle workers</dt>
         </dl>
-        <pre>__W__............................................................</pre>
+        <pre>{$slots}</pre>
         <hr>
         {$address}
         </body></html>

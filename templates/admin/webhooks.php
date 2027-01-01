@@ -47,7 +47,7 @@ ob_start();
                         <td><?= $enabled ? Html::badge('Enabled', 'ok') : Html::badge('Disabled') ?></td>
                         <td data-label="Last delivery (UTC)"><?= Html::time($webhook['last_triggered_at'] ?? null) ?>
                             <?php if (($webhook['last_triggered_at'] ?? null) !== null): ?><span class="rip-sub rip-break"><?= Html::e($webhook['last_status']) ?><?= $failures > 0 ? ', failed ' . ($failures === 1 ? 'once' : $failures . ' times in a row') : '' ?></span><?php endif; ?></td>
-                        <td class="rip-line"><div class="rip-actions rip-actions--row">
+                        <td class="rip-line"><div class="rip-actions rip-actions--pairs">
                             <form method="post" action="<?= Html::e($admin_path) ?>/webhooks/test/<?= $id ?>"><?= Html::token($csrf_token) ?><button type="submit" class="rip-btn rip-btn--sm">Send test<?= $name ?></button></form>
                             <a class="rip-btn rip-btn--sm" href="<?= Html::e($admin_path) ?>/webhooks/edit/<?= $id ?>">Edit<?= $name ?></a>
                             <form method="post" action="<?= Html::e($admin_path) ?>/webhooks/toggle/<?= $id ?>"><?= Html::token($csrf_token) ?><button type="submit" class="rip-btn rip-btn--sm"><?= $enabled ? 'Disable' : 'Enable' ?><?= $name ?></button></form>

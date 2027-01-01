@@ -16,7 +16,7 @@ use ReportedIp\Honeypot\Network\IpResolver;
 final class ProxyCheck
 {
     /** What the proxy has to do, or attackers can name any address in the header. */
-    public const NGINX_HEADER = 'proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;';
+    public const NGINX_HEADER = 'proxy_set_header X-Real-IP $remote_addr; proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;';
 
     /**
      * @param string[] $trusted Networks in trusted_proxies.

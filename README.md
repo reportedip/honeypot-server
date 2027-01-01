@@ -69,9 +69,10 @@ Then enter the access key, choose the CMS, and set address and password of the a
 
 **Your own proxy** (nginx, Traefik, a load balancer) must be listed in `trusted_proxies`, otherwise every visitor has the address of the proxy. The installer asks for it. Later you add it in `config/config.php`, for example `'trusted_proxies' => ['10.0.0.2']`.
 
-The proxy must also set `X-Forwarded-For` itself. If it only sets `X-Real-IP`, it passes on whatever the client wrote into `X-Forwarded-For`, and an attacker can put the blame on somebody else. In nginx:
+The proxy must also set both `X-Real-IP` and `X-Forwarded-For` itself. A header it does not set is passed on as the client wrote it. When the two name different clients, the request is logged but not reported, so an attacker could avoid every report. In nginx:
 
 ```nginx
+proxy_set_header X-Real-IP $remote_addr;
 proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
 ```
 

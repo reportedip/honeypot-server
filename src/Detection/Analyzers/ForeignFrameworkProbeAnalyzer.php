@@ -26,6 +26,10 @@ final class ForeignFrameworkProbeAnalyzer implements AnalyzerInterface
 
     public function analyze(Request $request): ?DetectionResult
     {
+        if (PatternLibrary::isMailClientLookup($request->getUri())) {
+            return null;
+        }
+
         $query = explode('?', $request->getUri(), 2)[1] ?? '';
 
         foreach ([

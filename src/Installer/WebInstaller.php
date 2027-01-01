@@ -51,6 +51,12 @@ class WebInstaller
      */
     public function respond(string $method, array $post): Response
     {
+        // One at a time: a second click must not meet a half-made installation.
+        $lock = @fopen($this->dataDir . '/install.lock', 'c');
+        if ($lock !== false) {
+            flock($lock, LOCK_EX);
+        }
+
         if (file_exists($this->configFile)) {
             return (new Response())->redirect('/');
         }

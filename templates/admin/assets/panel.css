@@ -280,6 +280,7 @@ textarea.rip-input { resize: vertical; line-height: 1.5; }
 .rip-btn--sm { min-height: 2rem; padding: .25rem .75rem; font-size: .875rem; white-space: nowrap; }
 .rip-actions { display: flex; flex-wrap: wrap; gap: .6rem; align-items: center; }
 .rip-actions--row { flex-wrap: nowrap; }
+.rip-actions--pairs { min-width: 11.5rem; }
 
 details.rip-more { border-top: 1px solid var(--rip-border); }
 details.rip-more > summary { padding: .9rem 1.5rem; color: var(--rip-primary); font-weight: 500; cursor: pointer; }
