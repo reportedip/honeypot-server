@@ -84,18 +84,27 @@ final class DetectionPipeline
                 }
             } catch (\Throwable $e) {
                 // One broken analyzer must not silence the others, nor fail unnoticed.
-                error_log(sprintf(
-                    'reportedIP honeypot: analyzer %s failed: %s: %s (%s:%d)',
-                    $analyzer->getName(),
-                    $e::class,
-                    $e->getMessage(),
-                    basename($e->getFile()),
-                    $e->getLine()
-                ));
+                self::logFailure($analyzer->getName(), $e);
             }
         }
 
         return self::withoutRepeatedCves($results);
+    }
+
+    /**
+     * Log a failing analyzer, each fault at most three times an hour: it usually
+     * fails on every request.
+     */
+    private static function logFailure(string $analyzer, \Throwable $e): void
+    {
+        $fault = sprintf('analyzer %s failed: %s (%s:%d)', $analyzer, $e::class, basename($e->getFile()), $e->getLine());
+        $marker = sys_get_temp_dir() . '/hp-analyzer-' . md5(__DIR__ . $fault);
+        if ((int) @filemtime($marker) > time() - 1200) {
+            return;
+        }
+        // Without a writable temp folder the fault is logged every time rather than never.
+        @touch($marker);
+        error_log(sprintf('reportedIP honeypot: %s: %s', $fault, $e->getMessage()));
     }
 
     /**

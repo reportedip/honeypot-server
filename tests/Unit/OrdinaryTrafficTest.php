@@ -184,6 +184,8 @@ final class OrdinaryTrafficTest extends TestCase
         set_error_handler(static function (int $severity, string $message): never {
             throw new \ErrorException($message, 0, $severity);
         });
+        // A fault that was logged a moment ago would stay quiet.
+        array_map(unlink(...), glob(sys_get_temp_dir() . '/hp-analyzer-*') ?: []);
         $log = (string) tempnam(sys_get_temp_dir(), 'hp');
         $previous = ini_set('error_log', $log);
         try {
