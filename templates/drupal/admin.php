@@ -9,32 +9,32 @@
 require __DIR__ . '/parts/setup.php';
 
 $sections = [
-    'content'    => ['Content', 'Find and manage content.'],
-    'structure'  => ['Structure', 'Administer blocks, content types, menus, etc.'],
-    'appearance' => ['Appearance', 'Select and configure themes.'],
-    'modules'    => ['Extend', 'Add and install modules to extend site functionality.'],
-    'config'     => ['Configuration', 'Administer settings.'],
-    'people'     => ['People', 'Manage user accounts, roles, and permissions.'],
-    'reports'    => ['Reports', 'View reports, updates, and errors.'],
-    'help'       => ['Help', 'Reference for usage, configuration, and modules.'],
+    'content'    => [$t('Content', 'Inhalt'), $t('Find and manage content.', 'Inhalte suchen und verwalten.')],
+    'structure'  => [$t('Structure', 'Struktur'), $t('Administer blocks, content types, menus, etc.', 'Blöcke, Inhaltstypen, Menüs usw. verwalten.')],
+    'appearance' => [$t('Appearance', 'Design'), $t('Select and configure themes.', 'Themes auswählen und konfigurieren.')],
+    'modules'    => [$t('Extend', 'Erweitern'), $t('Add and install modules to extend site functionality.', 'Module hinzufügen und installieren, um die Website zu erweitern.')],
+    'config'     => [$t('Configuration', 'Konfiguration'), $t('Administer settings.', 'Einstellungen verwalten.')],
+    'people'     => [$t('People', 'Benutzer'), $t('Manage user accounts, roles, and permissions.', 'Benutzerkonten, Rollen und Berechtigungen verwalten.')],
+    'reports'    => [$t('Reports', 'Berichte'), $t('View reports, updates, and errors.', 'Berichte, Aktualisierungen und Fehler ansehen.')],
+    'help'       => [$t('Help', 'Hilfe'), $t('Reference for usage, configuration, and modules.', 'Nachschlagewerk zu Nutzung, Konfiguration und Modulen.')],
 ];
 $current = trim((string) ($request_path ?? '/admin'), '/');
 $section = explode('/', $current)[1] ?? '';
-$title = $sections[$section][0] ?? 'Administration';
+$title = $sections[$section][0] ?? $t('Administration', 'Verwaltung');
 $modules = [
-    'Block'        => 'Controls the visual building blocks a page is constructed with.',
-    'CKEditor 5'   => 'Provides the CKEditor 5 rich text editor.',
-    'Comment'      => 'Allows users to comment on content.',
-    'Contact'      => 'Enables site-wide and personal contact forms.',
-    'JSON:API'     => 'Exposes entities as a JSON:API-specification-compliant web API.',
-    'Node'         => 'Manages the creation, configuration, and display of the main site content.',
-    'Path'         => 'Allows users to create custom URL aliases for existing system paths.',
-    'Search'       => 'Allows users to create search pages based on plugins provided by other modules.',
-    'Views'        => 'Creates customized lists and queries from your database.',
+    'Block'        => $t('Controls the visual building blocks a page is constructed with.', 'Steuert die Blöcke, aus denen eine Seite aufgebaut ist.'),
+    'CKEditor 5'   => $t('Provides the CKEditor 5 rich text editor.', 'Stellt den Texteditor CKEditor 5 bereit.'),
+    'Comment'      => $t('Allows users to comment on content.', 'Ermöglicht es Benutzern, Inhalte zu kommentieren.'),
+    'Contact'      => $t('Enables site-wide and personal contact forms.', 'Ermöglicht Kontaktformulare für die Website und für Benutzer.'),
+    'JSON:API'     => $t('Exposes entities as a JSON:API-specification-compliant web API.', 'Stellt Entitäten über eine Web-API nach der JSON:API-Spezifikation bereit.'),
+    'Node'         => $t('Manages the creation, configuration, and display of the main site content.', 'Verwaltet das Erstellen, Konfigurieren und Anzeigen der Hauptinhalte.'),
+    'Path'         => $t('Allows users to create custom URL aliases for existing system paths.', 'Ermöglicht eigene URL-Aliase für vorhandene Systempfade.'),
+    'Search'       => $t('Allows users to create search pages based on plugins provided by other modules.', 'Ermöglicht Suchseiten auf Basis der Plugins anderer Module.'),
+    'Views'        => $t('Creates customized lists and queries from your database.', 'Erstellt eigene Listen und Abfragen aus der Datenbank.'),
 ];
 ?>
 <!DOCTYPE html>
-<html lang="en" dir="ltr">
+<html lang="<?php echo $lang; ?>" dir="ltr">
   <head>
     <meta charset="utf-8" />
 <meta name="Generator" content="<?php echo $generator; ?>" />
@@ -51,39 +51,39 @@ $modules = [
     </style>
   </head>
   <body class="user-logged-in path-admin">
-        <a href="#main-content" class="visually-hidden focusable skip-link">Skip to main content</a>
-    <div id="toolbar-administration" role="group" aria-label="Site administration toolbar" data-drupal-claro-processed-toolbar class="toolbar claro-toolbar">
-      <nav id="toolbar-bar" role="navigation" aria-label="Toolbar items" class="toolbar-bar clearfix">
-        <div class="home-toolbar-tab toolbar-tab"><a href="/" class="toolbar-icon toolbar-icon-escape-admin toolbar-item" title="Return to site content" data-toolbar-escape-admin>Back to site</a></div>
-        <div class="toolbar-tab"><a href="/admin" class="toolbar-icon toolbar-icon-menu trigger toolbar-item is-active" title="Admin menu" id="toolbar-item-administration">Manage</a></div>
-        <div class="toolbar-tab"><a href="/user/1" class="toolbar-icon toolbar-icon-user trigger toolbar-item" title="My account" id="toolbar-item-user">admin</a></div>
+        <a href="#main-content" class="visually-hidden focusable skip-link"><?php echo $t('Skip to main content', 'Direkt zum Inhalt'); ?></a>
+    <div id="toolbar-administration" role="group" aria-label="<?php echo $t('Site administration toolbar', 'Verwaltungsleiste'); ?>" data-drupal-claro-processed-toolbar class="toolbar claro-toolbar">
+      <nav id="toolbar-bar" role="navigation" aria-label="<?php echo $t('Toolbar items', 'Einträge der Leiste'); ?>" class="toolbar-bar clearfix">
+        <div class="home-toolbar-tab toolbar-tab"><a href="/" class="toolbar-icon toolbar-icon-escape-admin toolbar-item" title="<?php echo $t('Return to site content', 'Zurück zum Inhalt der Website'); ?>" data-toolbar-escape-admin><?php echo $t('Back to site', 'Zurück zur Website'); ?></a></div>
+        <div class="toolbar-tab"><a href="/admin" class="toolbar-icon toolbar-icon-menu trigger toolbar-item is-active" title="<?php echo $t('Admin menu', 'Verwaltungsmenü'); ?>" id="toolbar-item-administration"><?php echo $t('Manage', 'Verwalten'); ?></a></div>
+        <div class="toolbar-tab"><a href="/user/1" class="toolbar-icon toolbar-icon-user trigger toolbar-item" title="<?php echo $t('My account', 'Mein Benutzerkonto'); ?>" id="toolbar-item-user">admin</a></div>
       </nav>
-      <div id="toolbar-item-administration-tray" class="toolbar-tray toolbar-tray-horizontal is-active"><nav class="toolbar-lining clearfix" role="navigation" aria-label="Administration menu"><div class="toolbar-menu-administration"><ul class="toolbar-menu claro-toolbar-menu"><?php foreach ($sections as $slug => [$label, $description]): ?><li class="menu-item"><a href="/admin/<?php echo $slug; ?>" title="<?php echo $description; ?>" id="toolbar-link-admin-<?php echo $slug; ?>"<?php echo $slug === $section ? ' aria-current="true"' : ''; ?>><?php echo $label; ?></a></li><?php endforeach; ?></ul></div></nav></div>
+      <div id="toolbar-item-administration-tray" class="toolbar-tray toolbar-tray-horizontal is-active"><nav class="toolbar-lining clearfix" role="navigation" aria-label="<?php echo $t('Administration menu', 'Verwaltungsmenü'); ?>"><div class="toolbar-menu-administration"><ul class="toolbar-menu claro-toolbar-menu"><?php foreach ($sections as $slug => [$label, $description]): ?><li class="menu-item"><a href="/admin/<?php echo $slug; ?>" title="<?php echo $description; ?>" id="toolbar-link-admin-<?php echo $slug; ?>"<?php echo $slug === $section ? ' aria-current="true"' : ''; ?>><?php echo $label; ?></a></li><?php endforeach; ?></ul></div></nav></div>
     </div>
       <div class="page-wrapper dialog-off-canvas-main-canvas" data-off-canvas-main-canvas>
   <main>
   <div class="visually-hidden"><a id="main-content" tabindex="-1"></a></div>
   <header class="content-header clearfix"><div class="layout-container">
-    <div class="region region-breadcrumb"><nav class="breadcrumb" aria-label="Breadcrumb"><a href="/" class="breadcrumb__link">Home</a><?php echo $section !== '' ? ' &rsaquo; <a href="/admin" class="breadcrumb__link">Administration</a>' : ''; ?></nav></div>
+    <div class="region region-breadcrumb"><nav class="breadcrumb" aria-label="<?php echo $t('Breadcrumb', 'Pfadnavigation'); ?>"><a href="/" class="breadcrumb__link"><?php echo $t('Home', 'Startseite'); ?></a><?php echo $section !== '' ? ' &rsaquo; <a href="/admin" class="breadcrumb__link">' . $t('Administration', 'Verwaltung') . '</a>' : ''; ?></nav></div>
     <div class="region region-header"><div id="block-claro-page-title" class="block block-core block-page-title-block"><h1 class="page-title"><?php echo $title; ?></h1></div></div>
   </div></header>
   <div class="layout-container"><div class="page-content clearfix"><div class="region region-content"><div id="block-claro-content" class="block block-system block-system-main-block">
 <?php if (!empty($upload_failed)): ?>
-    <div class="messages messages--error" role="alert"><h2 class="visually-hidden">Error message</h2>The specified file could not be uploaded. Only files with the following extensions are allowed: <em class="placeholder">txt</em>.</div>
+    <div class="messages messages--error" role="alert"><h2 class="visually-hidden"><?php echo $t('Error message', 'Fehlermeldung'); ?></h2><?php echo $t('The specified file could not be uploaded. Only files with the following extensions are allowed:', 'Die angegebene Datei konnte nicht hochgeladen werden. Nur Dateien mit den folgenden Erweiterungen sind erlaubt:'); ?> <em class="placeholder">txt</em>.</div>
 <?php endif; ?>
 <?php if ($section === 'content'): ?>
-    <div class="table-scroll"><table class="views-table views-view-table"><thead><tr><th scope="col">Title</th><th scope="col">Content type</th><th scope="col">Author</th><th scope="col">Status</th><th scope="col">Updated</th></tr></thead><tbody>
+    <div class="table-scroll"><table class="views-table views-view-table"><thead><tr><th scope="col"><?php echo $t('Title', 'Titel'); ?></th><th scope="col"><?php echo $t('Content type', 'Inhaltstyp'); ?></th><th scope="col"><?php echo $t('Author', 'Autor'); ?></th><th scope="col">Status</th><th scope="col"><?php echo $t('Updated', 'Aktualisiert'); ?></th></tr></thead><tbody>
 <?php foreach ($entries as $item): ?>
-      <tr><td><a href="<?php echo $e($item['url']); ?>"><?php echo $e($item['title']); ?></a></td><td><?php echo $item['content_type'] === 'page' ? 'Basic page' : 'Article'; ?></td><td><a href="/user/1"><?php echo $e($item['author']); ?></a></td><td>Published</td><td><?php echo date('m/d/Y - H:i', strtotime($item['published_date']) ?: 0); ?></td></tr>
+      <tr><td><a href="<?php echo $e($item['url']); ?>"><?php echo $e($item['title']); ?></a></td><td><?php echo $item['content_type'] === 'page' ? $t('Basic page', 'Einfache Seite') : $t('Article', 'Artikel'); ?></td><td><a href="/user/1"><?php echo $e($item['author']); ?></a></td><td><?php echo $t('Published', 'Veröffentlicht'); ?></td><td><?php echo date($t('m/d/Y - H:i', 'd.m.Y - H:i'), strtotime($item['published_date']) ?: 0); ?></td></tr>
 <?php endforeach; ?>
     </tbody></table></div>
 <?php elseif ($section === 'people'): ?>
-    <div class="table-scroll"><table class="views-table views-view-table"><thead><tr><th scope="col">Username</th><th scope="col">Status</th><th scope="col">Roles</th></tr></thead><tbody>
-      <tr><td><a href="/user/1">admin</a></td><td>Active</td><td>Administrator</td></tr>
-      <tr><td><a href="/user/2">editor</a></td><td>Active</td><td>Content editor</td></tr>
+    <div class="table-scroll"><table class="views-table views-view-table"><thead><tr><th scope="col"><?php echo $t('Username', 'Benutzername'); ?></th><th scope="col">Status</th><th scope="col"><?php echo $t('Roles', 'Rollen'); ?></th></tr></thead><tbody>
+      <tr><td><a href="/user/1">admin</a></td><td><?php echo $t('Active', 'Aktiv'); ?></td><td>Administrator</td></tr>
+      <tr><td><a href="/user/2"><?php echo $e($second_user); ?></a></td><td><?php echo $t('Active', 'Aktiv'); ?></td><td><?php echo $t('Content editor', 'Inhaltsredakteur'); ?></td></tr>
     </tbody></table></div>
 <?php elseif ($section === 'modules'): ?>
-    <div class="table-scroll"><table class="package-listing"><thead><tr><th scope="col">Name</th><th scope="col">Description</th></tr></thead><tbody>
+    <div class="table-scroll"><table class="package-listing"><thead><tr><th scope="col">Name</th><th scope="col"><?php echo $t('Description', 'Beschreibung'); ?></th></tr></thead><tbody>
 <?php foreach ($modules as $name => $description): ?>
       <tr><td><strong><?php echo $name; ?></strong></td><td><?php echo $description; ?></td></tr>
 <?php endforeach; ?>
@@ -95,7 +95,7 @@ $modules = [
 <?php endforeach; ?>
     </dl>
 <?php else: ?>
-    <p>You do not have any administrative items.</p>
+    <p><?php echo $t('You do not have any administrative items.', 'Es gibt keine Verwaltungseinträge.'); ?></p>
 <?php endif; ?>
   </div></div></div></div>
   </main>
