@@ -29,7 +29,7 @@ final class ScannerPathTest extends TestCase
             '/jasperserver-pro/login.html', '/server-status', '/@vite/client', '/whm', '/.well-known/index.php',
             '//wp-includes/wlwmanifest.xml', '//.env', '/%2eenv', '/wp-content/plugins/some-plugin/', '/manager/html',
             "/wp-login.php?action='", '/wp-login.php?log=admin&pwd=secret',
-            '/.aws/credentials', '/.git-credentials', '/.npmrc', '/docker-compose.yml', '/.ssh/id_rsa', '/id_ed25519.pub', '/telescope/requests',
+            '/.aws/credentials', '/.git-credentials', '/.npmrc', '/.pgpass', '/.my.cnf', '/.s3cfg', '/.dev.vars', '/.aws/config', '/.kube/config', '/.vite/manifest.json', '/docker-compose.yml', '/.ssh/id_rsa', '/id_ed25519.pub', '/telescope/requests',
             '/HNAP1/', '/_layouts/15/ToolPane.aspx', '/_layouts/ToolPane.aspx', '/wp-content/plugins/hellopress/wp_filemanager.php',
         ] as $uri) {
             $this->t->assertNotEmpty($pipeline->analyze($this->createRequest(['uri' => $uri])), $uri);

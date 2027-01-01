@@ -389,6 +389,9 @@ final class PatternLibrary
             '/\.swp$/i',
             '/~$/i',
 
+            // Build manifest: lists every source file of a Vite project
+            '/\/\.vite(\/|$)/i',
+
             // OS files
             '/\.DS_Store/i',
             '/Thumbs\.db/i',
@@ -524,7 +527,7 @@ final class PatternLibrary
             '#/terraform\.tf(?:state(?:\.backup)?|vars)$|/kubeconfig$|/helm/values\.ya?ml$#i' => 'Infrastructure state file',
             '#/(?:cloudbuild|docker-compose[\w.-]*|bitbucket-pipelines|\.gitlab-ci|\.travis)\.ya?ml$'
                 . '|/(?:Dockerfile|Jenkinsfile)$|/\.github/workflows(?:/|$)#i' => 'Build pipeline file',
-            '#/(?:aws[/_])?credentials$|/\.git-credentials$|/\.(?:npmrc|netrc|pypirc)$|/\.docker/config\.json$#i' => 'Credentials file',
+            '#/(?:aws[/_])?credentials$|/\.git-credentials$|/\.(?:npmrc|netrc|pypirc|pgpass|my\.cnf|s3cfg|dev\.vars|(?:aws|kube)/config)$|/\.docker/config\.json$#i' => 'Credentials file',
             '#/\.ssh/|/id_(?:rsa|dsa|ecdsa|ed25519)(?:\.\w+)?$#i' => 'SSH key',
         ];
     }

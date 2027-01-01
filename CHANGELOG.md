@@ -4,6 +4,11 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Fixed
+- Requests for `.pgpass`, `.my.cnf`, `.s3cfg`, `.dev.vars`, `.aws/config`, `.kube/config` and `.vite/manifest.json` are now reported.
+
 ## [1.4.6] - 2027-01-01
 
 ### Added

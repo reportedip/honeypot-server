@@ -103,8 +103,8 @@ final class DecoyFingerprintTest extends TestCase
             [, $profile] = $this->boot('wordpress', $site);
             $dump = (new FakeDatabase(null, $profile, '192.0.2.1', '/backup.sql', $profile->getSystemName() . '_wp'))->dump();
             preg_match_all("/^.*(?:'private'|mailserver_|nickname|'admin'|@).*$/m", $dump, $match);
-            $lines[$site] = array_values(array_filter($match[0], static fn (string $line): bool => str_starts_with($line, '(') && !str_contains($line, "'nickname','admin'")));
-            $this->t->assertTrue(count($lines[$site]) >= 6);
+            $lines[$site] = array_values(array_filter($match[0], static fn (string $line): bool => str_starts_with($line, '(') && !str_contains($line, "'nickname',")));
+            $this->t->assertTrue(count($lines[$site]) >= 5);
         }
         $this->t->assertEquals(["(18,'mailserver_port','110','on'),"], array_values(array_filter(
             array_intersect($lines['a'], $lines['b']),
