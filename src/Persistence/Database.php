@@ -78,8 +78,12 @@ final class Database
             'failed_attempts'     => 'INTEGER DEFAULT 0',
             'last_failure_at'     => 'DATETIME',
             'last_failure_reason' => 'TEXT',
+            'severity'            => 'INTEGER DEFAULT 0',
+            'analyzers'           => "TEXT DEFAULT ''",
+            'cve'                 => "TEXT DEFAULT ''",
         ]);
 
+        $pdo->exec("CREATE INDEX IF NOT EXISTS idx_logs_cve ON honeypot_logs(cve) WHERE cve <> ''");
         $pdo->exec('CREATE INDEX IF NOT EXISTS idx_logs_ip ON honeypot_logs(ip)');
         $pdo->exec('CREATE INDEX IF NOT EXISTS idx_logs_timestamp ON honeypot_logs(timestamp)');
         $pdo->exec('CREATE INDEX IF NOT EXISTS idx_logs_sent ON honeypot_logs(sent)');
@@ -278,7 +282,15 @@ final class Database
             if (isset($existing[$name])) {
                 continue;
             }
-            $pdo->exec(sprintf('ALTER TABLE %s ADD COLUMN %s %s', $table, $name, $definition));
+            try {
+                $pdo->exec(sprintf('ALTER TABLE %s ADD COLUMN %s %s', $table, $name, $definition));
+            } catch (\PDOException $e) {
+                // Two requests can run the migration at once right after an
+                // update; the slower one finds the column already added.
+                if (!str_contains($e->getMessage(), 'duplicate column')) {
+                    throw $e;
+                }
+            }
         }
     }
 }

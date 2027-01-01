@@ -22,18 +22,36 @@ final readonly class DetectionResult
 
     public string $analyzerName;
 
+    /** @var string[] CVE IDs this detection was matched to. */
+    public array $cves;
+
     /**
      * @param int[]  $categories   Category IDs for reportedip.com reporting.
      * @param string $comment      Human-readable description of the detected threat.
      * @param int    $score        Severity score from 1 (low) to 100 (critical).
      * @param string $analyzerName Name of the analyzer that produced this result.
+     * @param string[] $cves       CVE IDs the request was matched to, if any.
      */
-    public function __construct(array $categories, string $comment, int $score, string $analyzerName)
-    {
+    public function __construct(
+        array $categories,
+        string $comment,
+        int $score,
+        string $analyzerName,
+        array $cves = []
+    ) {
         $this->categories = array_values(array_map('intval', $categories));
         $this->comment = $comment;
         $this->score = max(1, min(100, $score));
         $this->analyzerName = $analyzerName;
+        $this->cves = array_values(array_unique($cves));
+    }
+
+    /**
+     * @return string[] CVE IDs this detection was matched to.
+     */
+    public function getCves(): array
+    {
+        return $this->cves;
     }
 
     /**

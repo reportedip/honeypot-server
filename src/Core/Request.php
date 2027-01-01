@@ -25,6 +25,8 @@ final class Request
     private array $cookies;
     /** @var array<string, mixed> */
     private array $server;
+    /** @var array<string, mixed> Raw $_FILES structure */
+    private array $files;
     private string $ip;
 
     /**
@@ -33,13 +35,15 @@ final class Request
      * @param array<string, mixed> $postData
      * @param array<string, string> $cookies
      * @param string $body
+     * @param array<string, mixed> $files Raw $_FILES structure.
      */
     public function __construct(
         array $server,
         array $queryParams = [],
         array $postData = [],
         array $cookies = [],
-        string $body = ''
+        string $body = '',
+        array $files = []
     ) {
         $this->server = $server;
         $this->uri = (string) ($server['REQUEST_URI'] ?? '/');
@@ -49,6 +53,7 @@ final class Request
         $this->postData = $postData;
         $this->queryParams = $queryParams;
         $this->cookies = $cookies;
+        $this->files = $files;
         $this->ip = (string) ($server['REMOTE_ADDR'] ?? '0.0.0.0');
     }
 
@@ -64,7 +69,8 @@ final class Request
             $_GET,
             $_POST,
             $_COOKIE,
-            $body
+            $body,
+            $_FILES
         );
     }
 
@@ -78,11 +84,22 @@ final class Request
 
     /**
      * Get the path component without query string.
+     *
+     * Leading slashes are collapsed first: scanners request "//xmlrpc.php", and
+     * parse_url() would read the first segment after "//" as a host name.
      */
     public function getPath(): string
     {
-        $path = parse_url($this->uri, PHP_URL_PATH);
-        return $path !== false && $path !== null ? $path : '/';
+        $uri = preg_replace('#^/{2,}#', '/', $this->uri) ?? $this->uri;
+        $path = parse_url($uri, PHP_URL_PATH);
+
+        if (!is_string($path)) {
+            // parse_url() gives up on some malformed URIs; cut by hand so the
+            // path-based analyzers still see what was requested.
+            $path = preg_split('/[?#]/', $uri, 2)[0] ?? '';
+        }
+
+        return $path !== '' ? $path : '/';
     }
 
     /**
@@ -146,11 +163,107 @@ final class Request
     }
 
     /**
-     * Get a single query parameter by name.
+     * Get a single query parameter by name (null when absent or an array).
      */
     public function getQueryParam(string $name): ?string
     {
-        return $this->queryParams[$name] ?? null;
+        $value = $this->queryParams[$name] ?? null;
+        return is_scalar($value) ? (string) $value : null;
+    }
+
+    /**
+     * Get a single POST field by name (null when absent or an array).
+     */
+    public function getPostParam(string $name): ?string
+    {
+        $value = $this->postData[$name] ?? null;
+        return is_scalar($value) ? (string) $value : null;
+    }
+
+    /**
+     * Query parameters flattened to strings; nested arrays become "a[b][0]".
+     *
+     * @return array<string, string>
+     */
+    public function getFlatQuery(): array
+    {
+        return self::flatten($this->queryParams);
+    }
+
+    /**
+     * POST fields flattened to strings; nested arrays become "a[b][0]".
+     *
+     * @return array<string, string>
+     */
+    public function getFlatPost(): array
+    {
+        return self::flatten($this->postData);
+    }
+
+    /**
+     * Uploaded files as a flat list, whatever nesting the form used.
+     *
+     * @return list<array{field: string, name: string, type: string, tmp_name: string, size: int}>
+     */
+    public function getFiles(): array
+    {
+        $list = [];
+        foreach ($this->files as $field => $file) {
+            if (!is_array($file) || !isset($file['name'])) {
+                continue;
+            }
+            $names = is_array($file['name']) ? self::flatten($file['name']) : ['' => (string) $file['name']];
+            $types = is_array($file['type'] ?? null) ? self::flatten($file['type']) : ['' => (string) ($file['type'] ?? '')];
+            $tmps = is_array($file['tmp_name'] ?? null) ? self::flatten($file['tmp_name']) : ['' => (string) ($file['tmp_name'] ?? '')];
+            $sizes = is_array($file['size'] ?? null) ? self::flatten($file['size']) : ['' => (string) ($file['size'] ?? '0')];
+
+            foreach ($names as $key => $name) {
+                if ($name === '') {
+                    continue;
+                }
+                $list[] = [
+                    'field'    => $key === '' ? (string) $field : $field . '[' . $key . ']',
+                    'name'     => $name,
+                    'type'     => $types[$key] ?? '',
+                    'tmp_name' => $tmps[$key] ?? '',
+                    'size'     => (int) ($sizes[$key] ?? 0),
+                ];
+            }
+        }
+
+        return $list;
+    }
+
+    /**
+     * Whether a browser says this request was triggered by another website.
+     *
+     * Any page can embed a honeypot URL and make its visitors request it, so
+     * such a request is no proof that the visitor is an attacker.
+     */
+    public function isCrossSite(): bool
+    {
+        return strtolower($this->getHeader('Sec-Fetch-Site') ?? '') === 'cross-site';
+    }
+
+    /**
+     * @param array<int|string, mixed> $values
+     * @return array<string, string>
+     */
+    private static function flatten(array $values, string $prefix = '', int $depth = 0): array
+    {
+        $flat = [];
+        foreach ($values as $key => $value) {
+            $name = $prefix === '' ? (string) $key : $prefix . '[' . $key . ']';
+            if (is_array($value)) {
+                if ($depth < 8) {
+                    $flat += self::flatten($value, $name, $depth + 1);
+                }
+            } elseif (is_scalar($value)) {
+                $flat[$name] = (string) $value;
+            }
+        }
+
+        return $flat;
     }
 
     /**
