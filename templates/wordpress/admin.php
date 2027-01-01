@@ -47,7 +47,8 @@ foreach ($menu as $slug => [, , $submenu]) {
     }
 }
 
-$plugins = WordPressPluginRegistry::getPlugins();
+// The registry answers for more plugins than one site would have installed.
+$plugins = array_slice(WordPressPluginRegistry::getPlugins(), 0, 14, true);
 uasort($plugins, static fn (array $a, array $b): int => strnatcasecmp($a['name'], $b['name']));
 $listed = $postType === 'page' ? $pages : $posts;
 $comments = in_array('hello-world', array_column($posts, 'slug'), true) ? 1 : 0;

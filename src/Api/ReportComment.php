@@ -84,7 +84,8 @@ final class ReportComment
             $requests[self::cut($request, self::MAX_REQUEST_BYTES)] = true;
 
             $texts[] = array_map(
-                static fn (string $text): string => self::clean($text, $host),
+                // The CVE IDs already open the comment.
+                static fn (string $text): string => self::clean(preg_replace('/^(?:CVE-\d{4}-\d{4,}(?:, |: ))+/', '', $text) ?? $text, $host),
                 self::split((string) ($row['comment'] ?? ''))
             );
         }

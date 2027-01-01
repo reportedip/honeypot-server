@@ -55,7 +55,7 @@ final class EmulatedPagesTest extends TestCase
         // Release the SQLite file before deleting it (Windows).
         unset($this->traps, $this->router, $this->profile, $this->db);
         gc_collect_cycles();
-        foreach (glob($this->dir . '/{,.}*', GLOB_BRACE) ?: [] as $file) {
+        foreach (array_merge(glob($this->dir . '/*') ?: [], glob($this->dir . '/.*') ?: []) as $file) {
             if (is_file($file)) {
                 @unlink($file);
             }
