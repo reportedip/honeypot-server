@@ -30,7 +30,12 @@ final class XmlRpcAnalyzer implements AnalyzerInterface
         $path = $request->getPath();
 
         // Only trigger on xmlrpc.php requests
-        if (!preg_match('/\/xmlrpc\.php$/i', $path)) {
+        if (!preg_match('/\/xmlrpc\.php$/i', $path) || self::isOrdinaryPingback($request)) {
+            return null;
+        }
+
+        // The head of every page links to this description of the interface.
+        if (!$request->isPost() && array_keys($request->getQueryParams()) === ['rsd']) {
             return null;
         }
 
@@ -116,6 +121,34 @@ final class XmlRpcAnalyzer implements AnalyzerInterface
         );
 
         return new DetectionResult([33], $comment, $maxScore, $this->getName());
+    }
+
+    /**
+     * Whether another WordPress site tells us that it links to one of our posts,
+     * as every WordPress does on its own when such a post is published.
+     *
+     * A pingback that names a third site to make us fetch it looks the same except
+     * for the caller, which is a script and seldom signs as WordPress.
+     */
+    public static function isOrdinaryPingback(Request $request): bool
+    {
+        $call = '#^\s*(?:<\?xml[^>]*\?>)?\s*<methodCall>\s*<methodName>\s*pingback\.ping\s*</methodName>\s*<params>'
+            . '\s*<param>\s*<value>\s*<string>\s*(https?://[^<\s]+)\s*</string>\s*</value>\s*</param>'
+            . '\s*<param>\s*<value>\s*<string>\s*(https?://[^<\s]+)\s*</string>\s*</value>\s*</param>'
+            . '\s*</params>\s*</methodCall>\s*$#i';
+        if (!$request->isPost()
+            || !preg_match('#\bWordPress/\d#', $request->getUserAgent())
+            || !preg_match($call, $request->getBody(), $m)) {
+            return false;
+        }
+
+        $ownHost = strtolower((string) parse_url('http://' . $request->getHeader('Host'), PHP_URL_HOST));
+        $source = strtolower((string) parse_url($m[1], PHP_URL_HOST));
+        $target = strtolower((string) parse_url($m[2], PHP_URL_HOST));
+
+        // A name with a dot and letters at the end: no IP address, no internal host.
+        return $target === $ownHost && $source !== $ownHost
+            && preg_match('#^[a-z0-9.-]+\.(?!local$|internal$|localhost$)[a-z][a-z0-9-]+$#', $source) === 1;
     }
 
     private function scoreMethod(string $method): int

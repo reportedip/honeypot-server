@@ -12,8 +12,9 @@ use ReportedIp\Honeypot\Detection\DetectionResult;
  * Detects WordPress user enumeration attempts.
  *
  * Covers author query parameter probing, REST API user endpoint access,
- * sitemap user paths, rest_route parameter enumeration, and oEmbed author info
- * probing. Author archives are linked from every post and are not reported.
+ * rest_route parameter enumeration, and oEmbed author info probing. Author
+ * archives are linked from every post and author sitemaps are read by search
+ * engines, so neither is reported.
  */
 final class UserEnumerationAnalyzer implements AnalyzerInterface
 {
@@ -35,9 +36,6 @@ final class UserEnumerationAnalyzer implements AnalyzerInterface
 
         // Check REST API users endpoint
         $this->checkRestApiUsers($path, $findings, $maxScore);
-
-        // Check sitemap user paths
-        $this->checkSitemapUsers($path, $findings, $maxScore);
 
         // Check /?rest_route=/wp/v2/users
         $this->checkRestRoute($request, $findings, $maxScore);
@@ -72,16 +70,6 @@ final class UserEnumerationAnalyzer implements AnalyzerInterface
         if (preg_match('#/wp-json/wp/v2/users#i', $path)) {
             $findings[] = 'WordPress REST API user enumeration (/wp-json/wp/v2/users)';
             $maxScore = max($maxScore, 80);
-        }
-    }
-
-    private function checkSitemapUsers(string $path, array &$findings, int &$maxScore): void
-    {
-        $pathLower = strtolower($path);
-
-        if (str_contains($pathLower, 'wp-sitemap-users') || str_contains($pathLower, 'author-sitemap')) {
-            $findings[] = 'User enumeration via sitemap path';
-            $maxScore = max($maxScore, 65);
         }
     }
 

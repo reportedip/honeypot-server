@@ -28,7 +28,7 @@ final class TrackbackPingbackSpamAnalyzer implements AnalyzerInterface
 
     public function analyze(Request $request): ?DetectionResult
     {
-        if (!$request->isPost()) {
+        if (!$request->isPost() || XmlRpcAnalyzer::isOrdinaryPingback($request)) {
             return null;
         }
 

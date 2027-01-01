@@ -26,9 +26,11 @@ final class PathScanningAnalyzer implements AnalyzerInterface
     public function analyze(Request $request): ?DetectionResult
     {
         $path = $request->getPath();
-        $uri = $request->getUri();
 
-        if ($path === '' || $path === '/') {
+        // Looking for the login is no scan: people type these addresses, and the
+        // sample page of WordPress links to the dashboard.
+        $looksForLogin = !$request->isPost() && preg_match('#^/(?:login|wp-admin)/?$#i', $path) === 1;
+        if ($path === '' || $path === '/' || $looksForLogin) {
             return null;
         }
 
@@ -73,7 +75,7 @@ final class PathScanningAnalyzer implements AnalyzerInterface
             '/\/(phpmyadmin|pma|myadmin|mysqladmin|dbadmin|adminer)\/?/i' => ['Database admin panel probe', 65],
             '/\/(cgi-bin|cgi)\//i' => ['CGI directory probe', 50],
             '/\/(wp-admin|wp-includes)\/?/i' => ['WordPress admin probe', 45],
-            '/\/(xmlrpc\.php|wp-cron\.php)$/i' => ['WordPress system file probe', 50],
+            '/\/wp-cron\.php$/i' => ['WordPress system file probe', 50],
             '/\/server-(status|info)$/i' => ['Server status page probe', 55],
             // security.txt, ACME and app links live under .well-known, scripts do not.
             '/\/\.well-known\/.*\.(?:php\d?|phtml|phar|aspx?|jsp|cgi|pl|sh)$/i' => ['Script under .well-known', 65],
@@ -119,7 +121,9 @@ final class PathScanningAnalyzer implements AnalyzerInterface
             substr($path, 0, 200)
         );
 
-        return new DetectionResult([14, 15], $comment, $maxScore, $this->getName());
+        $isSourceLeak = preg_match('#/\.(?:git|svn|hg|bzr)(?:/|$)|\.env(?:\.|$)#i', $path) === 1;
+
+        return new DetectionResult($isSourceLeak ? [62, 15, 21] : [15, 21], $comment, $maxScore, $this->getName());
     }
 
     private function describeSensitivePath(string $pattern): string

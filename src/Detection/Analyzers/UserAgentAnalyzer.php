@@ -13,27 +13,11 @@ use ReportedIp\Honeypot\Detection\PatternLibrary;
 /**
  * Detects suspicious User-Agent strings.
  *
- * Identifies known scanning tools, generic bots, empty User-Agents,
+ * Identifies known scanning tools, scrapers, empty User-Agents,
  * very old browser versions, and automated HTTP client libraries.
  */
 final class UserAgentAnalyzer implements AnalyzerInterface
 {
-    /** Legitimate bots that should not trigger generic bot detection. */
-    private const LEGITIMATE_BOTS = [
-        'Googlebot',
-        'Bingbot',
-        'Slurp',
-        'DuckDuckBot',
-        'Baiduspider',
-        'YandexBot',
-        'facebookexternalhit',
-        'Twitterbot',
-        'LinkedInBot',
-        'Applebot',
-        'PingdomBot',
-        'UptimeRobot',
-    ];
-
     public function getName(): string
     {
         return 'UserAgent';
@@ -47,21 +31,7 @@ final class UserAgentAnalyzer implements AnalyzerInterface
 
         // Empty User-Agent
         if ($ua === '') {
-            $findings[] = 'Empty User-Agent header';
-            $maxScore = max($maxScore, 30);
-        }
-
-        if ($ua === '') {
-            if (empty($findings)) {
-                return null;
-            }
-
-            return new DetectionResult(
-                [19, 49],
-                'Suspicious User-Agent: ' . implode('; ', $findings),
-                $maxScore,
-                $this->getName()
-            );
+            return new DetectionResult([19], 'Suspicious User-Agent: Empty User-Agent header', 30, $this->getName());
         }
 
         // Check known scanning tools
@@ -102,24 +72,26 @@ final class UserAgentAnalyzer implements AnalyzerInterface
             }
         }
 
-        // Check for very old browser versions (likely spoofed or abandoned)
+        // Check for very old browser versions (likely spoofed or abandoned); the
+        // image proxy of Gmail calls itself Firefox 11
+        $isKnownService = BotDetector::isLegitimateBot($ua);
         $oldBrowserPatterns = [
-            '/MSIE\s*[1-7]\./i' => 'Internet Explorer 7 or older',
+            // With Trident it is a newer one in compatibility mode, as Outlook sends it.
+            '/MSIE\s*[1-7]\.(?!.*Trident)/i' => 'Internet Explorer 7 or older',
             '/Chrome\/[1-3]\d\./i' => 'Chrome version below 40',
             '/Firefox\/[1-3]\d\./i' => 'Firefox version below 40',
         ];
 
         foreach ($oldBrowserPatterns as $pattern => $description) {
-            if (preg_match($pattern, $ua)) {
+            if (!$isKnownService && preg_match($pattern, $ua)) {
                 $findings[] = sprintf('Very old browser: %s', $description);
                 $maxScore = max($maxScore, 35);
                 break;
             }
         }
 
-        // Check for generic bot indicators (but not legitimate bots)
-        if ($this->hasGenericBotIndicator($ua) && !$this->isLegitimateBot($ua)) {
-            $findings[] = 'Generic bot/crawler/scanner indicator in User-Agent';
+        if (!$isKnownService && $this->namesScanning($ua)) {
+            $findings[] = 'Scanner or scraper named in User-Agent';
             $maxScore = max($maxScore, 40);
         }
 
@@ -135,14 +107,13 @@ final class UserAgentAnalyzer implements AnalyzerInterface
         return new DetectionResult([19], $comment, $maxScore, $this->getName());
     }
 
-    private function hasGenericBotIndicator(string $ua): bool
+    /**
+     * "Bot" or "crawler" in the name is no offence: link previews, uptime
+     * monitors, feed readers and small search engines introduce themselves so.
+     */
+    private function namesScanning(string $ua): bool
     {
-        return (bool) preg_match('/\b(bot|crawler|spider|scan|scrape|harvest|extract)\b/i', $ua);
-    }
-
-    private function isLegitimateBot(string $ua): bool
-    {
-        return BotDetector::isLegitimateBot($ua);
+        return preg_match('/\b(scan|scrape|harvest|extract)\b/i', $ua) === 1;
     }
 
     private function extractToolName(string $pattern): string
