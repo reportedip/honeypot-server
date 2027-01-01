@@ -18,6 +18,7 @@ use ReportedIp\Honeypot\Detection\Analyzers\FormSpamAnalyzer;
 use ReportedIp\Honeypot\Detection\Analyzers\HeaderAnomalyAnalyzer;
 use ReportedIp\Honeypot\Detection\Analyzers\HttpVerbAnalyzer;
 use ReportedIp\Honeypot\Detection\Analyzers\JavaScriptInjectionAnalyzer;
+use ReportedIp\Honeypot\Detection\Analyzers\KnownVulnerabilityAnalyzer;
 use ReportedIp\Honeypot\Detection\Analyzers\MediaLibraryAbuseAnalyzer;
 use ReportedIp\Honeypot\Detection\Analyzers\OpenRedirectAnalyzer;
 use ReportedIp\Honeypot\Detection\Analyzers\PasswordResetAbuseAnalyzer;
@@ -82,13 +83,46 @@ final class DetectionPipeline
                     $results[] = $result;
                 }
             } catch (\Throwable $e) {
-                // Individual analyzer failure should not break the pipeline.
-                // In production, this would be logged.
-                continue;
+                // One broken analyzer must not silence the others, nor fail unnoticed.
+                error_log(sprintf(
+                    'reportedIP honeypot: analyzer %s failed: %s: %s (%s:%d)',
+                    $analyzer->getName(),
+                    $e::class,
+                    $e->getMessage(),
+                    basename($e->getFile()),
+                    $e->getLine()
+                ));
             }
         }
 
-        return $results;
+        return self::withoutRepeatedCves($results);
+    }
+
+    /**
+     * Name each CVE once: what the catalogue identified is not repeated by the
+     * analyzers that carry their own older patterns.
+     *
+     * @param DetectionResult[] $results
+     * @return DetectionResult[]
+     */
+    private static function withoutRepeatedCves(array $results): array
+    {
+        $known = array_merge(...array_map(static fn (DetectionResult $r): array => $r->getCves(), $results));
+        if ($known === []) {
+            return $results;
+        }
+
+        $ids = implode('|', array_map(static fn (string $cve): string => preg_quote($cve, '#'), $known));
+
+        return array_map(
+            static fn (DetectionResult $r): DetectionResult => $r->getCves() !== [] ? $r : new DetectionResult(
+                $r->getCategories(),
+                preg_replace('#\s*\((?:' . $ids . ')\)|/?(?:' . $ids . ')#', '', $r->getComment()) ?? $r->getComment(),
+                $r->getScore(),
+                $r->getAnalyzerName()
+            ),
+            $results
+        );
     }
 
     /**
@@ -107,11 +141,14 @@ final class DetectionPipeline
     }
 
     /**
-     * Create a pipeline pre-loaded with all 40 default analyzers.
+     * Create a pipeline pre-loaded with all 41 default analyzers.
      */
     public static function createDefault(): self
     {
         $pipeline = new self();
+
+        // First, so that the CVE leads the report comment
+        $pipeline->addAnalyzer(new KnownVulnerabilityAnalyzer());
 
         // --- Original 15 analyzers ---
         $pipeline->addAnalyzer(new SqlInjectionAnalyzer());
