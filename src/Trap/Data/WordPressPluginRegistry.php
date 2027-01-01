@@ -19,8 +19,8 @@ final class WordPressPluginRegistry
     private const PLUGINS = [
         'contact-form-7' => [
             'name' => 'Contact Form 7',
-            'version' => '5.8.4',
-            'requires' => '6.2',
+            'version' => '6.1.6',
+            'requires' => '6.7',
             'requires_php' => '7.4',
             'author' => 'Takayuki Miyoshi',
             'author_uri' => 'https://ideasilo.wordpress.com/',
@@ -29,9 +29,9 @@ final class WordPressPluginRegistry
         ],
         'wordpress-seo' => [
             'name' => 'Yoast SEO',
-            'version' => '21.6',
+            'version' => '28.0',
             'requires' => '6.3',
-            'requires_php' => '7.2.5',
+            'requires_php' => '7.4',
             'author' => 'Team Yoast',
             'author_uri' => 'https://yoast.com/',
             'description' => 'The first true all-in-one SEO solution for WordPress, including on-page content analysis, XML sitemaps and much more.',
@@ -39,8 +39,8 @@ final class WordPressPluginRegistry
         ],
         'elementor' => [
             'name' => 'Elementor',
-            'version' => '3.18.3',
-            'requires' => '6.0',
+            'version' => '4.1.5',
+            'requires' => '6.8',
             'requires_php' => '7.4',
             'author' => 'Elementor.com',
             'author_uri' => 'https://elementor.com/',
@@ -49,8 +49,8 @@ final class WordPressPluginRegistry
         ],
         'woocommerce' => [
             'name' => 'WooCommerce',
-            'version' => '8.3.1',
-            'requires' => '6.4',
+            'version' => '10.9.4',
+            'requires' => '6.9',
             'requires_php' => '7.4',
             'author' => 'Automattic',
             'author_uri' => 'https://woocommerce.com/',
@@ -59,9 +59,9 @@ final class WordPressPluginRegistry
         ],
         'akismet' => [
             'name' => 'Akismet Anti-Spam',
-            'version' => '5.3',
+            'version' => '5.7',
             'requires' => '5.8',
-            'requires_php' => '5.6.20',
+            'requires_php' => '7.2',
             'author' => 'Automattic',
             'author_uri' => 'https://automattic.com/wordpress-plugins/',
             'description' => 'Used by millions, Akismet is quite possibly the best way in the world to protect your blog from spam.',
@@ -69,7 +69,7 @@ final class WordPressPluginRegistry
         ],
         'classic-editor' => [
             'name' => 'Classic Editor',
-            'version' => '1.6.3',
+            'version' => '1.7.0',
             'requires' => '4.9',
             'requires_php' => '5.2.4',
             'author' => 'WordPress Contributors',
@@ -79,8 +79,8 @@ final class WordPressPluginRegistry
         ],
         'wordfence' => [
             'name' => 'Wordfence Security',
-            'version' => '7.11.0',
-            'requires' => '3.9',
+            'version' => '8.2.2',
+            'requires' => '4.7',
             'requires_php' => '7.0',
             'author' => 'Wordfence',
             'author_uri' => 'https://www.wordfence.com/',
@@ -99,9 +99,9 @@ final class WordPressPluginRegistry
         ],
         'advanced-custom-fields' => [
             'name' => 'Advanced Custom Fields',
-            'version' => '6.2.4',
-            'requires' => '5.8',
-            'requires_php' => '7.0',
+            'version' => '6.8.6',
+            'requires' => '6.2',
+            'requires_php' => '7.4',
             'author' => 'WP Engine',
             'author_uri' => 'https://www.advancedcustomfields.com/',
             'description' => 'Customize WordPress with powerful, professional and intuitive fields.',
@@ -109,9 +109,9 @@ final class WordPressPluginRegistry
         ],
         'wpforms-lite' => [
             'name' => 'WPForms Lite',
-            'version' => '1.8.5',
+            'version' => '2.0.0.2',
             'requires' => '5.5',
-            'requires_php' => '7.0',
+            'requires_php' => '7.2',
             'author' => 'WPForms',
             'author_uri' => 'https://wpforms.com/',
             'description' => 'Beginner friendly WordPress contact form plugin. Use our Drag & Drop form builder to create your WordPress forms.',
@@ -181,8 +181,8 @@ final class WordPressPluginRegistry
         // CVE-2026-3300: unauthenticated remote code execution (CVSS 9.8)
         'everest-forms' => [
             'name' => 'Everest Forms - Contact Form, Quiz, Survey & Newsletter',
-            'version' => '1.9.12',
-            'requires' => '5.2',
+            'version' => '3.5.2',
+            'requires' => '5.5',
             'requires_php' => '7.2',
             'author' => 'WPEverest',
             'author_uri' => 'https://wpeverest.com/',

@@ -32,7 +32,7 @@ final class WordPressThemeRegistry
         ],
         'twentytwentyfour' => [
             'name' => 'Twenty Twenty-Four',
-            'version' => '1.0',
+            'version' => '1.5',
             'description' => 'Twenty Twenty-Four is designed to be flexible, versatile and applicable to any website.',
             'author' => 'the WordPress team',
             'author_uri' => 'https://wordpress.org',
@@ -44,7 +44,7 @@ final class WordPressThemeRegistry
         ],
         'twentytwentythree' => [
             'name' => 'Twenty Twenty-Three',
-            'version' => '1.3',
+            'version' => '1.6',
             'description' => 'Twenty Twenty-Three is designed to take advantage of the new design tools introduced in WordPress 6.1.',
             'author' => 'the WordPress team',
             'author_uri' => 'https://wordpress.org',
