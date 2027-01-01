@@ -268,4 +268,32 @@ final class WebhookDispatcherTest extends TestCase
         $this->t->assertEquals(0, $this->dispatcher->dispatch($request, [$this->makeResult()]));
         $this->t->assertEquals('', (string) $this->repo->getById($id)['last_status']);
     }
+
+    public function testDeadTargetIsPausedAfterThreeFailures(): void
+    {
+        $id = $this->repo->add(['name' => 'Dead', 'url' => 'unsupported://hook']);
+        $failures = fn (): int => (int) $this->repo->getById($id)['failure_count'];
+        $detect = fn () => $this->dispatcher->dispatch($this->createRequest(), [$this->makeResult()]);
+
+        for ($i = 0; $i < 5; $i++) {
+            $detect();
+        }
+        $this->t->assertEquals(3, $failures());
+
+        // One attempt after the pause, then the next pause
+        $this->db->query("UPDATE honeypot_webhooks SET last_triggered_at = datetime('now', '-16 minutes')");
+        $detect();
+        $detect();
+        $this->t->assertEquals(4, $failures());
+
+        // A target that refuses single events is not paused
+        $this->repo->recordResult($id, false, 'HTTP 429');
+        $this->t->assertFalse(WebhookDispatcher::isPaused($this->repo->getById($id)));
+        $this->repo->recordResult($id, false, 'HTTP 503');
+        $this->t->assertTrue(WebhookDispatcher::isPaused($this->repo->getById($id)));
+
+        // A corrected address is used at once
+        $this->repo->update($id, ['name' => 'Dead', 'url' => 'unsupported://other']);
+        $this->t->assertFalse(WebhookDispatcher::isPaused($this->repo->getById($id)));
+    }
 }
