@@ -11,9 +11,9 @@ use ReportedIp\Honeypot\Detection\DetectionResult;
 /**
  * Detects WordPress user enumeration attempts.
  *
- * Covers author query parameter probing, author archive path access,
- * REST API user endpoint access, sitemap user paths, rest_route
- * parameter enumeration, and oEmbed author info probing.
+ * Covers author query parameter probing, REST API user endpoint access,
+ * sitemap user paths, rest_route parameter enumeration, and oEmbed author info
+ * probing. Author archives are linked from every post and are not reported.
  */
 final class UserEnumerationAnalyzer implements AnalyzerInterface
 {
@@ -32,9 +32,6 @@ final class UserEnumerationAnalyzer implements AnalyzerInterface
 
         // Check author query parameter with numeric value
         $this->checkAuthorParam($request, $findings, $maxScore);
-
-        // Check /author/{name} path access
-        $this->checkAuthorPath($path, $findings, $maxScore);
 
         // Check REST API users endpoint
         $this->checkRestApiUsers($path, $findings, $maxScore);
@@ -70,14 +67,6 @@ final class UserEnumerationAnalyzer implements AnalyzerInterface
         }
     }
 
-    private function checkAuthorPath(string $path, array &$findings, int &$maxScore): void
-    {
-        if (preg_match('#^/author/([^/]+)/?$#i', $path, $matches)) {
-            $findings[] = sprintf('Author archive access: /author/%s', substr($matches[1], 0, 50));
-            $maxScore = max($maxScore, 55);
-        }
-    }
-
     private function checkRestApiUsers(string $path, array &$findings, int &$maxScore): void
     {
         if (preg_match('#/wp-json/wp/v2/users#i', $path)) {
@@ -108,13 +97,10 @@ final class UserEnumerationAnalyzer implements AnalyzerInterface
     private function checkOembedAuthor(string $path, string $uri, array &$findings, int &$maxScore): void
     {
         if (preg_match('#/wp-json/oembed#i', $path)) {
-            // oEmbed requests can leak author information
+            // Every page links its own oEmbed URL, so only the author lookup counts.
             if (preg_match('/author/i', $uri)) {
                 $findings[] = 'oEmbed author info probing';
                 $maxScore = max($maxScore, 60);
-            } else {
-                $findings[] = 'oEmbed endpoint access (potential author info leakage)';
-                $maxScore = max($maxScore, 55);
             }
         }
     }

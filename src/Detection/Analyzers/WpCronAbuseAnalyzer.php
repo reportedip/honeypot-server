@@ -106,7 +106,7 @@ final class WpCronAbuseAnalyzer implements AnalyzerInterface
 
         // Only flag admin-ajax heartbeat specifically
         $action = $request->getQueryParam('action');
-        $postAction = $request->getPostData()['action'] ?? null;
+        $postAction = $request->getFlatPost()['action'] ?? null;
         $effectiveAction = $action ?? (is_string($postAction) ? $postAction : null);
 
         if ($effectiveAction !== 'heartbeat') {

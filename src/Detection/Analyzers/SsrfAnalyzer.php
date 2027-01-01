@@ -8,6 +8,7 @@ use ReportedIp\Honeypot\Core\Request;
 use ReportedIp\Honeypot\Detection\AnalyzerInterface;
 use ReportedIp\Honeypot\Detection\DetectionResult;
 use ReportedIp\Honeypot\Detection\PatternLibrary;
+use ReportedIp\Honeypot\Detection\RequestInput;
 
 /**
  * Detects Server-Side Request Forgery (SSRF) attempts.
@@ -27,25 +28,23 @@ final class SsrfAnalyzer implements AnalyzerInterface
         $findings = [];
         $maxScore = 0;
 
-        $targets = [];
-        $targets['URI'] = $request->getUri();
-
-        foreach ($request->getQueryParams() as $key => $val) {
-            $targets["query param '{$key}'"] = is_string($val) ? $val : (string) $val;
+        $targets = ['path' => $request->getPath()];
+        foreach ($request->getFlatQuery() as $name => $value) {
+            $targets["query param '{$name}'"] = '?' . $name . '=' . $value;
         }
-
-        foreach ($request->getPostData() as $key => $val) {
-            $targets["POST field '{$key}'"] = is_string($val) ? $val : (string) $val;
+        foreach ($request->getFlatPost() as $name => $value) {
+            $targets["POST field '{$name}'"] = RequestInput::excerpt($value);
         }
+        // An address has no spaces; a comment or search that mentions localhost does.
+        $targets = array_filter($targets, static fn (string $v): bool => preg_match('/\s/', trim($v)) !== 1);
 
+        $ownUrl = '#https?://' . preg_quote($request->getHeader('Host') ?? '', '#') . '(?=[/?\#]|$)#i';
         $patterns = PatternLibrary::ssrfPatterns();
 
         foreach ($targets as $label => $value) {
-            if ($value === '' || mb_strlen($value) < 4) {
-                continue;
-            }
-
-            $decoded = urldecode($value);
+            // Links to this very site, as in the oEmbed URL of every page, are harmless.
+            $value = preg_replace($ownUrl, '', $value) ?? $value;
+            $decoded = preg_replace($ownUrl, '', urldecode($value)) ?? $value;
 
             foreach ($patterns as $pattern) {
                 if (preg_match($pattern, $value) || preg_match($pattern, $decoded)) {
@@ -63,8 +62,8 @@ final class SsrfAnalyzer implements AnalyzerInterface
 
         // Additional check: URL-valued parameters pointing to internal resources
         $urlParamNames = ['url', 'redirect', 'next', 'target', 'dest', 'return', 'goto', 'link', 'proxy', 'site', 'path', 'uri', 'callback'];
-        foreach ($request->getQueryParams() as $key => $val) {
-            if (in_array(strtolower($key), $urlParamNames, true) && is_string($val) && $val !== '') {
+        foreach ($request->getFlatQuery() as $key => $val) {
+            if (in_array(strtolower((string) $key), $urlParamNames, true) && $val !== '') {
                 $decodedVal = urldecode($val);
                 if ($this->isInternalUrl($decodedVal)) {
                     $findings[] = sprintf(

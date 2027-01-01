@@ -34,7 +34,10 @@ final class RateLimitBypassAnalyzer implements AnalyzerInterface
     /** Maximum reasonable number of IPs in a forwarding chain. */
     private const MAX_PROXY_CHAIN_LENGTH = 3;
 
-    /** Patterns for obviously fake/spoofed IPs. */
+    /**
+     * Patterns for obviously fake/spoofed IPs. Private ranges are missing on
+     * purpose: company proxies send the address of the client behind them.
+     */
     private const FAKE_IP_PATTERNS = [
         '/^127\./',                // Loopback
         '/^0\.0\.0\.0$/',          // Unspecified
@@ -42,11 +45,7 @@ final class RateLimitBypassAnalyzer implements AnalyzerInterface
         '/^localhost$/i',          // Localhost string
         '/^::1$/',                 // IPv6 loopback
         '/^::$/',                  // IPv6 unspecified
-        '/^192\.168\./',           // Private range
-        '/^10\./',                 // Private range
-        '/^172\.(1[6-9]|2\d|3[01])\./', // Private range
         '/^169\.254\./',           // Link-local
-        '/^fc[0-9a-f]{2}:/i',     // IPv6 unique local
         '/^fe80:/i',              // IPv6 link-local
         '/^255\.255\.255\.255$/',  // Broadcast
         '/^0{1,3}\.0{1,3}\.0{1,3}\.0{1,3}$/', // Zero variants
@@ -88,21 +87,6 @@ final class RateLimitBypassAnalyzer implements AnalyzerInterface
                     count($ips)
                 );
                 $maxScore = max($maxScore, 45);
-            }
-
-            // Multiple private IPs in X-Forwarded-For suggesting rotation
-            $privateCount = 0;
-            foreach ($ips as $ip) {
-                if ($this->isPrivateIp($ip)) {
-                    $privateCount++;
-                }
-            }
-            if ($privateCount >= 2) {
-                $findings[] = sprintf(
-                    'Multiple private IPs in X-Forwarded-For chain (%d private IPs)',
-                    $privateCount
-                );
-                $maxScore = max($maxScore, 50);
             }
         }
 
@@ -209,15 +193,6 @@ final class RateLimitBypassAnalyzer implements AnalyzerInterface
             }
         }
         return false;
-    }
-
-    /**
-     * Check if an IP is in a private range.
-     */
-    private function isPrivateIp(string $ip): bool
-    {
-        $ip = trim($ip);
-        return (bool) preg_match('/^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|127\.|fc|fd|fe80:)/i', $ip);
     }
 
     /**

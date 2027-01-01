@@ -8,6 +8,7 @@ use ReportedIp\Honeypot\Core\Request;
 use ReportedIp\Honeypot\Detection\AnalyzerInterface;
 use ReportedIp\Honeypot\Detection\DetectionResult;
 use ReportedIp\Honeypot\Detection\PatternLibrary;
+use ReportedIp\Honeypot\Detection\RequestInput;
 
 /**
  * Detects path/directory traversal attempts in URI and query parameters.
@@ -27,17 +28,8 @@ final class PathTraversalAnalyzer implements AnalyzerInterface
         $findings = [];
         $maxScore = 0;
 
-        $targets = [];
-        $targets['URI'] = $request->getUri();
-        $targets['path'] = $request->getPath();
-
-        foreach ($request->getQueryParams() as $key => $val) {
-            $targets["query param '{$key}'"] = is_string($val) ? $val : (string) $val;
-        }
-
-        foreach ($request->getPostData() as $key => $val) {
-            $targets["POST field '{$key}'"] = is_string($val) ? $val : (string) $val;
-        }
+        $targets = ['URI' => $request->getUri(), 'path' => $request->getPath()]
+            + RequestInput::parameters($request);
 
         $patterns = PatternLibrary::pathTraversalPatterns();
 

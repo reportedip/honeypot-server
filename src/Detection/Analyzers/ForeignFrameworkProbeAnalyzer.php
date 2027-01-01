@@ -26,18 +26,21 @@ final class ForeignFrameworkProbeAnalyzer implements AnalyzerInterface
 
     public function analyze(Request $request): ?DetectionResult
     {
-        $uri = $request->getUri();
+        $query = explode('?', $request->getUri(), 2)[1] ?? '';
 
-        if ($uri === '' || $uri === '/') {
-            return null;
-        }
+        foreach ([
+            [rawurldecode($request->getPath()), PatternLibrary::foreignFrameworkPaths()],
+            [rawurldecode($query), PatternLibrary::foreignFrameworkQueries()],
+        ] as [$subject, $patterns]) {
+            foreach ($patterns as $pattern => $target) {
+                if (!preg_match($pattern, $subject)) {
+                    continue;
+                }
 
-        foreach (PatternLibrary::foreignFrameworkPaths() as $pattern => $target) {
-            if (preg_match($pattern, $uri)) {
                 $comment = sprintf(
                     'Indiscriminate scan: probe for %s on a CMS honeypot (path: %s)',
                     $target,
-                    substr($request->getPath(), 0, 200)
+                    substr($request->getUri(), 0, 200)
                 );
 
                 // Recon/port-scan + web app attack + hacking + indiscriminate-scan category.

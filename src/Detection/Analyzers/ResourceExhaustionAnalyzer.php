@@ -7,6 +7,7 @@ namespace ReportedIp\Honeypot\Detection\Analyzers;
 use ReportedIp\Honeypot\Core\Request;
 use ReportedIp\Honeypot\Detection\AnalyzerInterface;
 use ReportedIp\Honeypot\Detection\DetectionResult;
+use ReportedIp\Honeypot\Detection\RequestInput;
 
 /**
  * Detects resource exhaustion and denial-of-service attack patterns.
@@ -130,14 +131,7 @@ final class ResourceExhaustionAnalyzer implements AnalyzerInterface
 
     private function checkQueryStringLength(Request $request, array &$findings, int &$maxScore): void
     {
-        $uri = $request->getUri();
-        $queryString = parse_url($uri, PHP_URL_QUERY);
-
-        if ($queryString === null || $queryString === false) {
-            return;
-        }
-
-        $length = strlen($queryString);
+        $length = strlen(explode('?', $request->getUri(), 2)[1] ?? '');
         if ($length > self::MAX_QUERY_STRING_LENGTH) {
             $findings[] = sprintf('Excessively long query string (%d chars)', $length);
 
@@ -151,19 +145,14 @@ final class ResourceExhaustionAnalyzer implements AnalyzerInterface
 
     private function checkReDoSPatterns(Request $request, array &$findings, int &$maxScore): void
     {
-        $params = $request->getQueryParams();
-        $postData = $request->getPostData();
-
-        $allParams = array_merge($params, array_filter($postData, 'is_string'));
-
-        foreach ($allParams as $key => $value) {
-            if (!is_string($value) || strlen($value) < 5) {
+        foreach (RequestInput::parameters($request) as $label => $value) {
+            if (strlen($value) < 5) {
                 continue;
             }
 
             foreach (self::REDOS_PATTERNS as $pattern) {
                 if (preg_match($pattern, $value)) {
-                    $findings[] = sprintf('Regex DoS pattern in parameter "%s"', $key);
+                    $findings[] = sprintf('Regex DoS pattern in %s', $label);
                     $maxScore = max($maxScore, 60);
                     return;
                 }
@@ -173,7 +162,7 @@ final class ResourceExhaustionAnalyzer implements AnalyzerInterface
 
     private function checkXmlEntityExpansion(Request $request, array &$findings, int &$maxScore): void
     {
-        $body = $request->getBody();
+        $body = RequestInput::excerpt($request->getBody());
         if ($body === '') {
             return;
         }
@@ -189,7 +178,7 @@ final class ResourceExhaustionAnalyzer implements AnalyzerInterface
 
     private function checkQueryParamCount(Request $request, array &$findings, int &$maxScore): void
     {
-        $paramCount = count($request->getQueryParams());
+        $paramCount = count($request->getFlatQuery());
 
         if ($paramCount > self::MAX_QUERY_PARAMS) {
             $findings[] = sprintf('Excessive query parameters (%d params)', $paramCount);

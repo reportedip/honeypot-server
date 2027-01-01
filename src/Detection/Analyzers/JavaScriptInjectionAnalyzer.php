@@ -7,6 +7,7 @@ namespace ReportedIp\Honeypot\Detection\Analyzers;
 use ReportedIp\Honeypot\Core\Request;
 use ReportedIp\Honeypot\Detection\AnalyzerInterface;
 use ReportedIp\Honeypot\Detection\DetectionResult;
+use ReportedIp\Honeypot\Detection\RequestInput;
 
 /**
  * Detects JavaScript injection and client-side code execution attempts.
@@ -242,25 +243,14 @@ final class JavaScriptInjectionAnalyzer implements AnalyzerInterface
 
         $targets['URI'] = $request->getUri();
 
-        foreach ($request->getQueryParams() as $key => $val) {
-            $targets["query param '{$key}'"] = is_string($val) ? $val : (string) $val;
-        }
+        $targets += RequestInput::parameters($request);
 
-        foreach ($request->getPostData() as $key => $val) {
-            $targets["POST field '{$key}'"] = is_string($val) ? $val : (string) $val;
-        }
-
-        $body = $request->getBody();
-        if ($body !== '' && empty($request->getPostData())) {
+        $body = RequestInput::excerpt($request->getBody());
+        if ($body !== '' && empty($request->getFlatPost())) {
             $targets['request body'] = $body;
         }
 
-        $referer = $request->getHeader('Referer');
-        if ($referer !== null) {
-            $targets['Referer header'] = $referer;
-        }
-
-        return $targets;
+        return $targets + RequestInput::headers($request, ['Referer']);
     }
 
     /**

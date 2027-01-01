@@ -7,6 +7,7 @@ namespace ReportedIp\Honeypot\Detection\Analyzers;
 use ReportedIp\Honeypot\Core\Request;
 use ReportedIp\Honeypot\Detection\AnalyzerInterface;
 use ReportedIp\Honeypot\Detection\DetectionResult;
+use ReportedIp\Honeypot\Detection\RequestInput;
 
 /**
  * Detects Unicode and encoding-based attack techniques.
@@ -135,9 +136,9 @@ final class UnicodeEncodingAttackAnalyzer implements AnalyzerInterface
         // Check for IRI/Unicode in hostname parts via Host header
         $host = $request->getHeader('Host');
         if ($host !== null && $host !== '') {
+            // Punycode (xn--) is the normal spelling of an internationalized domain.
             if (preg_match('/[^\x20-\x7E]/', $host) ||
-                preg_match('/%[cC][0-9a-fA-F]%[0-9a-fA-F]{2}/', $host) ||
-                preg_match('/xn--/i', $host)) {
+                preg_match('/%[cC][0-9a-fA-F]%[0-9a-fA-F]{2}/', $host)) {
                 $findings[] = sprintf('IRI/Unicode in hostname: %s', substr($host, 0, 80));
                 $maxScore = max($maxScore, 60);
             }
@@ -172,17 +173,13 @@ final class UnicodeEncodingAttackAnalyzer implements AnalyzerInterface
         $targets['URI'] = $request->getUri();
         $targets['path'] = $request->getPath();
 
-        foreach ($request->getQueryParams() as $key => $val) {
-            $targets["query param '{$key}'"] = is_string($val) ? $val : (string) $val;
-            // Also check parameter names
-            $targets["query key '{$key}'"] = $key;
+        $targets += RequestInput::parameters($request);
+        // Also check parameter names
+        foreach ($request->getFlatQuery() as $key => $val) {
+            $targets["query key '{$key}'"] = (string) $key;
         }
 
-        foreach ($request->getPostData() as $key => $val) {
-            $targets["POST field '{$key}'"] = is_string($val) ? $val : (string) $val;
-        }
-
-        $body = $request->getBody();
+        $body = RequestInput::excerpt($request->getBody());
         if ($body !== '') {
             $targets['request body'] = $body;
         }

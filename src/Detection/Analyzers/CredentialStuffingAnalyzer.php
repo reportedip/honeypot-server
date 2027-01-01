@@ -44,7 +44,7 @@ final class CredentialStuffingAnalyzer implements AnalyzerInterface
         $findings = [];
         $maxScore = 0;
 
-        $postData = $request->getPostData();
+        $postData = $request->getFlatPost();
         $body = $request->getBody();
 
         // Check regular form POST data for credential fields

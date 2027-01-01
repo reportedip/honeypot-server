@@ -7,6 +7,7 @@ namespace ReportedIp\Honeypot\Detection\Analyzers;
 use ReportedIp\Honeypot\Core\Request;
 use ReportedIp\Honeypot\Detection\AnalyzerInterface;
 use ReportedIp\Honeypot\Detection\DetectionResult;
+use ReportedIp\Honeypot\Detection\RequestInput;
 
 /**
  * Detects WP-CLI abuse and admin-ajax.php exploitation.
@@ -72,8 +73,8 @@ final class WpCliAbuseAnalyzer implements AnalyzerInterface
         }
 
         $path = strtolower($request->getPath());
-        $body = $request->getBody();
-        $postData = $request->getPostData();
+        $body = RequestInput::excerpt($request->getBody());
+        $postData = $request->getFlatPost();
 
         // Only trigger on admin-ajax.php or wp-admin POST requests
         $isAdminAjax = str_contains($path, 'admin-ajax.php');
@@ -130,9 +131,8 @@ final class WpCliAbuseAnalyzer implements AnalyzerInterface
         }
 
         // Check for base64-encoded content in POST data
-        $allValues = $this->flattenPostData($postData);
-        foreach ($allValues as $key => $value) {
-            if (is_string($value) && preg_match('/^[A-Za-z0-9+\/]{40,}={0,2}$/', $value)) {
+        foreach ($postData as $key => $value) {
+            if (preg_match('/^[A-Za-z0-9+\/]{40,}={0,2}$/', $value)) {
                 // Likely base64-encoded data
                 $decoded = @base64_decode($value, true);
                 if ($decoded !== false && strlen($decoded) > 10) {
@@ -157,7 +157,7 @@ final class WpCliAbuseAnalyzer implements AnalyzerInterface
             '/s:\d+:"[^"]*";/i',    // String: s:4:"test";
         ];
 
-        $bodyAndValues = $body . ' ' . implode(' ', array_values($allValues));
+        $bodyAndValues = $body . ' ' . implode(' ', $postData);
         foreach ($serializedPatterns as $pattern) {
             if (preg_match($pattern, $bodyAndValues)) {
                 $findings[] = 'PHP serialized object detected (object injection)';
@@ -177,25 +177,5 @@ final class WpCliAbuseAnalyzer implements AnalyzerInterface
         );
 
         return new DetectionResult([21, 15], $comment, $maxScore, $this->getName());
-    }
-
-    /**
-     * Flatten POST data into a single-level key => value array.
-     *
-     * @param array<string, mixed> $data
-     * @return array<string, string>
-     */
-    private function flattenPostData(array $data, string $prefix = ''): array
-    {
-        $result = [];
-        foreach ($data as $key => $value) {
-            $fullKey = $prefix !== '' ? $prefix . '.' . $key : (string) $key;
-            if (is_array($value)) {
-                $result = array_merge($result, $this->flattenPostData($value, $fullKey));
-            } elseif (is_string($value)) {
-                $result[$fullKey] = $value;
-            }
-        }
-        return $result;
     }
 }

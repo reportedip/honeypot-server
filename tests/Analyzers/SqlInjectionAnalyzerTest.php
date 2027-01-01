@@ -132,4 +132,14 @@ final class SqlInjectionAnalyzerTest extends TestCase
         $this->t->assertTrue(in_array(16, $categories, true), 'Should include category 16');
         $this->t->assertTrue(in_array(45, $categories, true), 'Should include category 45');
     }
+
+    public function testPaddingDoesNotHideAPayload(): void
+    {
+        $request = $this->createRequest([
+            'uri'      => '/contact',
+            'method'   => 'POST',
+            'postData' => ['message' => str_repeat('x ', 100000) . "1' UNION SELECT password FROM users"],
+        ]);
+        $this->t->assertNotNull($this->analyzer->analyze($request));
+    }
 }

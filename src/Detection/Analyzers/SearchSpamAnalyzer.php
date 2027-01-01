@@ -37,7 +37,7 @@ final class SearchSpamAnalyzer implements AnalyzerInterface
             return null;
         }
 
-        $queryParams = $request->getQueryParams();
+        $queryParams = $request->getFlatQuery();
         if (empty($queryParams)) {
             return null;
         }
