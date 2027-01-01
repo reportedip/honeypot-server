@@ -15,12 +15,12 @@ use ReportedIp\Honeypot\Network\IpResolver;
  */
 final class ProxyCheck
 {
-    /** Returned instead of an address, because Cloudflare connects from many. */
-    public const CLOUDFLARE = 'Cloudflare';
+    /** What the proxy has to do, or attackers can name any address in the header. */
+    public const NGINX_HEADER = 'proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;';
 
     /**
      * @param string[] $trusted Networks in trusted_proxies.
-     * @return string|null Address to add, CLOUDFLARE, or null when all is well.
+     * @return string|null Address to add, or null when all is well.
      */
     public static function missingProxy(Request $request, array $trusted): ?string
     {
@@ -34,13 +34,6 @@ final class ProxyCheck
         $remote = IpResolver::normalize((string) $request->getServerParam('REMOTE_ADDR'));
         if (filter_var($remote, FILTER_VALIDATE_IP) !== false && !IpResolver::isPublic($remote) && !CidrMatcher::matchesAny($remote, $trusted)) {
             return $remote;
-        }
-
-        // The resolved visitor is a Cloudflare server although Cloudflare names
-        // somebody else.
-        $visitor = IpResolver::normalize((string) $request->getHeader('Cf-Connecting-Ip'));
-        if ($visitor !== '' && $visitor !== $request->getIp() && CidrMatcher::matchesAny($request->getIp(), IpResolver::CLOUDFLARE_RANGES)) {
-            return self::CLOUDFLARE;
         }
 
         return null;

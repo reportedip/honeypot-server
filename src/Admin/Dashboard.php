@@ -9,7 +9,6 @@ use ReportedIp\Honeypot\Core\Config;
 use ReportedIp\Honeypot\Core\Request;
 use ReportedIp\Honeypot\Core\Version;
 use ReportedIp\Honeypot\Detection\CategoryRegistry;
-use ReportedIp\Honeypot\Network\IpResolver;
 use ReportedIp\Honeypot\Persistence\Database;
 use ReportedIp\Honeypot\Persistence\VisitorLogger;
 use ReportedIp\Honeypot\Update\UpdateChecker;
@@ -41,6 +40,17 @@ final class Dashboard
     ) {}
 
     /**
+     * Start of a period. Full buckets only: the last bar is the current hour or
+     * day. The filters of the log use it too, so that both show the same numbers.
+     */
+    public static function startOf(string $range): int
+    {
+        [$step, $bars] = self::RANGES[$range];
+
+        return (intdiv(time(), $step) - $bars + 1) * $step;
+    }
+
+    /**
      * @param Request|null $request Request of the operator, shows whether a proxy is missing in the configuration.
      * @return array<string, mixed>
      */
@@ -48,14 +58,10 @@ final class Dashboard
     {
         $range = isset(self::RANGES[$range]) ? $range : '24h';
         [$step, $bars] = self::RANGES[$range];
-        // Full buckets only: the last bar is the current hour or day.
-        $start = (intdiv(time(), $step) - $bars + 1) * $step;
+        $start = self::startOf($range);
         $since = gmdate('Y-m-d H:i:s', $start);
         $keyProblem = $this->getKeyProblem();
-        $proxy = $request === null ? null : ProxyCheck::missingProxy(
-            $request,
-            (array) $this->config->get('trusted_proxies', IpResolver::CLOUDFLARE_RANGES)
-        );
+        $proxy = $request === null ? null : ProxyCheck::missingProxy($request, (array) $this->config->get('trusted_proxies', []));
         $reporting = $this->getReporting($keyProblem, $proxy);
 
         return [
@@ -177,12 +183,11 @@ final class Dashboard
             ), 'mailto:1@reportedip.com', 'Ask for help');
         }
 
-        if ($proxy === ProxyCheck::CLOUDFLARE) {
-            $add('error', 'Cloudflare is missing in trusted_proxies', 'Requests arrive through Cloudflare, but its networks are not trusted. Reports would name Cloudflare instead of the attackers. Copy the list from config/config.example.php into config/config.php.', '', '');
-        } elseif ($proxy !== null) {
+        if ($proxy !== null) {
             $add('error', 'Add the proxy ' . $proxy . ' to trusted_proxies', sprintf(
-                'Every visitor appears with the address of this proxy, so no attacker is reported. In config/config.php, add \'%s\' to the list trusted_proxies.',
-                $proxy
+                'Every visitor appears with the address of this proxy, so no attacker is reported. In config/config.php, add \'%s\' to the list trusted_proxies. The proxy must set X-Forwarded-For itself, in nginx with: %s',
+                $proxy,
+                ProxyCheck::NGINX_HEADER
             ), '', '');
         }
 
@@ -296,10 +301,7 @@ final class Dashboard
     private function getTopPaths(string $since): array
     {
         return $this->db->query(
-            "SELECT CASE WHEN instr(request_uri, '?') > 0
-                         THEN substr(request_uri, 1, instr(request_uri, '?') - 1)
-                         ELSE request_uri END AS path,
-                    COUNT(*) AS count
+            'SELECT ' . LogViewer::PATH . " AS path, COUNT(*) AS count
                FROM honeypot_logs WHERE timestamp >= ? GROUP BY path ORDER BY count DESC LIMIT ?",
             [$since, self::TOP]
         )->fetchAll();

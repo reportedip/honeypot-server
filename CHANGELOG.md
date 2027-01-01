@@ -10,7 +10,7 @@ The largest release so far: reporting, detection, admin panel and the emulated w
 
 ### Please check after the update
 - **nginx:** the old `config/nginx.conf.example` sent the source code of `index.php` to visitors. If you copied it, replace your configuration with the current example. The self-update does not touch your web server.
-- **Cloudflare with your own `trusted_proxies` list:** add the Cloudflare networks to it. `CF-Connecting-IP` is only believed when the request comes from a trusted network. The default list contains them.
+- **Your own reverse proxy:** it must be listed in `trusted_proxies` and set `X-Forwarded-For` itself, in nginx with `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;`. Otherwise attackers can name somebody else's address. Cloudflare is always recognised, whatever the list contains.
 - **Cron mode:** run `process-queue` as the user PHP runs as. It now also cleans up and installs updates.
 
 ### Reporting
@@ -38,13 +38,17 @@ The largest release so far: reporting, detection, admin panel and the emulated w
 - **New panel** in the reportedIP design, for phones and keyboard too: a dashboard that says whether reports arrive and what needs attention, filters and a detail page for every log entry, the vulnerability catalogue, and a page for the whitelist.
 - The dashboard warns when the access key is refused or a proxy is missing in `trusted_proxies`, and names the address to add.
 - **The installer asks for a setup token** from `data/setup-token.txt`, so nobody else can take over a new installation. With a database but no `config.php` the site answers 503 instead of starting the installer again.
-- Panel logins are limited per address or IPv6 /64 network and in total. Parallel attempts no longer get around the limit.
+- The installer asks for the address of your own reverse proxy. Cloudflare needs no setting.
+- Panel logins are limited per address or IPv6 /64 network and in total. Parallel attempts no longer get around the limit. Addresses on the whitelist are exempt from the total limit, so strangers cannot lock you out.
+- **The whitelist recognises an IPv6 address in every spelling.** Before, `2A01:4F8::0042` did not match `2a01:4f8::42`. Existing entries work without a change.
+- A form that could not be saved keeps what you typed. The post editor refuses addresses (slugs) that would not be found.
 
 ### Operation
 - Captured payloads and honeytokens are deleted after `log_retention_days` like log entries. Payloads are limited to 20 per address and hour and 100 MB in total. Log files are trimmed in web mode as well.
 - Unexpected input no longer ends in an empty page or an error text with class names.
 - PHP 8.5 and 8.6 are supported. The Docker quick start works on Linux, and the image contains the zip extension.
 - `php cli.php cleanup --days 30` works, not only `--days=30`. Invalid values are refused.
+- `whitelist-add` refuses invalid addresses, `whitelist-remove` says when there was no such entry, and `test-api` says when the API refuses the key. `php cli.php help` works before the installation.
 - The unused option `whitelist_own_ip` is gone from the example configuration.
 
 ## [1.4.3] - 2027-01-01

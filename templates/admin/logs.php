@@ -38,6 +38,8 @@ ob_start();
         <input class="rip-input" id="f-cve" name="cve" value="<?= Html::e($filters['cve']) ?>" placeholder="CVE-2026-0740"></div>
     <div class="rip-field"><label for="f-ip">IP address</label>
         <input class="rip-input" id="f-ip" name="ip" value="<?= Html::e($filters['ip']) ?>" placeholder="203.0.113.5"></div>
+    <div class="rip-field"><label for="f-path">Exact path</label>
+        <input class="rip-input" id="f-path" name="path" value="<?= Html::e($filters['path']) ?>" placeholder="/wp-login.php"></div>
     <div class="rip-field"><label for="f-search">Text in the request</label>
         <input class="rip-input" type="search" id="f-search" name="search" value="<?= Html::e($filters['search']) ?>" placeholder="wp-login"></div>
     <div class="rip-filter__actions">

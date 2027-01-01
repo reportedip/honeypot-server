@@ -2,7 +2,7 @@
 /**
  * Webhooks: external targets for detections.
  *
- * Variables: $webhooks, $edit_webhook (null when adding), $all_categories, $all_analyzers
+ * Variables: $webhooks, $edit_webhook (null when adding), $form (values of the form), $all_categories, $all_analyzers
  */
 
 use ReportedIp\Honeypot\Admin\Html;
@@ -11,7 +11,7 @@ use ReportedIp\Honeypot\Core\Version;
 $editing = $edit_webhook !== null;
 $page_title = $editing ? 'Edit webhook' : 'Webhooks';
 $active_tab = 'webhooks';
-$field = static fn (string $name, string $default = ''): string => (string) ($edit_webhook[$name] ?? $default);
+$field = static fn (string $name, string $default = ''): string => (string) ($form[$name] ?? $default);
 $chosen = static fn (string $name): array => array_filter(array_map('trim', explode(',', $field($name))), 'strlen');
 
 ob_start();

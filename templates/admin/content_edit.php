@@ -15,13 +15,14 @@ ob_start();
 ?>
 <a class="rip-back" href="<?= Html::e($admin_path) ?>/content">Back to the posts</a>
 <div class="rip-box">
-    <div class="rip-box__head"><h2><?= $value('title') ?></h2></div>
+    <div class="rip-box__head"><h2><?= $value('title') ?: 'Untitled' ?></h2></div>
     <div class="rip-box__body">
         <form class="rip-form" method="post" action="<?= Html::e($admin_path) ?>/content/edit/<?= (int) $entry['id'] ?>">
             <?= Html::token($csrf_token) ?>
             <div class="rip-row">
                 <div class="rip-field"><label for="c-title">Title</label><input class="rip-input" id="c-title" name="title" value="<?= $value('title') ?>" required></div>
-                <div class="rip-field"><label for="c-slug">Address (slug)</label><input class="rip-input" id="c-slug" name="slug" value="<?= $value('slug') ?>" required></div>
+                <div class="rip-field"><label for="c-slug">Address (slug)</label><input class="rip-input" id="c-slug" name="slug" value="<?= $value('slug') ?>" required aria-describedby="c-slug-hint">
+                    <p class="rip-field__hint" id="c-slug-hint">Letters a to z, digits and hyphens, for example my-first-post</p></div>
             </div>
             <div class="rip-field"><label for="c-content">Text (HTML)</label><textarea class="rip-input rip-input--code" id="c-content" name="content" rows="14"><?= $value('content') ?></textarea></div>
             <div class="rip-field"><label for="c-excerpt">Excerpt</label><textarea class="rip-input" id="c-excerpt" name="excerpt" rows="3"><?= $value('excerpt') ?></textarea></div>

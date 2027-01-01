@@ -107,6 +107,7 @@ code, pre, .rip-mono { font-family: var(--rip-mono); font-size: .925em; }
 .rip-box__foot { padding: 1.25rem 1.5rem 1.5rem; border-top: 1px solid var(--rip-border); }
 .rip-box__body--text { max-width: 50rem; color: var(--rip-text-2); }
 .rip-step > .rip-note, .rip-pre + .rip-note { margin: 1rem 0 0; }
+.rip-step > .rip-note + .rip-field { margin-top: 1rem; }
 .rip-box__head > a { font-size: .875rem; }
 
 .rip-ledger { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1px; margin-bottom: 1.5rem; background: var(--rip-border); border: 1px solid var(--rip-border); }
@@ -161,7 +162,6 @@ code, pre, .rip-mono { font-family: var(--rip-mono); font-size: .925em; }
 .rip-chart__grid { stroke: var(--rip-border); }
 .rip-chart__base { stroke: var(--rip-control); }
 .rip-chart__bar { fill: var(--rip-primary); }
-.rip-chart__cut { stroke: var(--rip-surface); stroke-width: 2; }
 .rip-chart__hit { fill: transparent; }
 .rip-chart__hit:hover { fill: var(--rip-ink); fill-opacity: .08; }
 .rip-chart__readout { min-height: 1.5rem; margin-top: .5rem; font-size: .875rem; color: var(--rip-text-2); }

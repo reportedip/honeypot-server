@@ -31,7 +31,7 @@ final class AdminController
         $this->config = $config;
         $this->db = $db;
         $this->whitelist = $whitelist;
-        $this->auth = new AdminAuth($config);
+        $this->auth = new AdminAuth($config, $whitelist);
         $this->panel = new Panel($config);
     }
 
@@ -156,14 +156,14 @@ final class AdminController
             return;
         }
 
-        $filters = $this->filters($request, ['period', 'severity', 'category', 'cve', 'sent', 'method', 'ip', 'search']);
+        $filters = $this->filters($request, ['period', 'severity', 'category', 'cve', 'sent', 'method', 'ip', 'path', 'search']);
         $this->panel->render('logs', $viewer->getPage((int) $request->getQueryParam('page'), $filters) + ['filters' => $filters]);
     }
 
     private function handleVulnerabilities(Request $request): void
     {
         $filters = $this->filters($request, ['search', 'type', 'sort']);
-        $hits = (new LogViewer($this->db))->countByCve(gmdate('Y-m-d H:i:s', time() - 30 * 86400));
+        $hits = (new LogViewer($this->db))->countByCve(gmdate('Y-m-d H:i:s', Dashboard::startOf('30d')));
 
         $entries = array_filter(
             VulnerabilityCatalog::all(),
@@ -262,7 +262,7 @@ final class AdminController
             return;
         }
 
-        if (!self::isIpOrRange($ip)) {
+        if (!Whitelist::isIpOrRange($ip)) {
             $this->panel->redirect(
                 '/whitelist',
                 'Not added: enter a single address such as 192.0.2.10 or a range such as 192.0.2.0/24.',
@@ -272,16 +272,6 @@ final class AdminController
         }
         $this->whitelist->add($ip, trim((string) $request->getPostParam('description')));
         $this->panel->redirect('/whitelist', $ip . ' is whitelisted. Its requests are neither logged nor reported.');
-    }
-
-    private static function isIpOrRange(string $value): bool
-    {
-        [$ip, $bits] = explode('/', $value, 2) + [1 => null];
-        if (filter_var($ip, FILTER_VALIDATE_IP) === false) {
-            return false;
-        }
-
-        return $bits === null || (ctype_digit($bits) && (int) $bits <= (str_contains($ip, ':') ? 128 : 32));
     }
 
     /**

@@ -36,7 +36,7 @@ docker compose -f docker/docker-compose.yml up -d --build
 
 The website answers on port 8098. Settings and database are in `config/` and `data/` on the host; the container hands both folders to its web user.
 
-If a reverse proxy sits in front of the container, add its address to `trusted_proxies`, otherwise every visitor has the address of the proxy.
+If a reverse proxy sits in front of the container, see [Behind a reverse proxy](#behind-a-reverse-proxy).
 
 ### nginx
 
@@ -63,6 +63,18 @@ docker compose -f docker/docker-compose.yml exec honeypot cat data/setup-token.t
 
 Then enter the access key, choose the CMS, and set address and password of the admin panel. Add your own IP address to the whitelist before you test the site, or you will report yourself.
 
+### Behind a reverse proxy
+
+**Cloudflare** is recognised by itself, nothing has to be set.
+
+**Your own proxy** (nginx, Traefik, a load balancer) must be listed in `trusted_proxies`, otherwise every visitor has the address of the proxy. The installer asks for it. Later you add it in `config/config.php`, for example `'trusted_proxies' => ['10.0.0.2']`.
+
+The proxy must also set `X-Forwarded-For` itself. If it only sets `X-Real-IP`, it passes on whatever the client wrote into `X-Forwarded-For`, and an attacker can put the blame on somebody else. In nginx:
+
+```nginx
+proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+```
+
 ### Check that the traps work
 
 ```bash
@@ -83,7 +95,7 @@ The installer writes `config/config.php`. [`config/config.example.php`](config/c
 | `admin_path` | `'/_hp_admin'` | Address of the admin panel. Choose one nobody can guess |
 | `admin_password_hash` | `''` | bcrypt hash, set by the installer |
 | `db_path` | `data/honeypot.sqlite` | SQLite database. Status files, backups and logs go to the same folder |
-| `trusted_proxies` | Cloudflare networks | Networks whose `X-Forwarded-For` and similar headers are believed. Use `[]` without a proxy |
+| `trusted_proxies` | `[]` | Addresses or networks of your own proxies, see [Behind a reverse proxy](#behind-a-reverse-proxy). Cloudflare needs no entry |
 | `rate_limit_per_ip` | `10` | Log entries per IP address and minute |
 | `category_cooldown_minutes` | `15` | The same IP address is not logged again for the same category within this time, unless it attacks another known vulnerability |
 | `report_rate_limit` | `60` | Reports to the API per minute |
@@ -91,9 +103,9 @@ The installer writes `config/config.php`. [`config/config.example.php`](config/c
 | `queue_mode` | `'web'` | `web` or `cron`, see [Sending reports](#sending-reports) |
 | `log_retention_days` | `90` | Older data is deleted |
 | `tarpit_enabled` | `true` | Answer time-based SQL injection (`SLEEP`, `BENCHMARK` and so on) with a delay |
-| `tarpit_max_seconds` | `6` | Longest delay, 1 to 15 seconds |
+| `tarpit_max_seconds` | `6` | Longest delay, 2 to 15 seconds |
 | `ca_bundle` | `''` | Path of a CA file for cURL. Empty: the one of the system |
-| `site_name`, `site_tagline` | `''` | Name and tagline of the fake website. Empty: typical for the CMS |
+| `site_name`, `site_tagline` | `''` | Name and, for WordPress, tagline of the fake website. Empty: typical for the CMS |
 | `content_language` | `'en'` | Language of the fake content, `en` or `de` |
 | `openai_api_key` | `''` | Enables generated blog posts |
 | `openai_base_url` | `'https://api.openai.com/v1'` | Any compatible service |
@@ -162,7 +174,7 @@ Nothing an attacker sends is ever executed.
 
 The panel is at the address chosen during the installation. It shows attacks, visitors, captured payloads and used honeytokens, and manages whitelist, fake content, webhooks and updates. It loads nothing from other servers.
 
-Logins are locked after repeated failures. Sessions are bound to the IP address, and every action is protected against cross-site requests. Captured payloads may be real malware: the panel shows them as text only, and downloads are your own risk.
+After 5 wrong passwords an address is locked out for 15 minutes, and after 100 from all addresses together everybody is, except addresses on the whitelist. If that hits you, delete `data/login_attempts.json` on the server. Sessions are bound to the IP address, and every action is protected against cross-site requests. Captured payloads may be real malware: the panel shows them as text only, and downloads are your own risk.
 
 **Webhooks** forward detections to your own systems, to Slack or Discord, or to AbuseIPDB. Formats, placeholders and signatures: [docs/webhooks.md](docs/webhooks.md).
 
@@ -175,7 +187,7 @@ php cli.php cleanup --days 30            # Delete entries older than 30 days (de
 php cli.php whitelist-add <ip> [desc]    # Whitelist an IP address or network
 php cli.php whitelist-remove <ip>
 php cli.php whitelist-list
-php cli.php test-api                     # Is the API reachable?
+php cli.php test-api                     # Is the API reachable, does it refuse the key?
 php cli.php check-update
 php cli.php update [--rollback]
 ```
