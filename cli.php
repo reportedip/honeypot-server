@@ -11,7 +11,7 @@ declare(strict_types=1);
  * Commands:
  *   stats                          Show attack statistics
  *   process-queue                  Send pending reports to API
- *   cleanup [--days=N]             Remove log entries older than N days
+ *   cleanup [--days=90]            Remove old log, visitor and capture entries
  *   whitelist-add <ip> [desc]      Add IP to whitelist
  *   whitelist-remove <ip>          Remove IP from whitelist
  *   whitelist-list                 Show all whitelist entries
@@ -589,7 +589,7 @@ function showHelp(): void
     echo "Commands:\n";
     echo "  stats                          Show attack statistics\n";
     echo "  process-queue                  Send pending reports to API\n";
-    echo "  cleanup [--days=N]             Remove log entries older than N days (default 90)\n";
+    echo "  cleanup [--days=N]             Remove old log, visitor and capture entries (default 90)\n";
     echo "  whitelist-add <ip> [desc]      Add IP to whitelist\n";
     echo "  whitelist-remove <ip>          Remove IP from whitelist\n";
     echo "  whitelist-list                 Show all whitelist entries\n";

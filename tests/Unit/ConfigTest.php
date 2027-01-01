@@ -101,4 +101,27 @@ final class ConfigTest extends TestCase
         }
         $this->t->assertTrue($threw, 'Expected RuntimeException for non-array config');
     }
+
+    public function testExampleCodeAndReadmeListTheSameOptions(): void
+    {
+        $root = dirname(__DIR__, 2);
+        $options = array_keys(require $root . '/config/config.example.php');
+
+        $code = (string) file_get_contents($root . '/cli.php');
+        foreach (new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($root . '/src', \FilesystemIterator::SKIP_DOTS)) as $file) {
+            // The installer writes options, it does not use them.
+            $code .= $file->getFilename() === 'WebInstaller.php' ? '' : (string) file_get_contents($file->getPathname());
+        }
+        foreach ($options as $option) {
+            $this->t->assertMatchesRegex('/(->get\(|config\[)\'' . $option . '\'/', $code, $option . ' is documented but never read');
+        }
+
+        $readme = (string) file_get_contents($root . '/README.md');
+        $section = explode("\n## ", explode("\n## Configuration\n", $readme)[1])[0];
+        preg_match_all('/^\| (`[^|]+) \|/m', $section, $rows);
+        preg_match_all('/`([a-z_]+)`/', implode(' ', $rows[1]), $matches);
+        sort($options);
+        sort($matches[1]);
+        $this->t->assertEquals($options, $matches[1], 'The table in README.md must list the options of config.example.php');
+    }
 }

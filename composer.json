@@ -17,7 +17,8 @@
         "ext-pdo": "*",
         "ext-pdo_sqlite": "*",
         "ext-json": "*",
-        "ext-curl": "*"
+        "ext-curl": "*",
+        "ext-mbstring": "*"
     },
     "suggest": {
         "ext-zip": "Required for the self-update system"
