@@ -36,12 +36,9 @@ final class WebshellAccessAnalyzer implements AnalyzerInterface
         $findings = [];
         $score = 0;
 
-        foreach (PatternLibrary::webshellFilenames() as $shell) {
-            if ($basename === $shell) {
-                $findings[] = sprintf('Known webshell filename: %s', $shell);
-                $score = 90;
-                break;
-            }
+        if (PatternLibrary::isWebshellFile($path)) {
+            $findings[] = sprintf('Known webshell filename: %s', $basename);
+            $score = 90;
         }
 
         if ($findings === [] && preg_match('#/alfa_data(?:/|$)#', $path)) {
