@@ -21,12 +21,18 @@ final class Logger
     /** Values of honeypot_logs.sent. Only STATUS_PENDING rows are in the queue. */
     public const STATUS_PENDING = 0;
     public const STATUS_SENT = 1;
-    /** IP is whitelisted, or the API refused the report for good. */
+    /** The API refused the report for good. Older rows: also whitelisted IPs. */
     public const STATUS_REJECTED = 2;
     /** Private, loopback, link-local or reserved address: never reported. */
     public const STATUS_NOT_PUBLIC = 3;
     /** Another website made the visitor's browser send it: never reported. */
     public const STATUS_CROSS_SITE = 4;
+    /** IP is on the local whitelist or on the one of the API. */
+    public const STATUS_WHITELISTED = 5;
+    /** Waited too long in the queue to be reported as a current attack. */
+    public const STATUS_EXPIRED = 6;
+
+    private const MAX_PENDING_HOURS = 48;
 
     /** Larger POST data is cut before it is stored. */
     private const MAX_POST_BYTES = 65536;
@@ -197,21 +203,17 @@ final class Logger
     }
 
     /**
-     * Mark log entries for whitelisted IPs as sent (skip reporting).
+     * Take reports out of the queue that waited too long: the address may
+     * belong to somebody else by now.
      *
-     * @param int[] $ids
+     * @return int Number of rows closed.
      */
-    public function markWhitelisted(array $ids): void
+    public static function expirePending(Database $db): int
     {
-        if (empty($ids)) {
-            return;
-        }
-
-        $placeholders = implode(',', array_fill(0, count($ids), '?'));
-        $this->db->query(
-            sprintf('UPDATE honeypot_logs SET sent = 2 WHERE id IN (%s)', $placeholders),
-            $ids
-        );
+        return $db->query(
+            'UPDATE honeypot_logs SET sent = ? WHERE sent = 0 AND timestamp < datetime(\'now\', ?)',
+            [self::STATUS_EXPIRED, '-' . self::MAX_PENDING_HOURS . ' hours']
+        )->rowCount();
     }
 
     /**

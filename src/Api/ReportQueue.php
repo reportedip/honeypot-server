@@ -55,9 +55,14 @@ final class ReportQueue
         $result = ['sent' => 0, 'failed' => 0, 'skipped' => 0, 'whitelisted' => 0, 'errors' => []];
         $failedIps = [];
 
+        // The API files a report under the current time
+        $result['skipped'] += Logger::expirePending($this->db);
+
         do {
+            // IPs that failed before come last, so they cannot block fresh ones
             $ips = $this->db->query(
-                'SELECT ip FROM honeypot_logs WHERE sent = 0 GROUP BY ip ORDER BY MIN(timestamp), MIN(id) LIMIT ?',
+                'SELECT ip FROM honeypot_logs WHERE sent = 0 GROUP BY ip
+                  ORDER BY MAX(COALESCE(failed_attempts, 0)), MIN(timestamp), MIN(id) LIMIT ?',
                 [$batchSize + count($failedIps)]
             )->fetchAll(\PDO::FETCH_COLUMN);
             // One attempt per IP and run
@@ -79,7 +84,7 @@ final class ReportQueue
                 // queued, either mirrored from the API's own verdict or added by
                 // the operator. Sending it would just earn another rejection.
                 if ($this->whitelist->isWhitelisted($ip)) {
-                    $result['skipped'] += $this->close($ip, Logger::STATUS_REJECTED);
+                    $result['skipped'] += $this->close($ip, Logger::STATUS_WHITELISTED);
                     continue;
                 }
 
@@ -154,15 +159,15 @@ final class ReportQueue
             return false;
         }
 
-        // 4xx (e.g. whitelisted IP): a retry can never succeed, so the rows
-        // leave the queue.
-        $result['skipped'] += $this->close($ip, Logger::STATUS_REJECTED, $lastId);
+        // A retry can never succeed, so the rows leave the queue.
+        $whitelisted = $this->client->wasWhitelistedUpstream();
+        $result['skipped'] += $this->close($ip, $whitelisted ? Logger::STATUS_WHITELISTED : Logger::STATUS_REJECTED, $lastId);
 
         // The API rejected this IP as whitelisted (verified crawlers and the
         // like). Mirror that verdict locally for a while so the honeypot stops
         // detecting, queueing and sending reports for an IP the API will keep
         // refusing.
-        if ($this->client->wasWhitelistedUpstream() && $this->mirrorUpstreamWhitelist($ip)) {
+        if ($whitelisted && $this->mirrorUpstreamWhitelist($ip)) {
             $result['whitelisted']++;
         }
 
@@ -183,13 +188,14 @@ final class ReportQueue
      * Copy the API's whitelist verdict into the local whitelist.
      *
      * Only exact IPs are mirrored — the API reports the verdict for the single
-     * address that was submitted, not for the range it may come from.
+     * address that was submitted, not for the range it may come from. Private
+     * addresses never are: behind a proxy that would hide every visitor.
      *
      * @return bool True when the IP was written to the whitelist.
      */
     private function mirrorUpstreamWhitelist(string $ip): bool
     {
-        if (filter_var($ip, FILTER_VALIDATE_IP) === false) {
+        if (!IpResolver::isPublic($ip)) {
             return false;
         }
 

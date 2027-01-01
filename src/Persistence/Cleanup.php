@@ -31,6 +31,7 @@ final class Cleanup
         $dataDir = $dbPath !== '' ? dirname($dbPath) : dirname(__DIR__, 2) . '/data';
 
         return [
+            'reports too old to send'   => Logger::expirePending($this->db),
             'log entries'               => (new Logger($this->db, $this->config))->cleanup($days),
             'visitor entries'           => (new VisitorLogger($this->db))->cleanup($days),
             'captured payloads'         => (new PayloadCapture($this->db))->cleanup($days),

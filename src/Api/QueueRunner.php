@@ -44,7 +44,7 @@ final class QueueRunner
             } else {
                 // The client reads backoff and rate limit from disk, so it must
                 // be created after the previous holder is done.
-                $result = (new ReportQueue($this->db, new ReportClient($this->config), $this->config))->process($timeBudget);
+                $result = (new ReportQueue($this->db, new ReportClient($this->config, $mode === 'web'), $this->config))->process($timeBudget);
             }
 
             $result['remaining'] = (int) $this->db->query('SELECT COUNT(*) FROM honeypot_logs WHERE sent = 0')->fetchColumn();

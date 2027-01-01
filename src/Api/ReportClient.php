@@ -11,7 +11,8 @@ use ReportedIp\Honeypot\Core\Version;
  * HTTP client for the reportedip.com API.
  *
  * Sends IP abuse reports with automatic rate limiting and exponential
- * backoff on transient failures (429, 5xx, 408/499, connection errors).
+ * backoff. Every answer that is not about the single report counts as a
+ * temporary failure: the report stays queued (see isPermanentRejection()).
  *
  * The backoff state is persisted to disk so it survives between requests
  * and processes — under the web-cron model a fresh client is built on every
@@ -22,6 +23,10 @@ final class ReportClient
 {
     private const BASE_BACKOFF_SECONDS = 5;
     private const MAX_BACKOFF_SECONDS = 300;
+
+    /** A refused key needs the operator: start slower and wait up to an hour. */
+    private const KEY_BASE_BACKOFF_SECONDS = 60;
+    private const KEY_MAX_BACKOFF_SECONDS = 3600;
 
     /**
      * Highest category ID every reportedip.com deployment is known to accept.
@@ -42,6 +47,9 @@ final class ReportClient
     private int $currentBackoff = 0;
     private int $backoffUntil = 0;
 
+    /** @var array{since: int, http_code: int, message: string}|null */
+    private ?array $keyProblem = null;
+
     /** @var string|null Last error message for debugging */
     private ?string $lastError = null;
 
@@ -51,7 +59,10 @@ final class ReportClient
     /** @var string Body of the most recent API response */
     private string $lastResponseBody = '';
 
-    public function __construct(Config $config)
+    /**
+     * @param bool $web True in a web request: the worker must be free again soon.
+     */
+    public function __construct(Config $config, private readonly bool $web = false)
     {
         $this->config = $config;
         $this->loadBackoffState();
@@ -75,13 +86,26 @@ final class ReportClient
     }
 
     /**
+     * Tell whether and since when the API refuses the Community Access Key.
+     *
+     * Set by the answers 401, 402 and 403, cleared by the next accepted report
+     * and by entering another key. The message comes from the API: escape it.
+     *
+     * @return array{since: int, http_code: int, message: string}|null
+     */
+    public static function getKeyProblem(Config $config): ?array
+    {
+        return (new self($config))->keyProblem;
+    }
+
+    /**
      * Check if the most recent report() call was permanently rejected
      * by the API (e.g. whitelisted IP). Such entries must not be retried.
      */
     public function wasPermanentlyRejected(): bool
     {
         return $this->lastHttpCode !== null
-            && self::isPermanentRejectionCode($this->lastHttpCode);
+            && self::isPermanentRejection($this->lastHttpCode, $this->lastResponseBody);
     }
 
     /**
@@ -198,42 +222,38 @@ final class ReportClient
     }
 
     /**
-     * 4xx responses are permanent rejections — retrying the same payload will
-     * never succeed — EXCEPT for transient 4xx codes:
-     *  - 429 Too Many Requests (rate limited)
-     *  - 408 Request Timeout
-     *  - 499 Client Closed Request (nginx; a symptom of server overload, not
-     *    a payload problem — retrying after a backoff can succeed)
+     * Whether the answer condemns this one report, so that sending it again can
+     * never succeed: the IP is whitelisted or not a valid address, or the
+     * payload is too large (413) or cannot be processed (422).
+     *
+     * Everything else says something about the key, the account, the address of
+     * the API or its current state. Once that is solved the report is welcome.
      */
-    public static function isPermanentRejectionCode(int $httpCode): bool
+    public static function isPermanentRejection(int $httpCode, string $responseBody): bool
     {
-        if (self::isTransientFailureCode($httpCode)) {
-            return false;
-        }
-
-        return $httpCode >= 400 && $httpCode < 500;
+        return $httpCode === 413
+            || $httpCode === 422
+            || self::isWhitelistRejection($httpCode, $responseBody)
+            || self::isInvalidIpRejection($httpCode, $responseBody);
     }
 
     /**
-     * Transient failures warrant a backoff-and-retry rather than dropping the
-     * report: rate limiting (429), request timeout (408), client-closed (499),
-     * any 5xx server error, and connection-level failures (cURL → code 0).
+     * Detect the API's "this is not a valid IP" rejection.
      *
-     * These are exactly the codes a retry storm produces when the API is
-     * overloaded — backing off on them is what breaks the feedback loop.
+     * WordPress lists the refused parameters as keys of `data.params`.
      */
-    public static function isTransientFailureCode(int $httpCode): bool
+    private static function isInvalidIpRejection(int $httpCode, string $responseBody): bool
     {
-        if ($httpCode === 429 || $httpCode === 408 || $httpCode === 499) {
-            return true;
+        if ($httpCode !== 400) {
+            return false;
         }
 
-        if ($httpCode >= 500 && $httpCode < 600) {
-            return true;
-        }
+        $data = json_decode($responseBody, true);
 
-        // 0 == cURL/connection error (timeout, connection refused, DNS, …)
-        return $httpCode === 0;
+        return is_array($data)
+            && ($data['code'] ?? '') === 'rest_invalid_param'
+            && (isset($data['data']['params']['ip'])
+                || preg_match('/: (?:.*, )?ip(?:,|$)/', (string) ($data['message'] ?? '')) === 1);
     }
 
     /**
@@ -306,8 +326,8 @@ final class ReportClient
             CURLOPT_POST           => true,
             CURLOPT_POSTFIELDS     => $postFields,
             CURLOPT_RETURNTRANSFER => true,
-            CURLOPT_TIMEOUT        => 30,
-            CURLOPT_CONNECTTIMEOUT => 10,
+            CURLOPT_TIMEOUT        => $this->web ? 8 : 30,
+            CURLOPT_CONNECTTIMEOUT => $this->web ? 3 : 10,
             CURLOPT_HTTPHEADER     => [
                 'X-Key: ' . $apiKey,
                 'Content-Type: application/x-www-form-urlencoded',
@@ -356,10 +376,9 @@ final class ReportClient
         }
 
         // An API that does not know one of the reported categories rejects the
-        // WHOLE report (HTTP 400, rest_invalid_param) — and the queue treats
-        // 4xx as final, so the detection would be lost. Retry once with only
-        // the categories every deployment accepts; better a report with fewer
-        // categories than none at all.
+        // WHOLE report (HTTP 400, rest_invalid_param), today and tomorrow.
+        // Retry once with only the categories every deployment accepts; better
+        // a report with fewer categories than none at all.
         if ($allowCategoryRetry && self::isInvalidCategoryRejection($httpCode, (string) $response)) {
             $reduced = self::stripUnsupportedCategories($categories);
 
@@ -379,14 +398,32 @@ final class ReportClient
         $this->lastError = sprintf('HTTP %d: %s', $httpCode, substr((string) $response, 0, 200));
         $this->logApiError($ip, $httpCode, 'API request failed', (string) $response);
 
-        // Everything that stays queued gets a backoff: transient failures
-        // (5xx, 408, 499) and unexpected answers such as a redirect. Permanent
-        // 4xx rejections do not, the queue drops those entries.
-        if (!self::isPermanentRejectionCode($httpCode)) {
+        if (in_array($httpCode, [401, 402, 403], true)) {
+            $this->keyProblem = [
+                'since'     => $this->keyProblem['since'] ?? time(),
+                'http_code' => $httpCode,
+                'message'   => self::describeRefusal($httpCode, (string) $response),
+            ];
+        }
+
+        // Everything that stays queued gets a backoff. Final rejections do not,
+        // the queue drops those entries.
+        if (!$this->wasPermanentlyRejected()) {
             $this->applyBackoff();
         }
 
         return false;
+    }
+
+    /**
+     * The API's own message for a refused key, or the bare status code.
+     */
+    private static function describeRefusal(int $httpCode, string $responseBody): string
+    {
+        $data = json_decode($responseBody, true);
+        $message = is_array($data) && is_string($data['message'] ?? null) ? trim(strip_tags($data['message'])) : '';
+
+        return $message !== '' ? mb_substr($message, 0, 200) : 'HTTP ' . $httpCode;
     }
 
     /**
@@ -436,28 +473,29 @@ final class ReportClient
     }
 
     /**
-     * Apply exponential backoff after a transient failure and persist it.
+     * Apply exponential backoff after a temporary failure and persist it.
      */
     private function applyBackoff(): void
     {
-        if ($this->currentBackoff === 0) {
-            $this->currentBackoff = self::BASE_BACKOFF_SECONDS;
-        } else {
-            $this->currentBackoff = min($this->currentBackoff * 2, self::MAX_BACKOFF_SECONDS);
-        }
+        [$base, $max] = $this->keyProblem === null
+            ? [self::BASE_BACKOFF_SECONDS, self::MAX_BACKOFF_SECONDS]
+            : [self::KEY_BASE_BACKOFF_SECONDS, self::KEY_MAX_BACKOFF_SECONDS];
+        $this->currentBackoff = min(max($this->currentBackoff * 2, $base), $max);
 
         $this->backoffUntil = time() + $this->currentBackoff;
         $this->persistBackoffState();
     }
 
     /**
-     * Clear the backoff after a successful request and persist the reset.
+     * Clear backoff and key problem after an accepted report and persist the reset.
      */
     private function resetBackoff(): void
     {
-        if ($this->currentBackoff === 0 && $this->backoffUntil === 0) {
+        if ($this->currentBackoff === 0 && $this->backoffUntil === 0 && $this->keyProblem === null) {
             return; // already clear — avoid an unnecessary disk write
         }
+
+        $this->keyProblem = null;
 
         $this->currentBackoff = 0;
         $this->backoffUntil = 0;
@@ -556,6 +594,17 @@ final class ReportClient
             return;
         }
 
+        if (is_array($data['key_problem'] ?? null)) {
+            if (($data['key_hash'] ?? '') !== $this->keyHash()) {
+                return; // another key was entered since: try it right away
+            }
+            $this->keyProblem = [
+                'since'     => (int) ($data['key_problem']['since'] ?? 0),
+                'http_code' => (int) ($data['key_problem']['http_code'] ?? 0),
+                'message'   => (string) ($data['key_problem']['message'] ?? ''),
+            ];
+        }
+
         $this->backoffUntil = (int) ($data['backoff_until'] ?? 0);
         $this->currentBackoff = (int) ($data['current_backoff'] ?? 0);
     }
@@ -575,10 +624,20 @@ final class ReportClient
             json_encode([
                 'backoff_until'   => $this->backoffUntil,
                 'current_backoff' => $this->currentBackoff,
+                'key_problem'     => $this->keyProblem,
+                'key_hash'        => $this->keyHash(),
                 'updated_at'      => date('Y-m-d H:i:s'),
-            ], JSON_PRETTY_PRINT),
+            ], JSON_PRETTY_PRINT | JSON_INVALID_UTF8_SUBSTITUTE),
             LOCK_EX
         );
+    }
+
+    /**
+     * Recognises the configured key without writing it to the status file.
+     */
+    private function keyHash(): string
+    {
+        return substr(hash('sha256', (string) $this->config->get('api_key', '')), 0, 16);
     }
 
     /**

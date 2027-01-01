@@ -50,6 +50,7 @@ spl_autoload_register(static function (string $class) use ($baseDir): void {
 });
 
 use ReportedIp\Honeypot\Api\QueueRunner;
+use ReportedIp\Honeypot\Api\ReportClient;
 use ReportedIp\Honeypot\Core\Config;
 use ReportedIp\Honeypot\Persistence\Cleanup;
 use ReportedIp\Honeypot\Persistence\Database;
@@ -199,6 +200,15 @@ function commandProcessQueue(Database $db, Config $config): void
                 echo sprintf("  - %s\n", $error);
             }
             echo "\nSee data/api_errors.log for full details.\n";
+        }
+
+        $keyProblem = ReportClient::getKeyProblem($config);
+        if ($keyProblem !== null) {
+            echo sprintf(
+                "The API has refused your Community Access Key since %s: %s\n",
+                date('Y-m-d H:i', $keyProblem['since']),
+                $keyProblem['message']
+            );
         }
 
         if ($result['remaining'] > 0) {

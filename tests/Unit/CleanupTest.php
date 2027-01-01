@@ -45,6 +45,17 @@ final class CleanupTest extends TestCase
         $this->t->assertEquals([1, 2], [$this->count('captures'), $this->count('honeytokens')]);
     }
 
+    public function testReportsWaitingTooLongExpireWithoutAnApiKey(): void
+    {
+        $this->db->query("INSERT INTO honeypot_logs (ip, categories, comment, sent, timestamp) VALUES
+            ('1.1.1.1', '16', 'a', 0, datetime('now', '-49 hours')),
+            ('1.1.1.1', '16', 'b', 0, datetime('now', '-47 hours')),
+            ('1.1.1.1', '16', 'c', 1, datetime('now', '-49 hours'))");
+
+        $this->t->assertEquals(1, $this->cleanup()->run(90)['reports too old to send']);
+        $this->t->assertEquals('6,0,1', $this->db->query('SELECT GROUP_CONCAT(sent) FROM (SELECT sent FROM honeypot_logs ORDER BY id)')->fetchColumn());
+    }
+
     public function testApiErrorLogIsTrimmedToItsLastLines(): void
     {
         $file = $this->dir . '/api_errors.log';
