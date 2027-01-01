@@ -15,6 +15,9 @@ use ReportedIp\Honeypot\Persistence\Database;
  */
 final class ContentController
 {
+    /** What ContentUrlGenerator::extractSlug() finds again; other posts would answer 404. */
+    private const SLUG = '/^[a-z0-9][\w-]*$/iD';
+
     private ContentRepository $repository;
     private ContentGenerator $generator;
     private string $profile;
@@ -57,7 +60,7 @@ final class ContentController
         if ($id > 0 && str_starts_with($subPath, '/content/edit/')) {
             $entry = $this->repository->getById($id);
             if ($entry === null) {
-                $this->panel->notFound('This post does not exist. It may have been deleted.', '/content', 'Content');
+                $this->postNotFound();
                 return;
             }
             $this->panel->render('content_edit', ['entry' => $entry]);
@@ -129,24 +132,43 @@ final class ContentController
 
     private function update(Request $request, int $id): void
     {
+        if ($this->repository->getById($id) === null) {
+            $this->postNotFound();
+            return;
+        }
+
         $data = [];
         foreach (['title', 'slug', 'content', 'excerpt', 'author', 'category', 'published_date', 'meta_description'] as $field) {
             $data[$field] = trim((string) $request->getPostParam($field));
         }
         $data['status'] = $request->getPostParam('status') === 'draft' ? 'draft' : 'published';
 
-        if ($data['title'] === '' || $data['slug'] === '' || strtotime($data['published_date']) === false) {
-            $this->panel->redirect('/content/edit/' . $id, 'Not saved: title, slug and a valid date are required.', 'error');
-            return;
+        $error = match (true) {
+            $data['title'] === ''                          => 'a title is required.',
+            !preg_match(self::SLUG, $data['slug'])         => 'the address (slug) may only contain the letters a to z, digits, hyphens and underscores, for example my-first-post.',
+            strtotime($data['published_date']) === false   => 'the date is not valid. Enter it like 2026-05-31 09:30:00.',
+            default                                        => '',
+        };
+        if ($error === '') {
+            try {
+                $this->repository->update($id, $data);
+            } catch (\PDOException) {
+                $error = 'another post already uses this address (slug).';
+            }
         }
-
-        try {
-            $this->repository->update($id, $data);
-        } catch (\PDOException) {
-            $this->panel->redirect('/content/edit/' . $id, 'Not saved: another post already uses this slug.', 'error');
+        if ($error !== '') {
+            // Shown again with everything that was typed.
+            $this->panel->render('content_edit', [
+                'entry' => ['id' => $id] + $data, 'message' => 'Not saved: ' . $error, 'message_type' => 'error',
+            ], 422);
             return;
         }
         $this->panel->redirect('/content', 'Post "' . $data['title'] . '" saved.');
+    }
+
+    private function postNotFound(): void
+    {
+        $this->panel->notFound('This post does not exist. It may have been deleted.', '/content', 'Content');
     }
 
     private function delete(int $id): void

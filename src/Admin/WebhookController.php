@@ -43,27 +43,37 @@ final class WebhookController
         }
 
         if (!$request->isPost()) {
-            $this->panel->render('webhooks', [
-                'webhooks'       => $this->repository->getAll(),
-                'edit_webhook'   => $action === 'edit' ? $webhook : null,
-                'all_categories' => CategoryRegistry::getAll(),
-                'all_analyzers'  => DetectionPipeline::createDefault()->getAnalyzerNames(),
-            ]);
+            $this->render($action === 'edit' ? $webhook : null);
             return;
         }
 
         if ($webhook === null) {
-            $data = $this->validate($request);
-            if ($data === null) {
-                $this->panel->redirect('/webhooks', self::INVALID, 'error');
+            $data = $this->read($request);
+            if (!self::isValid($data)) {
+                $this->render(null, $data);
                 return;
             }
-            $this->repository->add($data);
+            $this->repository->add(self::withSafeHeaders($data));
             $this->panel->redirect('/webhooks', 'Webhook "' . $data['name'] . '" added. Send a test to check it.');
             return;
         }
 
         $this->change($request, $action, $webhook);
+    }
+
+    /**
+     * @param array<string, mixed>|null  $webhook Webhook to edit, null for the list with the form for a new one.
+     * @param array<string, string>|null $refused What was typed, when it could not be saved.
+     */
+    private function render(?array $webhook, ?array $refused = null): void
+    {
+        $this->panel->render('webhooks', [
+            'webhooks'       => $this->repository->getAll(),
+            'edit_webhook'   => $webhook,
+            'form'           => $refused ?? $webhook ?? [],
+            'all_categories' => CategoryRegistry::getAll(),
+            'all_analyzers'  => DetectionPipeline::createDefault()->getAnalyzerNames(),
+        ] + ($refused === null ? [] : ['message' => self::INVALID, 'message_type' => 'error']), $refused === null ? 200 : 422);
     }
 
     /**
@@ -76,12 +86,12 @@ final class WebhookController
 
         switch ($action) {
             case 'edit':
-                $data = $this->validate($request);
-                if ($data === null) {
-                    $this->panel->redirect('/webhooks/edit/' . $id, self::INVALID, 'error');
+                $data = $this->read($request);
+                if (!self::isValid($data)) {
+                    $this->render($webhook, $data);
                     return;
                 }
-                $this->repository->update($id, $data);
+                $this->repository->update($id, self::withSafeHeaders($data));
                 $this->panel->redirect('/webhooks', 'Webhook "' . $data['name'] . '" saved.');
                 return;
 
@@ -106,24 +116,35 @@ final class WebhookController
         }
     }
 
-    /**
-     * Validate and normalize the webhook form.
-     *
-     * @return array<string, string>|null Null when name or URL are invalid.
-     */
-    private function validate(Request $request): ?array
+    /** @param array<string, string> $data */
+    private static function isValid(array $data): bool
     {
-        $name = trim((string) $request->getPostParam('name'));
-        $url = trim((string) $request->getPostParam('url'));
-
         // Placeholders such as {{ip_url}} are allowed in the URL; replace them
         // with a dummy value for the validation.
-        $checkUrl = (string) preg_replace('/\{\{[a-z0-9_]+\}\}/i', 'x', $url);
-        $scheme = strtolower((string) parse_url($checkUrl, PHP_URL_SCHEME));
-        if ($name === '' || filter_var($checkUrl, FILTER_VALIDATE_URL) === false || !in_array($scheme, ['http', 'https'], true)) {
-            return null;
-        }
+        $url = (string) preg_replace('/\{\{[a-z0-9_]+\}\}/i', 'x', $data['url']);
+        $scheme = strtolower((string) parse_url($url, PHP_URL_SCHEME));
 
+        return $data['name'] !== '' && filter_var($url, FILTER_VALIDATE_URL) !== false && in_array($scheme, ['http', 'https'], true);
+    }
+
+    /**
+     * Keep only valid "Name: Value" lines (safe against CRLF injection).
+     *
+     * @param array<string, string> $data
+     * @return array<string, string>
+     */
+    private static function withSafeHeaders(array $data): array
+    {
+        return ['headers' => implode("\n", WebhookDispatcher::parseHeaderLines($data['headers']))] + $data;
+    }
+
+    /**
+     * Read the webhook form.
+     *
+     * @return array<string, string>
+     */
+    private function read(Request $request): array
+    {
         // Selected values become CSV; only known values are kept.
         $post = $request->getPostData();
         $categories = array_intersect(array_keys(CategoryRegistry::getAll()), (array) ($post['categories'] ?? []));
@@ -135,14 +156,13 @@ final class WebhookController
         $format = (string) $request->getPostParam('body_format');
 
         return [
-            'name'          => $name,
-            'url'           => $url,
+            'name'          => trim((string) $request->getPostParam('name')),
+            'url'           => trim((string) $request->getPostParam('url')),
             'secret'        => trim((string) $request->getPostParam('secret')),
             'categories'    => implode(',', $categories),
             'analyzers'     => implode(',', $analyzers),
             'method'        => in_array($method, ['POST', 'PUT', 'PATCH', 'GET'], true) ? $method : 'POST',
-            // Only valid "Name: Value" lines are kept (safe against CRLF injection).
-            'headers'       => implode("\n", WebhookDispatcher::parseHeaderLines((string) $request->getPostParam('headers'))),
+            'headers'       => (string) $request->getPostParam('headers'),
             'body_format'   => in_array($format, ['json', 'form', 'custom'], true) ? $format : 'json',
             'body_template' => (string) $request->getPostParam('body_template'),
         ];
