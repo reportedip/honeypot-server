@@ -36,6 +36,23 @@ final class ContentRepository
     }
 
     /**
+     * Get published pages or posts for a CMS profile.
+     *
+     * @return array<int, array<string, mixed>>
+     */
+    public function getPublishedByType(string $profile, string $type, int $limit): array
+    {
+        $stmt = $this->db->query(
+            'SELECT * FROM honeypot_content
+             WHERE cms_profile = ? AND status = ? AND content_type = ?
+             ORDER BY published_date DESC
+             LIMIT ?',
+            [$profile, 'published', $type, $limit]
+        );
+        return $stmt->fetchAll();
+    }
+
+    /**
      * Get a content entry by slug and profile.
      *
      * @return array<string, mixed>|null

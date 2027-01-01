@@ -50,19 +50,16 @@ final class App
         $this->whitelist = new Whitelist($this->db);
         $this->registerTraps();
         $this->maybeSeedDefaults();
+        $this->profile->setContentRepository(new \ReportedIp\Honeypot\Content\ContentRepository($this->db));
     }
 
     /**
-     * One-shot seed of WordPress install defaults for legacy installs.
+     * One-shot seed of the install defaults and the starter content.
      *
-     * Marker file in the data directory makes this a no-op after the first run.
+     * Marker files in the data directory make this a no-op after the first run.
      */
     private function maybeSeedDefaults(): void
     {
-        if ($this->profile->getName() !== 'wordpress') {
-            return;
-        }
-
         $dbPath = (string) $this->config->get('db_path', '');
         if ($dbPath === '') {
             return;
@@ -72,7 +69,10 @@ final class App
         try {
             $repo = new \ReportedIp\Honeypot\Content\ContentRepository($this->db);
             $language = (string) $this->config->get('content_language', 'en');
-            \ReportedIp\Honeypot\Content\WordPressDefaults::seedIfNeeded($repo, $dataDir, $language);
+            if ($this->profile->getName() === 'wordpress') {
+                \ReportedIp\Honeypot\Content\WordPressDefaults::seedIfNeeded($repo, $dataDir, $language);
+            }
+            \ReportedIp\Honeypot\Content\StarterContent::seedIfNeeded($repo, $dataDir, $this->profile->getName(), $language);
         } catch (\Throwable $e) {
             // Silently ignore — seeding is best-effort and never blocks request handling.
         }
