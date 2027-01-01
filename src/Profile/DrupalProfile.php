@@ -7,7 +7,7 @@ namespace ReportedIp\Honeypot\Profile;
 /**
  * Drupal CMS profile.
  *
- * Emulates Drupal URL structure, headers, and behaviour.
+ * Emulates the Drupal URL structure, headers, and behaviour.
  */
 class DrupalProfile extends CmsProfile
 {

@@ -7,7 +7,7 @@ namespace ReportedIp\Honeypot\Profile;
 /**
  * Joomla CMS profile.
  *
- * Emulates Joomla URL structure, headers, and behaviour.
+ * Emulates the Joomla URL structure, headers, and behaviour.
  */
 class JoomlaProfile extends CmsProfile
 {

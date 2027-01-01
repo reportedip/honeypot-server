@@ -160,6 +160,79 @@ class RestApiTrap implements TrapInterface
     }
 
     /**
+     * Handle Drupal JSON:API routes.
+     */
+    private function handleDrupal(
+        string $path,
+        Request $request,
+        Response $response,
+        CmsProfile $profile
+    ): Response {
+        $data = $profile->getTemplateData();
+        $siteUrl = $data['site_url'] ?: '';
+
+        // /jsonapi/user/user - User enumeration
+        if (str_starts_with($path, '/jsonapi/user/user')) {
+            $response->json([
+                'jsonapi' => ['version' => '1.0', 'meta' => ['links' => ['self' => ['href' => 'http://jsonapi.org/format/1.0/']]]],
+                'data'    => [
+                    [
+                        'type'       => 'user--user',
+                        'id'         => 'a1b2c3d4-e5f6-7890-abcd-ef1234567890',
+                        'attributes' => [
+                            'display_name' => 'admin',
+                            'drupal_internal__uid' => 1,
+                            'name'    => 'admin',
+                            'status'  => true,
+                            'created' => '2024-01-15T10:30:00+00:00',
+                            'changed' => '2024-06-20T14:22:00+00:00',
+                        ],
+                        'links' => ['self' => ['href' => $siteUrl . '/jsonapi/user/user/a1b2c3d4-e5f6-7890-abcd-ef1234567890']],
+                    ],
+                ],
+                'links' => ['self' => ['href' => $siteUrl . '/jsonapi/user/user']],
+            ]);
+            return $response;
+        }
+
+        // /jsonapi/node/article - Fake articles
+        if (str_starts_with($path, '/jsonapi/node/article')) {
+            $response->json([
+                'jsonapi' => ['version' => '1.0'],
+                'data'    => [
+                    [
+                        'type'       => 'node--article',
+                        'id'         => 'f1e2d3c4-b5a6-7890-fedc-ba0987654321',
+                        'attributes' => [
+                            'title'   => 'Welcome to our Drupal site',
+                            'status'  => true,
+                            'created' => '2024-01-15T10:30:00+00:00',
+                            'body'    => ['value' => '<p>This is our first article.</p>', 'format' => 'basic_html'],
+                        ],
+                    ],
+                ],
+            ]);
+            return $response;
+        }
+
+        // /jsonapi/ - API index
+        $response->json([
+            'jsonapi' => ['version' => '1.0', 'meta' => ['links' => ['self' => ['href' => 'http://jsonapi.org/format/1.0/']]]],
+            'data'    => [],
+            'meta'    => ['links' => ['me' => ['href' => $siteUrl . '/jsonapi/user/user']]],
+            'links'   => [
+                'self'                => ['href' => $siteUrl . '/jsonapi'],
+                'node--article'       => ['href' => $siteUrl . '/jsonapi/node/article'],
+                'node--page'          => ['href' => $siteUrl . '/jsonapi/node/page'],
+                'user--user'          => ['href' => $siteUrl . '/jsonapi/user/user'],
+                'taxonomy_term--tags' => ['href' => $siteUrl . '/jsonapi/taxonomy_term/tags'],
+            ],
+        ]);
+
+        return $response;
+    }
+
+    /**
      * One post or page as the REST API returns it.
      *
      * @param array<string, mixed> $entry
@@ -254,79 +327,6 @@ class RestApiTrap implements TrapInterface
         $response->setContentType('text/xml; charset=UTF-8');
 
         return $response->setBody($xml . '</oembed>');
-    }
-
-    /**
-     * Handle Drupal JSON:API routes.
-     */
-    private function handleDrupal(
-        string $path,
-        Request $request,
-        Response $response,
-        CmsProfile $profile
-    ): Response {
-        $data = $profile->getTemplateData();
-        $siteUrl = $data['site_url'] ?: '';
-
-        // /jsonapi/user/user - User enumeration
-        if (str_starts_with($path, '/jsonapi/user/user')) {
-            $response->json([
-                'jsonapi' => ['version' => '1.0', 'meta' => ['links' => ['self' => ['href' => 'http://jsonapi.org/format/1.0/']]]],
-                'data'    => [
-                    [
-                        'type'       => 'user--user',
-                        'id'         => 'a1b2c3d4-e5f6-7890-abcd-ef1234567890',
-                        'attributes' => [
-                            'display_name' => 'admin',
-                            'drupal_internal__uid' => 1,
-                            'name'    => 'admin',
-                            'status'  => true,
-                            'created' => '2024-01-15T10:30:00+00:00',
-                            'changed' => '2024-06-20T14:22:00+00:00',
-                        ],
-                        'links' => ['self' => ['href' => $siteUrl . '/jsonapi/user/user/a1b2c3d4-e5f6-7890-abcd-ef1234567890']],
-                    ],
-                ],
-                'links' => ['self' => ['href' => $siteUrl . '/jsonapi/user/user']],
-            ]);
-            return $response;
-        }
-
-        // /jsonapi/node/article - Fake articles
-        if (str_starts_with($path, '/jsonapi/node/article')) {
-            $response->json([
-                'jsonapi' => ['version' => '1.0'],
-                'data'    => [
-                    [
-                        'type'       => 'node--article',
-                        'id'         => 'f1e2d3c4-b5a6-7890-fedc-ba0987654321',
-                        'attributes' => [
-                            'title'   => 'Welcome to our Drupal site',
-                            'status'  => true,
-                            'created' => '2024-01-15T10:30:00+00:00',
-                            'body'    => ['value' => '<p>This is our first article.</p>', 'format' => 'basic_html'],
-                        ],
-                    ],
-                ],
-            ]);
-            return $response;
-        }
-
-        // /jsonapi/ - API index
-        $response->json([
-            'jsonapi' => ['version' => '1.0', 'meta' => ['links' => ['self' => ['href' => 'http://jsonapi.org/format/1.0/']]]],
-            'data'    => [],
-            'meta'    => ['links' => ['me' => ['href' => $siteUrl . '/jsonapi/user/user']]],
-            'links'   => [
-                'self'                => ['href' => $siteUrl . '/jsonapi'],
-                'node--article'       => ['href' => $siteUrl . '/jsonapi/node/article'],
-                'node--page'          => ['href' => $siteUrl . '/jsonapi/node/page'],
-                'user--user'          => ['href' => $siteUrl . '/jsonapi/user/user'],
-                'taxonomy_term--tags' => ['href' => $siteUrl . '/jsonapi/taxonomy_term/tags'],
-            ],
-        ]);
-
-        return $response;
     }
 
     /**

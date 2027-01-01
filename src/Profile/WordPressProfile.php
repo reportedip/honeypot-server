@@ -7,7 +7,7 @@ namespace ReportedIp\Honeypot\Profile;
 /**
  * WordPress CMS profile.
  *
- * Emulates WordPress URL structure, headers, and behaviour.
+ * Emulates the WordPress URL structure, headers, and behaviour.
  */
 class WordPressProfile extends CmsProfile
 {
