@@ -101,7 +101,9 @@ class AdminTrap implements TrapInterface, DatabaseAwareInterface
 
         if ($profile->getName() === 'wordpress' && !isset($uploadFailed)
             && !in_array($this->wordPressFile($request), self::WORDPRESS_SCREENS, true)) {
-            $data['die_message'] = '<p>Sorry, you are not allowed to access this page.</p>';
+            $data['die_message'] = $data['content_language'] === 'de'
+                ? '<p>Du bist leider nicht berechtigt, auf diese Seite zuzugreifen.</p>'
+                : '<p>Sorry, you are not allowed to access this page.</p>';
             $response->setStatusCode(403);
         }
         $templatePath = __DIR__ . '/../../templates/' . $profile->getTemplatePath() . '/admin.php';
@@ -144,10 +146,16 @@ class AdminTrap implements TrapInterface, DatabaseAwareInterface
             return $response->setBody('');
         }
 
+        $data = $profile->getTemplateData();
+        $isGerman = $data['content_language'] === 'de';
+        $login = '<p><a href="' . htmlspecialchars($profile->getSiteUrl(), ENT_QUOTES, 'UTF-8') . '/wp-login.php">' . ($isGerman ? 'Anmelden' : 'Log In') . '</a></p>';
         $message = match ($file) {
-            'install.php'      => '<h1>Already Installed</h1><p>You appear to have already installed WordPress. To reinstall please clear your old database tables first.</p>'
-                . '<p><a href="' . htmlspecialchars($profile->getSiteUrl(), ENT_QUOTES, 'UTF-8') . '/wp-login.php">Log In</a></p>',
-            'setup-config.php' => '<p>The file <code>wp-config.php</code> already exists. If you need to reset any of the configuration items in this file, please delete it first. You may try <a href="install.php">installing now</a>.</p>',
+            'install.php'      => ($isGerman
+                ? '<h1>Bereits installiert</h1><p>Du hast WordPress offenbar bereits installiert. Um es neu zu installieren, leere bitte zuerst die alten Datenbanktabellen.</p>'
+                : '<h1>Already Installed</h1><p>You appear to have already installed WordPress. To reinstall please clear your old database tables first.</p>') . $login,
+            'setup-config.php' => $isGerman
+                ? '<p>Die Datei <code>wp-config.php</code> existiert bereits. Wenn du Konfigurationswerte in dieser Datei zurücksetzen musst, lösche sie bitte zuerst. Du kannst versuchen, <a href="install.php">jetzt zu installieren</a>.</p>'
+                : '<p>The file <code>wp-config.php</code> already exists. If you need to reset any of the configuration items in this file, please delete it first. You may try <a href="install.php">installing now</a>.</p>',
             default            => null,
         };
         if ($message === null) {
@@ -155,7 +163,7 @@ class AdminTrap implements TrapInterface, DatabaseAwareInterface
         }
 
         return $response->setStatusCode($file === 'install.php' ? 200 : 409)
-            ->renderTemplate(__DIR__ . '/../../templates/wordpress/admin.php', $profile->getTemplateData() + ['die_message' => $message]);
+            ->renderTemplate(__DIR__ . '/../../templates/wordpress/admin.php', $data + ['die_message' => $message]);
     }
 
     /**

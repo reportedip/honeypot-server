@@ -895,6 +895,34 @@ final class PatternLibrary
     }
 
     /**
+     * Files of WordPress, Joomla and Drupal that share their name with a webshell.
+     * The first is the media library in the menu of the administration.
+     */
+    private const CORE_FILES = [
+        '/wp-admin/upload.php',
+        '/wp-includes/text/diff/engine/shell.php',
+        '/administrator/components/com_media/layouts/toolbar/upload.php',
+        '/layouts/joomla/toolbar/dropdown.php',
+        '/libraries/src/html/helpers/dropdown.php',
+        '/libraries/vendor/typo3/phar-stream-wrapper/src/phar/reader.php',
+        '/plugins/fields/radio/tmpl/radio.php',
+        '/plugins/fields/radio/src/extension/radio.php',
+        '/core/lib/drupal/core/render/element/radio.php',
+        '/core/modules/file/src/plugin/migrate/source/d6/upload.php',
+        '/vendor/doctrine/annotations/lib/doctrine/common/annotations/reader.php',
+    ];
+
+    /**
+     * Whether the path ends in the name of a known webshell.
+     */
+    public static function isWebshellFile(string $path): bool
+    {
+        $path = strtolower($path);
+
+        return in_array(basename($path), self::webshellFilenames(), true) && !in_array($path, self::CORE_FILES, true);
+    }
+
+    /**
      * Probe paths for non-CMS frameworks and appliances.
      *
      * A honeypot posing as WordPress/Drupal/Joomla has no reason to receive

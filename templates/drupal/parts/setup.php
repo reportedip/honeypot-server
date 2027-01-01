@@ -9,6 +9,7 @@
  * Variables in: $site_name, $site_url, $language, $content_language, $site_content
  */
 
+use ReportedIp\Honeypot\Core\SiteSeed;
 use ReportedIp\Honeypot\Profile\CmsVersion;
 
 $e = static fn ($value): string => htmlspecialchars((string) $value, ENT_QUOTES, 'UTF-8');
@@ -51,7 +52,7 @@ $settings = static fn (string $path, bool $isAdmin = false, bool $isFront = fals
     'pluralDelimiter' => "\u{3}",
     'suppressDeprecationErrors' => true,
     'ajaxTrustedUrl' => ['/search/node' => true],
-    'user' => ['uid' => $uid, 'permissionsHash' => hash('sha256', $base . $uid)],
+    'user' => ['uid' => $uid, 'permissionsHash' => SiteSeed::hex('permissions-' . $uid)],
 ], JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_AMP | JSON_HEX_QUOT | JSON_INVALID_UTF8_SUBSTITUTE);
 
 // Renders one labelled form element.

@@ -398,7 +398,8 @@ final class EmulatedPagesTest extends TestCase
         $this->boot('drupal');
         $repo = new ContentRepository($this->db);
         $count = count($repo->getPublished('drupal', 100));
-        $this->t->assertEquals(7, $count);
+        // Two pages and five to seven news
+        $this->t->assertTrue($count >= 7 && $count <= 9, "{$count} entries");
         StarterContent::seedIfNeeded($repo, $this->dir, 'drupal');
         $this->t->assertEquals($count, count($repo->getPublished('drupal', 100)));
 

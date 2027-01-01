@@ -6,6 +6,7 @@ namespace ReportedIp\Honeypot\Trap;
 
 use ReportedIp\Honeypot\Core\Request;
 use ReportedIp\Honeypot\Core\Response;
+use ReportedIp\Honeypot\Core\SiteSeed;
 use ReportedIp\Honeypot\Persistence\Database;
 use ReportedIp\Honeypot\Persistence\PayloadCapture;
 use ReportedIp\Honeypot\Profile\CmsProfile;
@@ -52,10 +53,10 @@ final class WebshellTrap implements TrapInterface, DatabaseAwareInterface
         // A bare, generic shell-auth prompt. Convincing enough that automated
         // shell-checkers register a "live" endpoint, but functionally inert.
         $response->setBody(
-            "<!DOCTYPE html><html><head><title>.</title></head><body>"
+            "<!DOCTYPE html><html><head><title>" . SiteSeed::pick('shell-title', ['.', '', '403', '404 Not Found', 'Login', '-', 'x']) . "</title></head><body>"
             . "<form method=\"post\">"
-            . "<input type=\"password\" name=\"pass\" autofocus>"
-            . "<input type=\"submit\" value=\"&gt;\">"
+            . "<input type=\"password\" name=\"" . SiteSeed::pick('shell-field', ['pass', 'p', 'pwd', 'key', 'password', 'a']) . "\" autofocus>"
+            . "<input type=\"submit\" value=\"" . SiteSeed::pick('shell-button', ['&gt;', '&gt;&gt;', 'Go', 'OK', 'Login', 'Submit']) . "\">"
             . "</form></body></html>"
         );
 

@@ -9,6 +9,7 @@ use ReportedIp\Honeypot\Content\ContentUrlGenerator;
 use ReportedIp\Honeypot\Content\WordPressDefaults;
 use ReportedIp\Honeypot\Core\Request;
 use ReportedIp\Honeypot\Core\Response;
+use ReportedIp\Honeypot\Core\SiteSeed;
 
 /**
  * Abstract base class for CMS profiles.
@@ -18,6 +19,26 @@ use ReportedIp\Honeypot\Core\Response;
  */
 abstract class CmsProfile
 {
+    /** Parts of the default company name; each installation combines its own. */
+    private const COMPANY_NAMES = [
+        'en' => [
+            ['Ashbrook', 'Brackwell', 'Calderfield', 'Denholt', 'Elmridge', 'Fairlow', 'Glenmarsh', 'Harrowby', 'Ivyhurst', 'Kelmside', 'Larkfield',
+                'Millbrook', 'Netherby', 'Oakhurst', 'Penbridge', 'Ravensby', 'Selbrook', 'Thornleigh', 'Underwood', 'Westmere', 'Yarrowdale'],
+            ['Consulting', 'Services', 'Partners', 'Studio', 'Workshop', 'Solutions', 'Group', 'Office', 'Projects', 'Team'],
+        ],
+        'de' => [
+            ['Ahornhof', 'Birkental', 'Dornfeld', 'Eichgrund', 'Fichtenau', 'Grünbach', 'Hasental', 'Kirschberg', 'Lindenau', 'Moosbach', 'Neuwiesen',
+                'Obertal', 'Pappelhof', 'Rosenau', 'Steinbrück', 'Tannenried', 'Ulmenhof', 'Weidenbach', 'Wiesengrund', 'Ziegelau'],
+            ['Beratung', 'Service', 'Partner', 'Studio', 'Werkstatt', 'Planung', 'Projekte', 'Büro', 'Team', 'Dienstleistungen'],
+        ],
+    ];
+
+    /** One of these is the second account next to "admin". */
+    private const SECOND_USERS = ['editor', 'office', 'marketing', 'webteam', 'anna', 'julia', 'martin', 'michael', 'peter', 'sandra', 'sarah', 'stefan', 'thomas'];
+
+    /** Releases the emulated versions run on. */
+    private const PHP_VERSIONS = ['8.3.11', '8.3.14', '8.3.17', '8.3.20', '8.3.23', '8.4.4', '8.4.7', '8.4.10', '8.4.13'];
+
     protected string $siteUrl = '';
 
     /** @var array<string, mixed> */
@@ -93,11 +114,59 @@ abstract class CmsProfile
     }
 
     /**
-     * Site name from the configuration, or the given default.
+     * Site name from the configuration, or the invented company of this installation.
      */
-    protected function getSiteName(string $default): string
+    public function getSiteName(): string
     {
-        return (string) ($this->config['site_name'] ?? '') ?: $default;
+        [$first, $second] = self::COMPANY_NAMES[($this->config['content_language'] ?? '') === 'de' ? 'de' : 'en'];
+
+        return (string) ($this->config['site_name'] ?? '')
+            ?: SiteSeed::pick('company-first', $first) . ' ' . SiteSeed::pick('company-second', $second);
+    }
+
+    /**
+     * Short name for databases and system users, as an administrator would
+     * derive it from the site name.
+     */
+    public function getSystemName(): string
+    {
+        $word = strtok(strtolower(strtr($this->getSiteName(), ['ä' => 'ae', 'ö' => 'oe', 'ü' => 'ue', 'ß' => 'ss'])), ' ');
+        $word = substr(preg_replace('/[^a-z0-9]/', '', (string) $word) ?? '', 0, 12);
+
+        return strlen($word) > 2 ? $word : 'web' . SiteSeed::int('system-name', 10, 999);
+    }
+
+    /**
+     * Login name of the second account.
+     */
+    public function getSecondUser(): string
+    {
+        return SiteSeed::pick('second-user', self::SECOND_USERS);
+    }
+
+    /**
+     * Domain of the site for made-up host names such as git.DOMAIN. A site that
+     * is called by its IP address uses an internal name.
+     */
+    public function getDomain(): string
+    {
+        $host = preg_replace('/^www\./', '', (string) parse_url($this->siteUrl, PHP_URL_HOST)) ?? '';
+
+        return preg_match('/^(?:[a-z0-9-]+\.)+[a-z][a-z0-9-]*$/i', $host) === 1 ? $host : $this->getSystemName() . '.lan';
+    }
+
+    protected function getPhpVersion(): string
+    {
+        return SiteSeed::pick('php-version', self::PHP_VERSIONS);
+    }
+
+    /**
+     * Whether nginx answers the requests. It also sends error pages of its own,
+     * so nothing may claim to be Apache then.
+     */
+    public static function runsOnNginx(): bool
+    {
+        return stripos((string) ($_SERVER['SERVER_SOFTWARE'] ?? ''), 'nginx') !== false;
     }
 
     /**

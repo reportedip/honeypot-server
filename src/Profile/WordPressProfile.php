@@ -6,6 +6,7 @@ namespace ReportedIp\Honeypot\Profile;
 
 use ReportedIp\Honeypot\Core\Request;
 use ReportedIp\Honeypot\Core\Response;
+use ReportedIp\Honeypot\Core\SiteSeed;
 
 /**
  * WordPress CMS profile.
@@ -14,6 +15,13 @@ use ReportedIp\Honeypot\Core\Response;
  */
 class WordPressProfile extends CmsProfile
 {
+    private const TAGLINES = [
+        'en' => ['Personal advice and solid work', 'Planned well, done properly', 'Your contact for projects of any size', 'From the first idea to the handover',
+            'Small team, short distances', 'Reliable. Local. Personal.', 'We take care of it', 'Good work needs good questions'],
+        'de' => ['Persönliche Beratung, solide Arbeit', 'Gut geplant, sauber umgesetzt', 'Ihr Ansprechpartner für Projekte jeder Größe', 'Von der ersten Idee bis zur Übergabe',
+            'Kleines Team, kurze Wege', 'Zuverlässig. Regional. Persönlich.', 'Wir kümmern uns darum', 'Gute Arbeit beginnt mit guten Fragen'],
+    ];
+
     public function getName(): string
     {
         return 'wordpress';
@@ -29,7 +37,8 @@ class WordPressProfile extends CmsProfile
      */
     public function getDefaultHeaders(): array
     {
-        return ['Server' => 'Apache/2.4.58 (Ubuntu)'];
+        // nginx names itself and would contradict the header with its error pages
+        return self::runsOnNginx() ? [] : ['Server' => 'Apache/2.4.58 (Ubuntu)'];
     }
 
     public function applyRouteHeaders(string $trap, Request $request, Response $response): void
@@ -253,20 +262,12 @@ class WordPressProfile extends CmsProfile
         $lang = $this->config['content_language'] ?? 'en';
         $isGerman = ($lang === 'de');
 
-        $defaultName = $isGerman ? 'Meridian Digitalagentur' : 'Meridian Digital Solutions';
-        $defaultTagline = $isGerman
-            ? 'Webdesign & IT-Lösungen für wachsende Unternehmen'
-            : 'Web Design & IT Solutions for Growing Businesses';
-
-        $siteName = !empty($this->config['site_name'])
-            ? $this->config['site_name']
-            : $defaultName;
         $tagline = !empty($this->config['site_tagline'])
             ? $this->config['site_tagline']
-            : $defaultTagline;
+            : SiteSeed::pick('tagline', self::TAGLINES[$isGerman ? 'de' : 'en']);
 
         return [
-            'site_name'        => $siteName,
+            'site_name'        => $this->getSiteName(),
             'site_url'         => $this->getSiteUrl(),
             'wp_version'       => $this->getVersion(),
             'theme'            => 'twentytwentyfive',
@@ -274,6 +275,7 @@ class WordPressProfile extends CmsProfile
             'admin_email'      => 'admin@example.com',
             'language'         => $isGerman ? 'de-DE' : 'en-US',
             'content_language' => $lang,
+            'second_user'      => $this->getSecondUser(),
             'site_content'     => $this->getSiteContent(),
         ];
     }

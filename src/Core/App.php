@@ -45,6 +45,10 @@ final class App
         $this->config = $config;
         $this->db = new Database($config->get('db_path', __DIR__ . '/../../data/honeypot.sqlite'));
         $this->db->initialize();
+        SiteSeed::load(
+            dirname((string) $config->get('db_path', __DIR__ . '/../../data/honeypot.sqlite')),
+            implode('|', [$config->get('api_key'), $config->get('admin_password_hash'), $config->get('admin_path'), __DIR__])
+        );
 
         $this->profile = $this->loadProfile($config->get('cms_profile', 'wordpress'));
         $this->logger = new Logger($this->db, $config);

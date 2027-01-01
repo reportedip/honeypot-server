@@ -85,6 +85,8 @@ final class DbAdminTrap implements TrapInterface, DatabaseAwareInterface
             ? '<div class="error">' . htmlspecialchars($error, ENT_QUOTES, 'UTF-8') . '</div>'
             : '';
 
+        $token = bin2hex(random_bytes(16));
+
         return <<<HTML
         <!DOCTYPE html>
         <html lang="en" dir="ltr">
@@ -116,6 +118,8 @@ final class DbAdminTrap implements TrapInterface, DatabaseAwareInterface
         <input type="password" name="pma_password" id="input_password" value="" autocomplete="current-password">
         <label for="input_servername">Server Choice:</label>
         <input type="text" name="pma_servername" id="input_servername" value="localhost">
+        <input type="hidden" name="server" value="1">
+        <input type="hidden" name="token" value="{$token}">
         <input type="submit" class="btn" value="Go">
         </form>
         <div class="footer">phpMyAdmin 5.2.1</div>
@@ -130,6 +134,8 @@ final class DbAdminTrap implements TrapInterface, DatabaseAwareInterface
         $errorHtml = $error !== ''
             ? '<div class="error">' . htmlspecialchars($error, ENT_QUOTES, 'UTF-8') . '</div>'
             : '';
+
+        $token = random_int(100000, 999999) . ':' . random_int(100000, 999999);
 
         return <<<HTML
         <!DOCTYPE html>
@@ -161,7 +167,7 @@ final class DbAdminTrap implements TrapInterface, DatabaseAwareInterface
         <tr><th>Password<td><input type="password" name="auth[password]" autocomplete="current-password">
         <tr><th>Database<td><input name="auth[db]" value="">
         </table>
-        <p><input type="submit" value="Login">
+        <p><input type="hidden" name="token" value="{$token}"><input type="submit" value="Login">
         </form>
         </body>
         </html>

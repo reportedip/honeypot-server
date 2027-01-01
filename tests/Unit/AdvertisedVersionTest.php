@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace ReportedIp\Honeypot\Tests\Unit;
 
 use ReportedIp\Honeypot\Core\Response;
+use ReportedIp\Honeypot\Detection\Honeytoken;
 use ReportedIp\Honeypot\Detection\VulnerabilityCatalog;
 use ReportedIp\Honeypot\Profile\CmsProfile;
 use ReportedIp\Honeypot\Profile\CmsVersion;
@@ -98,6 +99,7 @@ final class AdvertisedVersionTest extends TestCase
         }
         foreach (array_keys(WordPressThemeRegistry::getThemes()) as $slug) {
             $this->t->assertContains('Tested up to: ' . CmsVersion::WORDPRESS, (string) WordPressThemeRegistry::generateStyleCss($slug));
+            $this->t->assertContains('Stable tag: ' . WordPressThemeRegistry::getTheme($slug)['version'], $this->vuln("/wp-content/themes/{$slug}/readme.txt")->getBody());
         }
     }
 
@@ -116,7 +118,7 @@ final class AdvertisedVersionTest extends TestCase
         $uri = '/api/index.php/v1/config/application?public=true';
         $response = $trap->handle($this->createRequest(['uri' => $uri]), new Response(), new JoomlaProfile());
         $this->t->assertEquals(200, $response->getStatusCode());
-        $this->t->assertEquals(1, preg_match('/"password":"HPt[0-9a-f]{16}"/', $response->getBody()));
+        $this->t->assertEquals(1, preg_match('/"password":"' . Honeytoken::marker() . '[0-9a-f]{16}"/', $response->getBody()));
     }
 
     private function vuln(string $uri): Response

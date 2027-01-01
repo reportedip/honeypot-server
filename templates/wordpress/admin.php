@@ -8,6 +8,7 @@
  * $die_message (HTML, shown instead of the screen)
  */
 
+use ReportedIp\Honeypot\Core\SiteSeed;
 use ReportedIp\Honeypot\Trap\Data\WordPressPluginRegistry;
 
 require __DIR__ . '/parts/setup.php';
@@ -23,16 +24,16 @@ $nonce = static fn (): string => substr(bin2hex(random_bytes(5)), 0, 10);
 
 // slug => [label, icon path in a 20x20 box, submenu]
 $menu = [
-    'index.php' => ['Dashboard', 'M10 3a8 8 0 0 0-7 12h14a8 8 0 0 0-7-12zm0 9a2 2 0 0 1-1-3l4-3-2 4a2 2 0 0 1-1 2z', ['index.php' => 'Home', 'update-core.php' => 'Updates']],
-    'edit.php' => ['Posts', 'M11 2l7 7-2 1-3 3-1 4-4-4-5 4 4-5-4-4 4-1 3-3z', ['edit.php' => 'All Posts', 'post-new.php' => 'Add Post', 'edit-tags.php?taxonomy=category' => 'Categories', 'edit-tags.php?taxonomy=post_tag' => 'Tags']],
-    'upload.php' => ['Media', 'M3 3h9v9H3zM13 8h4v9H8v-4h5z', ['upload.php' => 'Library', 'media-new.php' => 'Add Media File']],
-    'edit.php?post_type=page' => ['Pages', 'M6 2h10v13H6zM3 5h2v11h9v2H3z', ['edit.php?post_type=page' => 'All Pages', 'post-new.php?post_type=page' => 'Add Page']],
-    'edit-comments.php' => ['Comments', 'M3 3h14v10h-7l-5 4v-4H3z', []],
-    'themes.php' => ['Appearance', 'M17 2l1 1-7 9-3-3zM7 10l3 3c-1 4-5 5-8 4 2-1 2-6 5-7z', ['themes.php' => 'Themes', 'site-editor.php' => 'Editor']],
-    'plugins.php' => ['Plugins', 'M12 2l1 1-3 3 4 4 3-3 1 1-3 3c0 4-4 6-7 4l-4 3-2-2 3-4c-2-3 0-7 4-7z', ['plugins.php' => 'Installed Plugins', 'plugin-install.php' => 'Add Plugin']],
-    'users.php' => ['Users', 'M10 2a4 4 0 0 1 0 8 4 4 0 0 1 0-8zM3 18c0-9 14-9 14 0z', ['users.php' => 'All Users', 'user-new.php' => 'Add User', 'profile.php' => 'Profile']],
-    'tools.php' => ['Tools', 'M16 3l-3 3 1 1 3-3c2 4-2 7-5 6l-7 8-3-3 8-7c-1-4 3-6 6-5z', ['tools.php' => 'Available Tools', 'import.php' => 'Import', 'export.php' => 'Export', 'site-health.php' => 'Site Health']],
-    'options-general.php' => ['Settings', 'M3 3h14v14H3zm3 2v4H5v2h3V9H7V5zm6 0v1h-1v2h4V6h-1V5zM6 12v3h1v-3zm6-3v6h1V9z', ['options-general.php' => 'General', 'options-writing.php' => 'Writing', 'options-reading.php' => 'Reading', 'options-permalink.php' => 'Permalinks', 'options-privacy.php' => 'Privacy']],
+    'index.php' => ['Dashboard', 'M10 3a8 8 0 0 0-7 12h14a8 8 0 0 0-7-12zm0 9a2 2 0 0 1-1-3l4-3-2 4a2 2 0 0 1-1 2z', ['index.php' => $t('Home', 'Startseite'), 'update-core.php' => $t('Updates', 'Aktualisierungen')]],
+    'edit.php' => [$t('Posts', 'Beiträge'), 'M11 2l7 7-2 1-3 3-1 4-4-4-5 4 4-5-4-4 4-1 3-3z', ['edit.php' => $t('All Posts', 'Alle Beiträge'), 'post-new.php' => $t('Add Post', 'Beitrag hinzufügen'), 'edit-tags.php?taxonomy=category' => $t('Categories', 'Kategorien'), 'edit-tags.php?taxonomy=post_tag' => $t('Tags', 'Schlagwörter')]],
+    'upload.php' => [$t('Media', 'Medien'), 'M3 3h9v9H3zM13 8h4v9H8v-4h5z', ['upload.php' => $t('Library', 'Medienübersicht'), 'media-new.php' => $t('Add Media File', 'Mediendatei hinzufügen')]],
+    'edit.php?post_type=page' => [$t('Pages', 'Seiten'), 'M6 2h10v13H6zM3 5h2v11h9v2H3z', ['edit.php?post_type=page' => $t('All Pages', 'Alle Seiten'), 'post-new.php?post_type=page' => $t('Add Page', 'Seite hinzufügen')]],
+    'edit-comments.php' => [$t('Comments', 'Kommentare'), 'M3 3h14v10h-7l-5 4v-4H3z', []],
+    'themes.php' => [$t('Appearance', 'Design'), 'M17 2l1 1-7 9-3-3zM7 10l3 3c-1 4-5 5-8 4 2-1 2-6 5-7z', ['themes.php' => 'Themes', 'site-editor.php' => 'Editor']],
+    'plugins.php' => ['Plugins', 'M12 2l1 1-3 3 4 4 3-3 1 1-3 3c0 4-4 6-7 4l-4 3-2-2 3-4c-2-3 0-7 4-7z', ['plugins.php' => $t('Installed Plugins', 'Installierte Plugins'), 'plugin-install.php' => $t('Add Plugin', 'Plugin hinzufügen')]],
+    'users.php' => [$t('Users', 'Benutzer'), 'M10 2a4 4 0 0 1 0 8 4 4 0 0 1 0-8zM3 18c0-9 14-9 14 0z', ['users.php' => $t('All Users', 'Alle Benutzer'), 'user-new.php' => $t('Add User', 'Benutzer hinzufügen'), 'profile.php' => $t('Profile', 'Profil')]],
+    'tools.php' => [$t('Tools', 'Werkzeuge'), 'M16 3l-3 3 1 1 3-3c2 4-2 7-5 6l-7 8-3-3 8-7c-1-4 3-6 6-5z', ['tools.php' => $t('Available Tools', 'Verfügbare Werkzeuge'), 'import.php' => $t('Import', 'Daten importieren'), 'export.php' => $t('Export', 'Daten exportieren'), 'site-health.php' => $t('Site Health', 'Website-Zustand')]],
+    'options-general.php' => [$t('Settings', 'Einstellungen'), 'M3 3h14v14H3zm3 2v4H5v2h3V9H7V5zm6 0v1h-1v2h4V6h-1V5zM6 12v3h1v-3zm6-3v6h1V9z', ['options-general.php' => $t('General', 'Allgemein'), 'options-writing.php' => $t('Writing', 'Schreiben'), 'options-reading.php' => $t('Reading', 'Lesen'), 'options-permalink.php' => 'Permalinks', 'options-privacy.php' => $t('Privacy', 'Datenschutz')]],
 ];
 
 $currentItem = $screen . ($screen === 'edit.php' && $postType === 'page' ? '?post_type=page' : '');
@@ -47,31 +48,34 @@ foreach ($menu as $slug => [, , $submenu]) {
     }
 }
 
-// The registry answers for more plugins than one site would have installed.
-$plugins = array_slice(WordPressPluginRegistry::getPlugins(), 0, 14, true);
+// The registry answers for more plugins than one site would have installed. The
+// contact page needs Contact Form 7, the rest is the choice of this site.
+$plugins = WordPressPluginRegistry::getPlugins();
+$installed = array_slice(SiteSeed::shuffle('plugins', array_keys($plugins)), 0, SiteSeed::int('plugin-count', 7, 15));
+$plugins = array_intersect_key($plugins, array_flip(['contact-form-7', ...$installed]));
 uasort($plugins, static fn (array $a, array $b): int => strnatcasecmp($a['name'], $b['name']));
 $listed = $postType === 'page' ? $pages : $posts;
 $comments = in_array('hello-world', array_column($posts, 'slug'), true) ? 1 : 0;
 $title = match (true) {
-    !empty($die_message)             => 'WordPress &rsaquo; Error',
-    $upload !== null                 => 'Install ' . ucfirst($upload) . 's',
+    !empty($die_message)             => $t('WordPress &rsaquo; Error', 'WordPress &rsaquo; Fehler'),
+    $upload !== null                 => $t('Install ' . ucfirst($upload) . 's', ucfirst($upload) . 's installieren'),
     $screen === 'index.php'          => 'Dashboard',
-    $screen === 'edit.php'           => $postType === 'page' ? 'Pages' : 'Posts',
+    $screen === 'edit.php'           => $postType === 'page' ? $t('Pages', 'Seiten') : $t('Posts', 'Beiträge'),
     $screen === 'plugins.php'        => 'Plugins',
-    $screen === 'users.php'          => 'Users',
-    $screen === 'plugin-install.php' => 'Add Plugins',
-    default                          => 'Add Themes',
+    $screen === 'users.php'          => $t('Users', 'Benutzer'),
+    $screen === 'plugin-install.php' => $t('Add Plugins', 'Plugins hinzufügen'),
+    default                          => $t('Add Themes', 'Themes hinzufügen'),
 };
 
 if (!empty($die_message)) {
     ?>
 <!DOCTYPE html>
-<html lang="en-US">
+<html lang="<?php echo $t('en-US', 'de-DE'); ?>">
 <head>
 	<meta http-equiv="Content-Type" content="text/html; charset=utf-8" />
 	<meta name="viewport" content="width=device-width, initial-scale=1" />
 	<meta name='robots' content='max-image-preview:large, noindex, follow' />
-	<title>WordPress &rsaquo; Error</title>
+	<title><?php echo $title; ?></title>
 	<style>
 		html{background:#f0f0f1}body{background:#fff;border:1px solid #c3c4c7;box-shadow:0 1px 1px rgba(0,0,0,.04);color:#3c434a;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Oxygen-Sans,Ubuntu,Cantarell,"Helvetica Neue",sans-serif;margin:2em auto;max-width:700px;padding:1em 2em}#error-page{margin-top:50px}#error-page p{font-size:14px;line-height:1.5;margin:25px 0 20px}
 	</style>
@@ -87,11 +91,11 @@ $icon = static fn (string $path): string => '<svg class="wp-menu-image" width="2
 $box = static function (string $id, string $heading, string $body): string {
     return '<div id="' . $id . '" class="postbox" role="region" aria-label="' . $heading . '"><div class="postbox-header"><h2 class="hndle" id="' . $id . '-title">' . $heading . '</h2></div><div class="inside">' . $body . '</div></div>';
 };
-$count = static fn (int $number, string $noun): string => $number . ' ' . $noun . ($number === 1 ? '' : 's');
+$count = static fn (int $number, string $one, string $many): string => $number . ' ' . ($number === 1 ? $one : $many);
 ?>
 <!DOCTYPE html>
 <html class="wp-toolbar"
-	lang="en-US">
+	lang="<?php echo $t('en-US', 'de-DE'); ?>">
 <head>
 <meta http-equiv="Content-Type" content="text/html; charset=UTF-8" />
 <title><?php echo $title; ?> &lsaquo; <?php echo $siteName; ?> &#8212; WordPress</title>
@@ -113,16 +117,16 @@ a{color:#3858e9}a:hover{color:#183ad6}a:focus-visible,button:focus-visible,input
 </style>
 <link id="wp-admin-canonical" rel="canonical" href="<?php echo $admin, $screen === 'index.php' ? '' : $e($screen); ?>" />
 <meta name="viewport" content="width=device-width,initial-scale=1.0"></head>
-<body class="wp-admin wp-core-ui no-js <?php echo str_replace('.', '-', $e($screen)); ?> auto-fold admin-bar branch-<?php echo implode('-', array_slice(explode('.', $version), 0, 2)); ?> version-<?php echo str_replace('.', '-', $version); ?> admin-color-modern locale-en-us no-customize-support svg wp-theme-twentytwentyfive">
+<body class="wp-admin wp-core-ui no-js <?php echo str_replace('.', '-', $e($screen)); ?> auto-fold admin-bar branch-<?php echo implode('-', array_slice(explode('.', $version), 0, 2)); ?> version-<?php echo str_replace('.', '-', $version); ?> admin-color-modern <?php echo $t('locale-en-us', 'locale-de-de'); ?> no-customize-support svg wp-theme-twentytwentyfive">
 <div id="wpwrap">
 <div id="wpadminbar" class="nojq">
-	<a href="#wpbody-content" class="screen-reader-shortcut">Skip to main content</a>
-	<nav class="quicklinks" id="wp-toolbar" aria-label="Toolbar">
-		<ul id="wp-admin-bar-root-default" class="ab-top-menu"><li id="wp-admin-bar-menu-toggle"><a class="ab-item" href="#adminmenumain"><svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path fill="currentColor" d="M3 4h14v2H3zm0 5h14v2H3zm0 5h14v2H3z"/></svg><span class="screen-reader-text">Menu</span></a></li><li id="wp-admin-bar-wp-logo"><a class="ab-item" href="<?php echo $admin; ?>about.php"><svg width="20" height="20" viewBox="0 0 120 120" aria-hidden="true"><path fill="currentColor" d="<?php echo require __DIR__ . '/parts/logo.php'; ?>"/></svg><span class="screen-reader-text">About WordPress</span></a></li><li id="wp-admin-bar-site-name"><a class="ab-item" href="<?php echo $base; ?>/"><?php echo $siteName; ?></a></li><li id="wp-admin-bar-comments"><a class="ab-item" href="<?php echo $admin; ?>edit-comments.php"><?php echo $icon('M3 3h14v10h-7l-5 4v-4H3z'); ?>0<span class="screen-reader-text"> Comments in moderation</span></a></li><li id="wp-admin-bar-new-content"><a class="ab-item" href="<?php echo $admin; ?>post-new.php"><?php echo $icon('M9 3h2v6h6v2h-6v6H9v-6H3V9h6z'); ?>New</a></li></ul>
+	<a href="#wpbody-content" class="screen-reader-shortcut"><?php echo $t('Skip to main content', 'Zum Hauptinhalt springen'); ?></a>
+	<nav class="quicklinks" id="wp-toolbar" aria-label="<?php echo $t('Toolbar', 'Werkzeugleiste'); ?>">
+		<ul id="wp-admin-bar-root-default" class="ab-top-menu"><li id="wp-admin-bar-menu-toggle"><a class="ab-item" href="#adminmenumain"><svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path fill="currentColor" d="M3 4h14v2H3zm0 5h14v2H3zm0 5h14v2H3z"/></svg><span class="screen-reader-text"><?php echo $t('Menu', 'Menü'); ?></span></a></li><li id="wp-admin-bar-wp-logo"><a class="ab-item" href="<?php echo $admin; ?>about.php"><svg width="20" height="20" viewBox="0 0 120 120" aria-hidden="true"><path fill="currentColor" d="<?php echo require __DIR__ . '/parts/logo.php'; ?>"/></svg><span class="screen-reader-text"><?php echo $t('About WordPress', 'Über WordPress'); ?></span></a></li><li id="wp-admin-bar-site-name"><a class="ab-item" href="<?php echo $base; ?>/"><?php echo $siteName; ?></a></li><li id="wp-admin-bar-comments"><a class="ab-item" href="<?php echo $admin; ?>edit-comments.php"><?php echo $icon('M3 3h14v10h-7l-5 4v-4H3z'); ?>0<span class="screen-reader-text"><?php echo $t(' Comments in moderation', ' Kommentare in Moderation'); ?></span></a></li><li id="wp-admin-bar-new-content"><a class="ab-item" href="<?php echo $admin; ?>post-new.php"><?php echo $icon('M9 3h2v6h6v2h-6v6H9v-6H3V9h6z'); ?><?php echo $t('New', 'Neu'); ?></a></li></ul>
 	</nav>
-	<ul id="wp-admin-bar-top-secondary" class="ab-top-secondary ab-top-menu"><li id="wp-admin-bar-my-account"><a class="ab-item" href="<?php echo $admin; ?>profile.php">Howdy, <span class="display-name">admin</span></a></li></ul>
+	<ul id="wp-admin-bar-top-secondary" class="ab-top-secondary ab-top-menu"><li id="wp-admin-bar-my-account"><a class="ab-item" href="<?php echo $admin; ?>profile.php"><?php echo $t('Howdy,', 'Willkommen,'); ?> <span class="display-name">admin</span></a></li></ul>
 </div>
-<div id="adminmenumain" role="navigation" aria-label="Main menu">
+<div id="adminmenumain" role="navigation" aria-label="<?php echo $t('Main menu', 'Hauptmenü'); ?>">
 <ul id="adminmenu">
 <?php foreach ($menu as $slug => [$label, $path, $submenu]): ?>
 	<li class="<?php echo $slug === $currentMenu ? 'wp-has-current-submenu wp-menu-open' : 'wp-not-current-submenu'; ?> menu-top" id="menu-<?php echo preg_replace('/\W+/', '-', $slug); ?>">
@@ -138,21 +142,21 @@ a{color:#3858e9}a:hover{color:#183ad6}a:focus-visible,button:focus-visible,input
 <div id="wpbody" role="main">
 <div id="wpbody-content" class="wrap" tabindex="-1">
 <?php if ($upload !== null): ?>
-<h1>Installing <?php echo $upload; ?> from uploaded file</h1>
-<p>Unpacking the package&#8230;</p>
-<p>Installing the <?php echo $upload; ?>&#8230;</p>
-<p>The package could not be installed. <strong>Incompatible Archive.</strong></p>
+<h1><?php echo $t("Installing {$upload} from uploaded file", ucfirst($upload) . ' aus hochgeladener Datei installieren'); ?></h1>
+<p><?php echo $t('Unpacking the package&#8230;', 'Das Paket wird entpackt&#160;&#8230;'); ?></p>
+<p><?php echo $t("Installing the {$upload}&#8230;", 'Das ' . ucfirst($upload) . ' wird installiert&#160;&#8230;'); ?></p>
+<p><?php echo $t('The package could not be installed. <strong>Incompatible Archive.</strong>', 'Das Paket konnte nicht installiert werden. <strong>Inkompatibles Archiv.</strong>'); ?></p>
 <p>PCLZIP_ERR_BAD_FORMAT (-10) : Unable to find End of Central Dir Record signature</p>
-<p>Installation failed.</p>
-<p><a href="<?php echo $admin, $upload; ?>-install.php">Go to <?php echo ucfirst($upload); ?> Installer</a></p>
+<p><?php echo $t('Installation failed.', 'Installation fehlgeschlagen.'); ?></p>
+<p><a href="<?php echo $admin, $upload; ?>-install.php"><?php echo $t('Go to ' . ucfirst($upload) . ' Installer', 'Zum ' . ucfirst($upload) . '-Installer'); ?></a></p>
 <?php elseif ($screen === 'index.php'): ?>
 <h1>Dashboard</h1>
 <div id="welcome-panel" class="welcome-panel">
-	<div class="welcome-panel-header-wrap"><h2>Welcome to WordPress!</h2><p><a href="<?php echo $admin; ?>about.php">Learn more about the <?php echo $version; ?> version.</a></p></div>
+	<div class="welcome-panel-header-wrap"><h2><?php echo $t('Welcome to WordPress!', 'Willkommen bei WordPress!'); ?></h2><p><a href="<?php echo $admin; ?>about.php"><?php echo $t("Learn more about the {$version} version.", "Erfahre mehr über die Version {$version}."); ?></a></p></div>
 	<div class="welcome-panel-column-container">
-		<div class="welcome-panel-column"><h3>Author rich content with blocks and patterns</h3><p>Block patterns are pre-configured block layouts. Use them to get inspired or create new pages in a flash.</p><a href="<?php echo $admin; ?>post-new.php?post_type=page">Add a new page</a></div>
-		<div class="welcome-panel-column"><h3>Customize your entire site with block themes</h3><p>Design everything on your site &#8212; from the header down to the footer, all using blocks and patterns.</p><a href="<?php echo $admin; ?>site-editor.php">Open site editor</a></div>
-		<div class="welcome-panel-column"><h3>Switch up your site&#8217;s look &amp; feel with Styles</h3><p>Tweak your site, or give it a whole new look! Get creative &#8212; how about a new color palette or font?</p><a href="<?php echo $admin; ?>site-editor.php?p=%2Fstyles">Edit styles</a></div>
+		<div class="welcome-panel-column"><h3><?php echo $t('Author rich content with blocks and patterns', 'Umfangreiche Inhalte mit Blöcken und Vorlagen erstellen'); ?></h3><p><?php echo $t('Block patterns are pre-configured block layouts. Use them to get inspired or create new pages in a flash.', 'Block-Vorlagen sind vorkonfigurierte Block-Layouts. Lass dich davon inspirieren oder erstelle im Handumdrehen neue Seiten.'); ?></p><a href="<?php echo $admin; ?>post-new.php?post_type=page"><?php echo $t('Add a new page', 'Neue Seite hinzufügen'); ?></a></div>
+		<div class="welcome-panel-column"><h3><?php echo $t('Customize your entire site with block themes', 'Gestalte deine gesamte Website mit Block-Themes'); ?></h3><p><?php echo $t('Design everything on your site &#8212; from the header down to the footer, all using blocks and patterns.', 'Gestalte alles auf deiner Website, vom Header bis zum Footer, mit Blöcken und Vorlagen.'); ?></p><a href="<?php echo $admin; ?>site-editor.php"><?php echo $t('Open site editor', 'Website-Editor öffnen'); ?></a></div>
+		<div class="welcome-panel-column"><h3><?php echo $t('Switch up your site&#8217;s look &amp; feel with Styles', 'Ändere das Aussehen deiner Website mit Stilen'); ?></h3><p><?php echo $t('Tweak your site, or give it a whole new look! Get creative &#8212; how about a new color palette or font?', 'Passe deine Website an oder gib ihr ein völlig neues Aussehen! Wie wäre es mit einer neuen Farbpalette oder Schriftart?'); ?></p><a href="<?php echo $admin; ?>site-editor.php?p=%2Fstyles"><?php echo $t('Edit styles', 'Stile bearbeiten'); ?></a></div>
 	</div>
 </div>
 <div id="dashboard-widgets" class="metabox-holder">
@@ -160,71 +164,71 @@ a{color:#3858e9}a:hover{color:#183ad6}a:focus-visible,button:focus-visible,input
 <?php
     $recent = '';
     foreach (array_slice($posts, 0, 5) as $item) {
-        $recent .= '<li><span>' . date('M jS Y, g:i a', strtotime($item['published_date']) ?: 0) . '</span> <a href="' . $admin . 'post.php?post=' . (int) $item['id'] . '&amp;action=edit">' . $e($item['title']) . '</a></li>';
+        $recent .= '<li><span>' . date($t('M jS Y, g:i a', 'd.m.Y, H:i'), strtotime($item['published_date']) ?: 0) . '</span> <a href="' . $admin . 'post.php?post=' . (int) $item['id'] . '&amp;action=edit">' . $e($item['title']) . '</a></li>';
     }
-    echo $box('dashboard_site_health', 'Site Health Status', '<p>Site health checks will automatically run periodically to gather information about your site. You can also <a href="' . $admin . 'site-health.php">visit the Site Health screen</a> to gather information about your site now.</p>'),
-        $box('dashboard_right_now', 'At a Glance', '<ul><li class="post-count"><a href="' . $admin . 'edit.php?post_type=post">' . $count(count($posts), 'Published post') . '</a></li><li class="page-count"><a href="' . $admin . 'edit.php?post_type=page">' . $count(count($pages), 'Published page') . '</a></li><li class="comment-count"><a href="' . $admin . 'edit-comments.php">' . $count($comments, 'Comment') . '</a></li></ul><p id="wp-version-message"><span id="wp-version">WordPress ' . $version . ' running <a href="' . $admin . 'themes.php">Twenty Twenty-Five</a> theme.</span></p>'),
-        $box('dashboard_activity', 'Activity', '<div id="activity-widget"><div id="published-posts" class="activity-block"><h3>Recently Published</h3><ul>' . $recent . '</ul></div></div>');
+    echo $box('dashboard_site_health', $t('Site Health Status', 'Zustand der Website'), '<p>' . $t('Site health checks will automatically run periodically to gather information about your site. You can also <a href="site-health.php">visit the Site Health screen</a> to gather information about your site now.', 'Die Prüfung des Website-Zustands läuft regelmäßig automatisch, um Informationen über deine Website zu sammeln. Du kannst auch <a href="site-health.php">den Website-Zustand aufrufen</a>, um jetzt Informationen zu erhalten.') . '</p>'),
+        $box('dashboard_right_now', $t('At a Glance', 'Auf einen Blick'), '<ul><li class="post-count"><a href="' . $admin . 'edit.php?post_type=post">' . $count(count($posts), $t('Published post', 'veröffentlichter Beitrag'), $t('Published posts', 'veröffentlichte Beiträge')) . '</a></li><li class="page-count"><a href="' . $admin . 'edit.php?post_type=page">' . $count(count($pages), $t('Published page', 'veröffentlichte Seite'), $t('Published pages', 'veröffentlichte Seiten')) . '</a></li><li class="comment-count"><a href="' . $admin . 'edit-comments.php">' . $count($comments, $t('Comment', 'Kommentar'), $t('Comments', 'Kommentare')) . '</a></li></ul><p id="wp-version-message"><span id="wp-version">' . $t("WordPress {$version} running <a href=\"themes.php\">Twenty Twenty-Five</a> theme.", "WordPress {$version} mit dem Theme <a href=\"themes.php\">Twenty Twenty-Five</a>.") . '</span></p>'),
+        $box('dashboard_activity', $t('Activity', 'Aktivität'), '<div id="activity-widget"><div id="published-posts" class="activity-block"><h3>' . $t('Recently Published', 'Kürzlich veröffentlicht') . '</h3><ul>' . $recent . '</ul></div></div>');
 ?>
 </div>
 <div id="postbox-container-2" class="postbox-container">
 <?php
-    echo $box('dashboard_quick_press', 'Quick Draft', '<form name="post" action="' . $admin . 'post.php" method="post" id="quick-press" class="initial-form"><div class="input-text-wrap" id="title-wrap"><label for="title">Title</label><input type="text" name="post_title" id="title" autocomplete="off" /></div><div class="input-text-wrap" id="description-wrap"><label for="content">Content</label><textarea name="content" id="content" placeholder="What&#8217;s on your mind?" rows="3" cols="15" autocomplete="off"></textarea></div><p class="submit"><input type="hidden" name="action" id="quickpost-action" value="post-quickdraft-save" /><input type="hidden" name="post_type" value="post" /><input type="hidden" name="_wpnonce" value="' . $nonce() . '" /><input type="submit" name="save" id="save-post" class="button button-primary" value="Save Draft" /></p></form>'),
-        $box('dashboard_primary', 'WordPress Events and News', '<p class="community-events-footer"><a href="https://make.wordpress.org/community/meetups-landing-page">Meetups</a> | <a href="https://central.wordcamp.org/schedule/">WordCamps</a> | <a href="https://wordpress.org/news/">News</a></p>');
+    echo $box('dashboard_quick_press', $t('Quick Draft', 'Schneller Entwurf'), '<form name="post" action="' . $admin . 'post.php" method="post" id="quick-press" class="initial-form"><div class="input-text-wrap" id="title-wrap"><label for="title">' . $t('Title', 'Titel') . '</label><input type="text" name="post_title" id="title" autocomplete="off" /></div><div class="input-text-wrap" id="description-wrap"><label for="content">' . $t('Content', 'Inhalt') . '</label><textarea name="content" id="content" placeholder="' . $t('What&#8217;s on your mind?', 'Was beschäftigt dich?') . '" rows="3" cols="15" autocomplete="off"></textarea></div><p class="submit"><input type="hidden" name="action" id="quickpost-action" value="post-quickdraft-save" /><input type="hidden" name="post_type" value="post" /><input type="hidden" name="_wpnonce" value="' . $nonce() . '" /><input type="submit" name="save" id="save-post" class="button button-primary" value="' . $t('Save Draft', 'Speichern') . '" /></p></form>'),
+        $box('dashboard_primary', $t('WordPress Events and News', 'WordPress-Veranstaltungen und Neuigkeiten'), '<p class="community-events-footer"><a href="https://make.wordpress.org/community/meetups-landing-page">Meetups</a> | <a href="https://central.wordcamp.org/schedule/">WordCamps</a> | <a href="https://wordpress.org/news/">' . $t('News', 'Neuigkeiten') . '</a></p>');
 ?>
 </div>
 </div>
 <?php elseif ($screen === 'edit.php'): ?>
 <h1 class="wp-heading-inline"><?php echo $title; ?></h1>
-<a href="<?php echo $admin, 'post-new.php', $postType === 'page' ? '?post_type=page' : ''; ?>" class="page-title-action button">Add <?php echo ucfirst($postType); ?></a>
-<ul class="subsubsub"><li class="all"><a href="<?php echo $admin; ?>edit.php?post_type=<?php echo $postType; ?>" class="current" aria-current="page">All <span class="count">(<?php echo count($listed); ?>)</span></a></li></ul>
+<a href="<?php echo $admin, 'post-new.php', $postType === 'page' ? '?post_type=page' : ''; ?>" class="page-title-action button"><?php echo $postType === 'page' ? $t('Add Page', 'Seite hinzufügen') : $t('Add Post', 'Beitrag hinzufügen'); ?></a>
+<ul class="subsubsub"><li class="all"><a href="<?php echo $admin; ?>edit.php?post_type=<?php echo $postType; ?>" class="current" aria-current="page"><?php echo $t('All', 'Alle'); ?> <span class="count">(<?php echo count($listed); ?>)</span></a></li></ul>
 <div class="table-scroll"><table class="wp-list-table widefat fixed striped table-view-list">
-	<thead><tr><th scope="col">Title</th><th scope="col">Author</th><th scope="col">Date</th></tr></thead>
+	<thead><tr><th scope="col"><?php echo $t('Title', 'Titel'); ?></th><th scope="col"><?php echo $t('Author', 'Autor'); ?></th><th scope="col"><?php echo $t('Date', 'Datum'); ?></th></tr></thead>
 	<tbody id="the-list">
 <?php foreach ($listed as $item): ?>
-	<tr id="post-<?php echo (int) $item['id']; ?>"><td class="title column-title"><a class="row-title" href="<?php echo $admin; ?>post.php?post=<?php echo (int) $item['id']; ?>&amp;action=edit"><?php echo $e($item['title']); ?></a></td><td class="author column-author"><?php echo $e($item['author']); ?></td><td class="date column-date">Published<br /><?php echo date('Y/m/d \a\t g:i a', strtotime($item['published_date']) ?: 0); ?></td></tr>
+	<tr id="post-<?php echo (int) $item['id']; ?>"><td class="title column-title"><a class="row-title" href="<?php echo $admin; ?>post.php?post=<?php echo (int) $item['id']; ?>&amp;action=edit"><?php echo $e($item['title']); ?></a></td><td class="author column-author"><?php echo $e($item['author']); ?></td><td class="date column-date"><?php echo $t('Published', 'Veröffentlicht'); ?><br /><?php echo date($t('Y/m/d \a\t g:i a', 'd.m.Y \u\m H:i \U\h\r'), strtotime($item['published_date']) ?: 0); ?></td></tr>
 <?php endforeach; ?>
 	</tbody>
 </table></div>
 <?php elseif ($screen === 'plugins.php'): ?>
 <h1 class="wp-heading-inline">Plugins</h1>
-<a href="<?php echo $admin; ?>plugin-install.php" class="page-title-action button">Add Plugin</a>
-<ul class="subsubsub"><li class="all"><a href="<?php echo $admin; ?>plugins.php" class="current" aria-current="page">All <span class="count">(<?php echo count($plugins); ?>)</span></a></li></ul>
+<a href="<?php echo $admin; ?>plugin-install.php" class="page-title-action button"><?php echo $t('Add Plugin', 'Plugin hinzufügen'); ?></a>
+<ul class="subsubsub"><li class="all"><a href="<?php echo $admin; ?>plugins.php" class="current" aria-current="page"><?php echo $t('All', 'Alle'); ?> <span class="count">(<?php echo count($plugins); ?>)</span></a></li></ul>
 <div class="table-scroll"><table class="wp-list-table widefat plugins">
-	<thead><tr><th scope="col">Plugin</th><th scope="col">Description</th></tr></thead>
+	<thead><tr><th scope="col">Plugin</th><th scope="col"><?php echo $t('Description', 'Beschreibung'); ?></th></tr></thead>
 	<tbody id="the-list">
 <?php foreach ($plugins as $slug => $plugin): ?>
-	<tr class="active" data-slug="<?php echo $e($slug); ?>"><td class="plugin-title column-primary"><strong><?php echo $e($plugin['name']); ?></strong></td><td class="column-description desc"><?php echo $e($plugin['description']); ?><br />Version <?php echo $e($plugin['version']); ?><?php echo $plugin['author'] !== '' ? ' | By ' . $e($plugin['author']) : ''; ?></td></tr>
+	<tr class="active" data-slug="<?php echo $e($slug); ?>"><td class="plugin-title column-primary"><strong><?php echo $e($plugin['name']); ?></strong></td><td class="column-description desc"><?php echo $e($plugin['description']); ?><br />Version <?php echo $e($plugin['version']); ?><?php echo $plugin['author'] !== '' ? ' | ' . $t('By', 'Von') . ' ' . $e($plugin['author']) : ''; ?></td></tr>
 <?php endforeach; ?>
 	</tbody>
 </table></div>
 <?php elseif ($screen === 'users.php'): ?>
-<h1 class="wp-heading-inline">Users</h1>
-<a href="<?php echo $admin; ?>user-new.php" class="page-title-action button">Add User</a>
+<h1 class="wp-heading-inline"><?php echo $t('Users', 'Benutzer'); ?></h1>
+<a href="<?php echo $admin; ?>user-new.php" class="page-title-action button"><?php echo $t('Add User', 'Benutzer hinzufügen'); ?></a>
 <div class="table-scroll"><table class="wp-list-table widefat fixed striped users">
-	<thead><tr><th scope="col">Username</th><th scope="col">Role</th><th scope="col">Posts</th></tr></thead>
+	<thead><tr><th scope="col"><?php echo $t('Username', 'Benutzername'); ?></th><th scope="col"><?php echo $t('Role', 'Rolle'); ?></th><th scope="col"><?php echo $t('Posts', 'Beiträge'); ?></th></tr></thead>
 	<tbody id="the-list">
 	<tr id="user-1"><td class="username column-username"><a class="row-title" href="<?php echo $admin; ?>profile.php">admin</a></td><td>Administrator</td><td><?php echo count($posts); ?></td></tr>
-	<tr id="user-2"><td class="username column-username"><a class="row-title" href="<?php echo $admin; ?>user-edit.php?user_id=2">editor</a></td><td>Editor</td><td>0</td></tr>
+	<tr id="user-2"><td class="username column-username"><a class="row-title" href="<?php echo $admin; ?>user-edit.php?user_id=2"><?php echo $e($second_user); ?></a></td><td><?php echo $t('Editor', 'Redakteur'); ?></td><td>0</td></tr>
 	</tbody>
 </table></div>
 <?php else: ?>
 <?php $type = $screen === 'theme-install.php' ? 'theme' : 'plugin'; ?>
 <h1><?php echo $title; ?></h1>
 <div class="upload-<?php echo $type; ?> upload-plugin">
-	<p class="install-help">If you have a <?php echo $type; ?> in a .zip format, you may install or update it by uploading it here.</p>
+	<p class="install-help"><?php echo $t("If you have a {$type} in a .zip format, you may install or update it by uploading it here.", 'Wenn du ein ' . ucfirst($type) . ' im .zip-Format hast, kannst du es hier hochladen und damit installieren oder aktualisieren.'); ?></p>
 	<form method="post" enctype="multipart/form-data" class="wp-upload-form" action="<?php echo $admin; ?>update.php?action=upload-<?php echo $type; ?>">
 		<input type="hidden" name="_wpnonce" value="<?php echo $nonce(); ?>" /><input type="hidden" name="_wp_http_referer" value="/wp-admin/<?php echo $e($screen); ?>" />
-		<label class="screen-reader-text" for="<?php echo $type; ?>zip"><?php echo ucfirst($type); ?> zip file</label>
+		<label class="screen-reader-text" for="<?php echo $type; ?>zip"><?php echo ucfirst($type), $t(' zip file', '-ZIP-Datei'); ?></label>
 		<input type="file" id="<?php echo $type; ?>zip" name="<?php echo $type; ?>zip" accept=".zip" required />
-		<input type="submit" name="install-<?php echo $type; ?>-submit" id="install-<?php echo $type; ?>-submit" class="button" value="Install Now" />
+		<input type="submit" name="install-<?php echo $type; ?>-submit" id="install-<?php echo $type; ?>-submit" class="button" value="<?php echo $t('Install Now', 'Jetzt installieren'); ?>" />
 	</form>
 </div>
 <?php endif; ?>
 </div>
 </div>
 <div id="wpfooter" role="contentinfo">
-	<p id="footer-left"><span id="footer-thankyou">Thank you for creating with <a href="https://wordpress.org/">WordPress</a>.</span></p>
+	<p id="footer-left"><span id="footer-thankyou"><?php echo $t('Thank you for creating with <a href="https://wordpress.org/">WordPress</a>.', 'Danke für dein Vertrauen in <a href="https://wordpress.org/">WordPress</a>.'); ?></span></p>
 	<p id="footer-upgrade">Version <?php echo $version; ?></p>
 </div>
 </div>

@@ -39,7 +39,7 @@ final class ReportComment
         '/[\w.+%-]{1,64}(?:@|%40)[\w-]{1,63}(?:\.[\w-]{1,63}){1,8}/u' => '[email]',
         // JWT, honeytokens, AWS keys, hashes, other long random strings
         '/\beyJ[\w-]+\.[\w-]+(?:\.[\w-]*)?/' => '[redacted]',
-        '/HPt[0-9a-f]{16}|AKIA[0-9A-Z]{16}|[0-9a-f]{32,}/i' => '[redacted]',
+        '/[g-z]{3}[0-9a-f]{16}|AKIA[0-9A-Z]{16}|[0-9a-f]{32,}/i' => '[redacted]',
         '/(?<![\w+])(?=\w*[a-z])(?=\w*[A-Z])(?=\w*\d)[\w+]{32,}=*/' => '[redacted]',
     ];
 

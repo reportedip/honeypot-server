@@ -93,7 +93,7 @@ final class Router
 
         // Known webshell filenames and disguised uploads
         $basename = strtolower(basename($path));
-        if (in_array($basename, PatternLibrary::webshellFilenames(), true)
+        if (PatternLibrary::isWebshellFile($path)
             || preg_match('#/(wp-content/uploads|uploads|images|media|files|tmp)/.*\.(php\d?|phtml|phar|pht)$#i', $path)
             || preg_match('#\.(jpg|jpeg|png|gif|pdf|txt|zip)\.(php\d?|phtml|phar|pht)$#i', $basename)) {
             return 'webshell';

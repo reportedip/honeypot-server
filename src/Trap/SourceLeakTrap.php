@@ -6,6 +6,7 @@ namespace ReportedIp\Honeypot\Trap;
 
 use ReportedIp\Honeypot\Core\Request;
 use ReportedIp\Honeypot\Core\Response;
+use ReportedIp\Honeypot\Core\SiteSeed;
 use ReportedIp\Honeypot\Detection\Honeytoken;
 use ReportedIp\Honeypot\Persistence\Database;
 use ReportedIp\Honeypot\Profile\CmsProfile;
@@ -42,21 +43,22 @@ final class SourceLeakTrap implements TrapInterface, DatabaseAwareInterface
 
         $path = $request->getPath();
         $ip = $request->getIp();
+        $domain = $profile->getDomain();
 
         // .env and its common variants
         if (preg_match('#(?:^|/)\.env(\.[\w.-]+)?$#i', $path)) {
             $response->setStatusCode(200);
             $response->setContentType('text/plain; charset=UTF-8');
-            $response->setBody($this->fakeEnvFile($ip, $path));
+            $response->setBody($this->fakeEnvFile($ip, $path, $profile));
             return $response;
         }
 
         $credentials = match (true) {
             preg_match('#/\.aws/credentials$#i', $path) === 1  => $this->fakeAwsCredentials($ip, $path),
-            preg_match('#/\.git-credentials$#i', $path) === 1  => 'https://ci-deploy:' . $this->token('git_token', $ip, $path) . "@git.example.com\n",
-            preg_match('#/\.npmrc$#i', $path) === 1            => "registry=https://npm.example.com/\n//npm.example.com/:_authToken="
+            preg_match('#/\.git-credentials$#i', $path) === 1  => 'https://ci-deploy:' . $this->token('git_token', $ip, $path) . "@git.{$domain}\n",
+            preg_match('#/\.npmrc$#i', $path) === 1            => "registry=https://npm.{$domain}/\n//npm.{$domain}/:_authToken="
                 . $this->token('npm_token', $ip, $path) . "\n",
-            preg_match('#/docker-compose\.ya?ml$#i', $path) === 1 => $this->fakeComposeFile($ip, $path),
+            preg_match('#/docker-compose\.ya?ml$#i', $path) === 1 => $this->fakeComposeFile($ip, $path, $profile->getSystemName()),
             default => null,
         };
         if ($credentials !== null) {
@@ -70,7 +72,7 @@ final class SourceLeakTrap implements TrapInterface, DatabaseAwareInterface
         if (preg_match('#/\.git/config$#i', $path)) {
             $response->setStatusCode(200);
             $response->setContentType('text/plain; charset=UTF-8');
-            $response->setBody($this->fakeGitConfig($ip, $path));
+            $response->setBody($this->fakeGitConfig($ip, $path, $profile));
             return $response;
         }
 
@@ -86,7 +88,7 @@ final class SourceLeakTrap implements TrapInterface, DatabaseAwareInterface
         if (preg_match('#/\.git/logs/HEAD$#i', $path)) {
             $response->setStatusCode(200);
             $response->setContentType('text/plain; charset=UTF-8');
-            $response->setBody($this->fakeGitReflog());
+            $response->setBody($this->fakeGitReflog($profile));
             return $response;
         }
 
@@ -102,7 +104,10 @@ final class SourceLeakTrap implements TrapInterface, DatabaseAwareInterface
         if (preg_match('#/\.svn/(entries|wc\.db)$#i', $path)) {
             $response->setStatusCode(200);
             $response->setContentType('text/plain; charset=UTF-8');
-            $response->setBody("12\n\ndir\n0\nhttps://svn.example.com/repo/trunk\n");
+            // Since Subversion 1.7 "entries" holds the format only, the rest is in wc.db
+            $response->setBody(str_ends_with(strtolower($path), 'wc.db')
+                ? "SQLite format 3\0" . hex2bin('1000010100402020' . SiteSeed::hex('wc-db'))
+                : "12\n");
             return $response;
         }
 
@@ -113,8 +118,13 @@ final class SourceLeakTrap implements TrapInterface, DatabaseAwareInterface
     /**
      * Build a fake .env populated with per-IP honeytoken credentials.
      */
-    private function fakeEnvFile(string $ip, string $path): string
+    private function fakeEnvFile(string $ip, string $path, CmsProfile $profile): string
     {
+        $name = $profile->getSystemName();
+        $domain = $profile->getDomain();
+        $siteName = addcslashes($profile->getSiteName(), '"\\$');
+        $mailHost = SiteSeed::pick('mail-host', ['smtp.mailgun.org', 'smtp.eu.mailgun.org', 'smtp.sendgrid.net', 'smtp.postmarkapp.com', 'smtp-relay.brevo.com', 'in-v3.mailjet.com']);
+        $region = SiteSeed::pick('aws-region', ['eu-central-1', 'eu-west-1', 'eu-west-2', 'eu-west-3', 'eu-north-1', 'us-east-1', 'us-west-2']);
         $dbPass    = $this->token('db_password', $ip, $path);
         $appKey    = 'base64:' . $this->token('app_key', $ip, $path);
         $awsKey    = Honeytoken::asAwsKeyId($this->token('aws_key', $ip, $path));
@@ -123,19 +133,19 @@ final class SourceLeakTrap implements TrapInterface, DatabaseAwareInterface
         $jwtSecret = $this->token('jwt_secret', $ip, $path);
 
         return <<<ENV
-        APP_NAME=Laravel
+        APP_NAME="{$siteName}"
         APP_ENV=production
         APP_KEY={$appKey}
         APP_DEBUG=false
-        APP_URL=https://example.com
+        APP_URL={$profile->getSiteUrl()}
 
         LOG_CHANNEL=stack
 
         DB_CONNECTION=mysql
         DB_HOST=127.0.0.1
         DB_PORT=3306
-        DB_DATABASE=app_production
-        DB_USERNAME=app_prod
+        DB_DATABASE={$name}_production
+        DB_USERNAME={$name}_prod
         DB_PASSWORD={$dbPass}
 
         BROADCAST_DRIVER=log
@@ -149,16 +159,16 @@ final class SourceLeakTrap implements TrapInterface, DatabaseAwareInterface
         REDIS_PORT=6379
 
         MAIL_MAILER=smtp
-        MAIL_HOST=smtp.mailgun.org
+        MAIL_HOST={$mailHost}
         MAIL_PORT=587
-        MAIL_USERNAME=postmaster@example.com
+        MAIL_USERNAME=postmaster@mg.{$domain}
         MAIL_PASSWORD={$mailPass}
         MAIL_ENCRYPTION=tls
 
         AWS_ACCESS_KEY_ID={$awsKey}
         AWS_SECRET_ACCESS_KEY={$awsSecret}
-        AWS_DEFAULT_REGION=eu-central-1
-        AWS_BUCKET=app-prod-uploads
+        AWS_DEFAULT_REGION={$region}
+        AWS_BUCKET={$name}-prod-uploads
 
         JWT_SECRET={$jwtSecret}
 
@@ -171,7 +181,7 @@ final class SourceLeakTrap implements TrapInterface, DatabaseAwareInterface
             . "\naws_secret_access_key = " . $this->token('aws_secret', $ip, $path) . "\n";
     }
 
-    private function fakeComposeFile(string $ip, string $path): string
+    private function fakeComposeFile(string $ip, string $path, string $name): string
     {
         $dbPass = $this->token('db_password', $ip, $path);
 
@@ -188,8 +198,8 @@ final class SourceLeakTrap implements TrapInterface, DatabaseAwareInterface
             image: mariadb:10.11
             restart: unless-stopped
             environment:
-              MARIADB_DATABASE: app_production
-              MARIADB_USER: app_prod
+              MARIADB_DATABASE: {$name}_production
+              MARIADB_USER: {$name}_prod
               MARIADB_PASSWORD: {$dbPass}
             volumes:
               - db:/var/lib/mysql
@@ -202,7 +212,7 @@ final class SourceLeakTrap implements TrapInterface, DatabaseAwareInterface
     /**
      * Build a fake .git/config whose remote URL embeds a honeytoken.
      */
-    private function fakeGitConfig(string $ip, string $path): string
+    private function fakeGitConfig(string $ip, string $path, CmsProfile $profile): string
     {
         $token = $this->token('git_token', $ip, $path);
 
@@ -213,7 +223,7 @@ final class SourceLeakTrap implements TrapInterface, DatabaseAwareInterface
         \tbare = false
         \tlogallrefupdates = true
         [remote "origin"]
-        \turl = https://ci-deploy:{$token}@git.example.com/app/production.git
+        \turl = https://ci-deploy:{$token}@git.{$profile->getDomain()}/web/{$profile->getSystemName()}.git
         \tfetch = +refs/heads/*:refs/remotes/origin/*
         [branch "main"]
         \tremote = origin
@@ -222,21 +232,44 @@ final class SourceLeakTrap implements TrapInterface, DatabaseAwareInterface
         INI;
     }
 
-    private function fakeGitReflog(): string
+    /**
+     * A clone and a few commits. Their hashes and dates belong to this site.
+     */
+    private function fakeGitReflog(CmsProfile $profile): string
     {
-        $zero = str_repeat('0', 40);
-        $a = sha1('honeypot-commit-a');
-        $b = sha1('honeypot-commit-b');
-        $ts = '1700000000 +0000';
+        $author = SiteSeed::pick('git-author', ['deploy', 'Deploy Bot', 'ci', 'root', 'webmaster', 'gitlab-runner', 'www-data'])
+            . ' <' . SiteSeed::pick('git-user', ['deploy', 'root', 'ci', 'web']) . '@' . SiteSeed::pick('git-host', ['web', 'srv', 'vps', 'app']) . SiteSeed::int('git-host-number', 1, 40) . '>';
+        $messages = SiteSeed::shuffle('git-messages', ['production hotfix', 'update dependencies', 'fix contact form', 'adjust footer', 'new opening hours', 'bump cache version', 'remove old backup script']);
+        $time = SiteSeed::int('git-time', 1718000000, 1766000000);
 
-        return "{$zero} {$a} Deploy Bot <deploy@example.com> {$ts}\tclone: from git.example.com\n"
-            . "{$a} {$b} Deploy Bot <deploy@example.com> {$ts}\tcommit: production hotfix\n";
+        $previous = str_repeat('0', 40);
+        $log = '';
+        foreach (array_slice($messages, 0, SiteSeed::int('git-commits', 2, 6)) as $index => $message) {
+            $hash = SiteSeed::hex('git-commit-' . $index, 40);
+            $log .= "{$previous} {$hash} {$author} {$time} +0000\t"
+                . ($index === 0 ? "clone: from https://git.{$profile->getDomain()}/web/{$profile->getSystemName()}.git" : 'commit: ' . $message) . "\n";
+            $previous = $hash;
+            $time += SiteSeed::int('git-pause-' . $index, 4000, 2400000);
+        }
+
+        return $log;
     }
 
+    /**
+     * A valid index (version 2) of three files.
+     */
     private function fakeGitIndex(): string
     {
-        // "DIRC" signature + version 2 + a small fake entry count, then padding.
-        return "DIRC\x00\x00\x00\x02\x00\x00\x00\x03" . str_repeat("\x00", 60);
+        $index = 'DIRC' . pack('NN', 2, 3);
+        foreach (['.env', 'composer.json', 'index.php'] as $file) {
+            $time = SiteSeed::int('git-time', 1718000000, 1766000000);
+            $entry = pack('N10', $time, 0, $time, 0, 64769, SiteSeed::int('git-inode-' . $file, 100000, 9000000), 0100644, 33, 33, SiteSeed::int('git-size-' . $file, 300, 4000))
+                . hex2bin(SiteSeed::hex('git-blob-' . $file, 40)) . pack('n', strlen($file)) . $file;
+            // Padded with one to eight zero bytes to a multiple of eight
+            $index .= $entry . str_repeat("\0", 8 - strlen($entry) % 8);
+        }
+
+        return $index . sha1($index, true);
     }
 
     /**

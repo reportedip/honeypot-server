@@ -65,11 +65,11 @@ class LoginTrap implements TrapInterface
 
             // Occasionally "accept" the login for a known username and hand the
             // attacker a fake, inert admin session (sticky admin).
-            if ($password !== '' && $this->isAdminLogin($request, $profile) && $this->shouldGrantStickyAdmin($username)) {
+            if ($password !== '' && $this->isAdminLogin($request, $profile) && $this->shouldGrantStickyAdmin($username, $profile)) {
                 return $this->grantStickyAdmin($response, $profile, $username);
             }
 
-            $data['errors'] = $this->getErrors($username, $password);
+            $data['errors'] = $this->getErrors($username, $password, $profile);
             $data['username_value'] = $username;
         }
 
@@ -100,17 +100,17 @@ class LoginTrap implements TrapInterface
     /**
      * Decide whether this login attempt should be granted a sticky admin session.
      */
-    private function shouldGrantStickyAdmin(string $username): bool
+    private function shouldGrantStickyAdmin(string $username, CmsProfile $profile): bool
     {
         if (self::STICKY_ADMIN_CHANCE <= 0) {
             return false;
         }
-        return $this->isKnownUser($username) && random_int(1, 100) <= self::STICKY_ADMIN_CHANCE;
+        return $this->isKnownUser($username, $profile) && random_int(1, 100) <= self::STICKY_ADMIN_CHANCE;
     }
 
-    private function isKnownUser(string $username): bool
+    private function isKnownUser(string $username, CmsProfile $profile): bool
     {
-        return in_array(strtolower(trim($username)), self::KNOWN_USERNAMES, true);
+        return in_array(strtolower(trim($username)), [...self::KNOWN_USERNAMES, $profile->getSecondUser()], true);
     }
 
     /**
@@ -172,7 +172,7 @@ class LoginTrap implements TrapInterface
         if ($request->isPost()) {
             usleep(random_int(100000, 300000));
             $username = $request->getPostParam('user_login') ?? '';
-            if ($this->isKnownUser($username)) {
+            if ($this->isKnownUser($username, $profile)) {
                 return $response->redirect('/wp-login.php?checkemail=confirm');
             }
             $data['errors'] = [trim($username) === '' ? 'empty_reset' : 'unknown_reset'];
@@ -196,7 +196,7 @@ class LoginTrap implements TrapInterface
      *
      * @return list<string>
      */
-    private function getErrors(string $username, string $password): array
+    private function getErrors(string $username, string $password, CmsProfile $profile): array
     {
         $errors = [];
         if (trim($username) === '') {
@@ -207,7 +207,7 @@ class LoginTrap implements TrapInterface
         }
 
         return $errors ?: [match (true) {
-            $this->isKnownUser($username) => 'incorrect_password',
+            $this->isKnownUser($username, $profile) => 'incorrect_password',
             str_contains($username, '@')  => 'invalid_email',
             default                       => 'invalid_username',
         }];

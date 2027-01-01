@@ -9,6 +9,7 @@
  * Variables in: $site_name, $site_url, $tagline, $language, $content_language, $site_content
  */
 
+use ReportedIp\Honeypot\Core\SiteSeed;
 use ReportedIp\Honeypot\Profile\CmsVersion;
 
 $e = static fn ($value): string => htmlspecialchars((string) $value, ENT_QUOTES, 'UTF-8');
@@ -22,7 +23,11 @@ $siteName = $e($site_name ?? '');
 $siteTagline = $e($tagline ?? '');
 
 // Cache-busting values that change with every release, like the real build hashes.
-$hash = static fn (string $handle): string => substr(sha1($handle . $version), 0, 20);
+$hash = static fn (string $handle): string => SiteSeed::hex($handle . $version, 20);
+
+// A field people do not see. FormSpamAnalyzer knows all three names.
+$decoyField = '<div style="position:absolute;left:-9999px" aria-hidden="true"><label>' . $t('Leave this field empty', 'Dieses Feld leer lassen')
+    . ' <input type="text" name="' . SiteSeed::pick('decoy-field', ['url_verify', 'fax_number', 'middle_name_2']) . '" value="" tabindex="-1" autocomplete="off" /></label></div>';
 
 $date = static function (string $value) use ($isGerman): string {
     $time = strtotime($value) ?: 0;
