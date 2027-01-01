@@ -139,7 +139,7 @@ final class AdminController
     private function handleDashboard(Request $request): void
     {
         $dashboard = new Dashboard($this->db, $this->config);
-        $this->panel->render('dashboard', $dashboard->getData((string) $request->getQueryParam('range')));
+        $this->panel->render('dashboard', $dashboard->getData((string) $request->getQueryParam('range'), $request));
     }
 
     private function handleLogs(Request $request, string $subPath): void
@@ -162,7 +162,7 @@ final class AdminController
 
     private function handleVulnerabilities(Request $request): void
     {
-        $filters = $this->filters($request, ['search', 'type']);
+        $filters = $this->filters($request, ['search', 'type', 'sort']);
         $hits = (new LogViewer($this->db))->countByCve(gmdate('Y-m-d H:i:s', time() - 30 * 86400));
 
         $entries = array_filter(
@@ -173,13 +173,17 @@ final class AdminController
                     $filters['search']
                 ) !== false)
         );
-        // Most attacked first, then the newest CVE.
-        usort($entries, static fn (array $a, array $b): int
-            => [$hits[$b['cve']] ?? 0, $b['cve']] <=> [$hits[$a['cve']] ?? 0, $a['cve']]);
+        // Most attacked first unless another column is chosen, then the newest CVE.
+        usort($entries, static fn (array $a, array $b): int => match ($filters['sort']) {
+            'cve'     => 0,
+            'product' => strcasecmp($a['product'], $b['product']),
+            default   => ($hits[$b['cve']] ?? 0) <=> ($hits[$a['cve']] ?? 0),
+        } ?: strnatcmp($b['cve'], $a['cve']));
 
         $this->panel->render('vulnerabilities', [
             'entries' => $entries,
             'total'   => count(VulnerabilityCatalog::all()),
+            'types'   => array_count_values(array_column(VulnerabilityCatalog::all(), 'type')),
             'hits'    => $hits,
             'filters' => $filters,
         ]);
