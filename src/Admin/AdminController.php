@@ -219,12 +219,16 @@ final class AdminController
             return;
         }
 
-        $tab = $request->getQueryParam('tab') === 'captures' ? 'captures' : 'tokens';
+        $tab = in_array($request->getQueryParam('tab'), ['captures', 'groups'], true) ? $request->getQueryParam('tab') : 'tokens';
         $page = (int) $request->getQueryParam('page');
         $this->panel->render('intel', [
             'summary' => $intel->getSummary(),
             'tab'     => $tab,
-            'list'    => $tab === 'captures' ? $intel->getCaptures($page) : $intel->getHoneytokens($page),
+            'list'    => match ($tab) {
+                'captures' => $intel->getCaptures($page),
+                'groups'   => $intel->getGroups($page),
+                default    => $intel->getHoneytokens($page),
+            },
         ]);
     }
 

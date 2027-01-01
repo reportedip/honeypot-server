@@ -39,7 +39,7 @@ $list = match ($option) {
     'com_menus'      => [[$t('Title', 'Titel'), $t('Published', 'Veröffentlicht')], [[$t('Main Menu', 'Hauptmenü'), (string) (count($pages) + 2)]]],
     'com_modules'    => [[$t('Title', 'Titel'), 'Position', $t('Type', 'Typ')], [[$t('Main Menu', 'Hauptmenü'), 'menu', $t('Menu', 'Menü')], [$t('Login Form', 'Anmeldung'), 'sidebar-right', $t('Login', 'Anmeldung')], [$t('Breadcrumbs', 'Navigationspfad'), 'breadcrumbs', $t('Breadcrumbs', 'Navigationspfad')], [$t('Search', 'Suche'), 'search', $t('Smart Search', 'Suchindex')]]],
     'com_plugins'    => [[$t('Plugin Name', 'Plugin-Name'), $t('Type', 'Typ'), 'Element'], [['Authentication - Joomla', 'authentication', 'joomla'], ['Content - Page Break', 'content', 'pagebreak'], ['Editor - TinyMCE', 'editors', 'tinymce'], ['System - Redirect', 'system', 'redirect'], ['User - Joomla!', 'user', 'joomla']]],
-    'com_users'      => [['Name', $t('Username', 'Benutzername'), $t('Enabled', 'Aktiviert'), $t('User Groups', 'Benutzergruppen')], [['Super User', 'admin', $t('Yes', 'Ja'), 'Super Users'], [ucfirst($e($second_user)), $e($second_user), $t('Yes', 'Ja'), 'Editor']]],
+    'com_users'      => [['Name', $t('Username', 'Benutzername'), $t('Enabled', 'Aktiviert'), $t('User Groups', 'Benutzergruppen')], [['Super User', 'admin', $t('Yes', 'Ja'), 'Super Users'], [ucfirst($e($second_user)), $e($second_user), $t('Yes', 'Ja'), 'Super Users']]],
     'com_categories' => [[$t('Title', 'Titel'), $t('Published', 'Veröffentlicht')], [[$t('Uncategorised', 'Allgemein'), (string) count($entries)]]],
     default          => null,
 };

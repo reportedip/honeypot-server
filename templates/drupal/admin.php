@@ -19,6 +19,7 @@ $sections = [
     'help'       => [$t('Help', 'Hilfe'), $t('Reference for usage, configuration, and modules.', 'Nachschlagewerk zu Nutzung, Konfiguration und Modulen.')],
 ];
 $current = trim((string) ($request_path ?? '/admin'), '/');
+$user_id = ($current_user ?? 'admin') === $second_user ? 2 : 1;
 $section = explode('/', $current)[1] ?? '';
 $title = $sections[$section][0] ?? $t('Administration', 'Verwaltung');
 $modules = [
@@ -56,7 +57,7 @@ $modules = [
       <nav id="toolbar-bar" role="navigation" aria-label="<?php echo $t('Toolbar items', 'Einträge der Leiste'); ?>" class="toolbar-bar clearfix">
         <div class="home-toolbar-tab toolbar-tab"><a href="/" class="toolbar-icon toolbar-icon-escape-admin toolbar-item" title="<?php echo $t('Return to site content', 'Zurück zum Inhalt der Website'); ?>" data-toolbar-escape-admin><?php echo $t('Back to site', 'Zurück zur Website'); ?></a></div>
         <div class="toolbar-tab"><a href="/admin" class="toolbar-icon toolbar-icon-menu trigger toolbar-item is-active" title="<?php echo $t('Admin menu', 'Verwaltungsmenü'); ?>" id="toolbar-item-administration"><?php echo $t('Manage', 'Verwalten'); ?></a></div>
-        <div class="toolbar-tab"><a href="/user/1" class="toolbar-icon toolbar-icon-user trigger toolbar-item" title="<?php echo $t('My account', 'Mein Benutzerkonto'); ?>" id="toolbar-item-user">admin</a></div>
+        <div class="toolbar-tab"><a href="/user/<?php echo $user_id; ?>" class="toolbar-icon toolbar-icon-user trigger toolbar-item" title="<?php echo $t('My account', 'Mein Benutzerkonto'); ?>" id="toolbar-item-user"><?php echo $e($current_user ?? 'admin'); ?></a></div>
       </nav>
       <div id="toolbar-item-administration-tray" class="toolbar-tray toolbar-tray-horizontal is-active"><nav class="toolbar-lining clearfix" role="navigation" aria-label="<?php echo $t('Administration menu', 'Verwaltungsmenü'); ?>"><div class="toolbar-menu-administration"><ul class="toolbar-menu claro-toolbar-menu"><?php foreach ($sections as $slug => [$label, $description]): ?><li class="menu-item"><a href="/admin/<?php echo $slug; ?>" title="<?php echo $description; ?>" id="toolbar-link-admin-<?php echo $slug; ?>"<?php echo $slug === $section ? ' aria-current="true"' : ''; ?>><?php echo $label; ?></a></li><?php endforeach; ?></ul></div></nav></div>
     </div>
@@ -80,7 +81,7 @@ $modules = [
 <?php elseif ($section === 'people'): ?>
     <div class="table-scroll"><table class="views-table views-view-table"><thead><tr><th scope="col"><?php echo $t('Username', 'Benutzername'); ?></th><th scope="col">Status</th><th scope="col"><?php echo $t('Roles', 'Rollen'); ?></th></tr></thead><tbody>
       <tr><td><a href="/user/1">admin</a></td><td><?php echo $t('Active', 'Aktiv'); ?></td><td>Administrator</td></tr>
-      <tr><td><a href="/user/2"><?php echo $e($second_user); ?></a></td><td><?php echo $t('Active', 'Aktiv'); ?></td><td><?php echo $t('Content editor', 'Inhaltsredakteur'); ?></td></tr>
+      <tr><td><a href="/user/2"><?php echo $e($second_user); ?></a></td><td><?php echo $t('Active', 'Aktiv'); ?></td><td>Administrator</td></tr>
     </tbody></table></div>
 <?php elseif ($section === 'modules'): ?>
     <div class="table-scroll"><table class="package-listing"><thead><tr><th scope="col">Name</th><th scope="col"><?php echo $t('Description', 'Beschreibung'); ?></th></tr></thead><tbody>
@@ -100,6 +101,6 @@ $modules = [
   </div></div></div></div>
   </main>
   </div>
-    <script type="application/json" data-drupal-selector="drupal-settings-json"><?php echo $settings($current, true, false, 1); ?></script>
+    <script type="application/json" data-drupal-selector="drupal-settings-json"><?php echo $settings($current, true, false, $user_id); ?></script>
   </body>
 </html>

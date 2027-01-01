@@ -50,7 +50,7 @@ class WordPressProfile extends CmsProfile
         $isRedirect = isset($response->getHeaders()['Location']);
         $isNotFound = $status === 404 && $trap !== 'rest_api';
 
-        if ($isRedirect) {
+        if ($isRedirect && $trap !== 'db_admin') {
             $response->setHeader('X-Redirect-By', 'WordPress');
         }
         if ($isNotFound || in_array($trap, ['login', 'registration', 'admin', 'comment'], true)) {
@@ -129,7 +129,7 @@ class WordPressProfile extends CmsProfile
         return [
             '/wp-content/',
             '/wp-content/plugins/revslider/',
-            '/wp-config.php.bak',
+            ...self::configCopies(),
             '/readme.html',
             '/wp-content/debug.log',
             '/wp-json/wp/v2/users',
@@ -137,6 +137,18 @@ class WordPressProfile extends CmsProfile
             '/wp-content/uploads/',
             '/wp-includes/',
         ];
+    }
+
+    /**
+     * Copies of wp-config.php left on this site. No site has all of them.
+     *
+     * @return list<string>
+     */
+    public static function configCopies(): array
+    {
+        $others = ['/wp-config.php.old', '/wp-config.php~', '/wp-config.php.save', '/wp-config.bak', '/wp-config.php.orig', '/wp-config.txt'];
+
+        return ['/wp-config.php.bak', ...array_slice(SiteSeed::shuffle('config-copies', $others), 0, 2)];
     }
 
     public function getTemplatePath(): string

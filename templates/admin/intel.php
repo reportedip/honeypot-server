@@ -2,7 +2,7 @@
 /**
  * Threat intel: honeytokens and captured payloads.
  *
- * Variables: $summary, $tab (tokens or captures), $list (rows, total, page, pages)
+ * Variables: $summary, $tab (tokens, groups or captures), $list (rows, total, page, pages)
  */
 
 use ReportedIp\Honeypot\Admin\Html;
@@ -28,6 +28,7 @@ ob_start();
         <summary>What these lists mean</summary>
         <div class="rip-box__body rip-box__body--text">
             <p>A honeytoken is a made-up password or key that the honeypot hands out in a fake file, for example in <code>/.env</code>. Each one exists only once. When somebody uses it later, from any address, that person has read the fake file and is an attacker.</p>
+            <p>Linked addresses probably belong together: one of them read a fake file, another one used the password from it. A crawler that publishes what it finds can also be among them.</p>
             <p>A captured payload is what an attacker sent to a trap: an uploaded plugin archive, a command for a fake webshell or a login to a fake database tool. Payloads can be real malware. The panel shows them as plain text and never runs them.</p>
         </div>
     </details>
@@ -35,6 +36,7 @@ ob_start();
 
 <nav class="rip-switch" aria-label="Lists">
     <a href="<?= Html::e($admin_path) ?>/intel"<?= $tab === 'tokens' ? ' aria-current="page"' : '' ?>>Honeytokens</a>
+    <a href="<?= Html::e($admin_path) ?>/intel?tab=groups"<?= $tab === 'groups' ? ' aria-current="page"' : '' ?>>Linked addresses</a>
     <a href="<?= Html::e($admin_path) ?>/intel?tab=captures"<?= $tab === 'captures' ? ' aria-current="page"' : '' ?>>Captured payloads</a>
 </nav>
 
@@ -58,6 +60,30 @@ ob_start();
                         <td data-label="Handed out to"><?= Html::ip($row['issued_to_ip'], $admin_path) ?><span class="rip-sub"><?= Html::time($row['issued_at']) ?></span></td>
                         <td data-label="Used by"><?php if ($used): ?><?= Html::ip((string) $row['triggered_by_ip'], $admin_path) ?><span class="rip-sub"><?= Html::time($row['triggered_at']) ?></span><?php else: ?>nobody<?php endif; ?></td>
                         <td class="rip-num" data-label="Uses"><?= number_format((int) $row['trigger_count']) ?></td>
+                    </tr>
+                <?php endforeach; ?>
+                </tbody>
+            </table>
+        </div>
+    <?php endif; ?>
+<?php elseif ($tab === 'groups'): ?>
+    <div class="rip-box__head"><h2>Linked addresses</h2><span class="rip-box__note">Newest first</span></div>
+    <?php if ($list['rows'] === []): ?>
+        <?= Html::empty('No linked addresses yet', 'They show up when a honeytoken is used from another address than the one it was handed out to.') ?>
+    <?php else: ?>
+        <div class="rip-scroll" role="region" aria-label="Linked addresses" tabindex="0">
+            <table class="rip-table rip-table--stack">
+                <caption class="rip-sr">Addresses that probably belong together, times in UTC</caption>
+                <thead><tr><th scope="col">Last use (UTC)</th><th scope="col">Read a fake file</th><th scope="col">Used a honeytoken</th><th scope="col" class="rip-num">Honeytokens</th><th scope="col" class="rip-num">Uses</th></tr></thead>
+                <tbody>
+                <?php foreach ($list['rows'] as $row): ?>
+                    <tr>
+                        <td><?= Html::time($row['last']) ?></td>
+                        <?php foreach (['Read a fake file' => $row['readers'], 'Used a honeytoken' => $row['users']] as $label => $addresses): ?>
+                        <td data-label="<?= $label ?>"><ul class="rip-list"><?php foreach (array_slice($addresses, 0, 10) as $ip): ?><li><?= Html::ip($ip, $admin_path) ?></li><?php endforeach; ?><?php if (count($addresses) > 10): ?><li class="rip-sub">and <?= count($addresses) - 10 ?> more</li><?php endif; ?></ul></td>
+                        <?php endforeach; ?>
+                        <td class="rip-num" data-label="Honeytokens"><?= number_format($row['tokens']) ?></td>
+                        <td class="rip-num" data-label="Uses"><?= number_format($row['uses']) ?></td>
                     </tr>
                 <?php endforeach; ?>
                 </tbody>

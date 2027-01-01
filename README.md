@@ -163,7 +163,8 @@ In Docker the update lives in the container. After recreating it, build the imag
 
 **Keeps attackers busy.**
 
-- **Honeytokens:** Fake `.env`, `.git/config`, `.git-credentials`, `.aws/credentials`, `.npmrc`, `docker-compose.yml` and phpMyAdmin pages contain credentials made for that one visitor. Whoever uses them later, from any address, is an attacker beyond doubt.
+- **Honeytokens:** Fake `.env`, `.git/config`, `.git-credentials`, `.aws/credentials`, `.npmrc`, `docker-compose.yml`, copies of `wp-config.php`, other configuration files and SQL dumps contain credentials made for that one visitor. Whoever uses them later, from any address, is an attacker beyond doubt.
+- **Invented database:** A leaked database password opens the fake Adminer and phpMyAdmin. The tables hold the next honeytokens, among them a login for the fake admin area.
 - **Fake admin area:** Some logins succeed. Uploaded plugins and themes are stored as evidence and never run.
 - **Webshell and database logins:** Known webshell names and database tools answer, and record what is entered.
 - **Spider trap:** Paths that only appear in `robots.txt`, in the sitemap or in a hidden link. Only a bot that ignores the rules gets there.
@@ -173,7 +174,7 @@ Nothing an attacker sends is ever executed.
 
 ## Admin panel
 
-The panel is at the address chosen during the installation. It shows attacks, visitors, captured payloads and used honeytokens, and manages whitelist, fake content, webhooks and updates. It loads nothing from other servers.
+The panel is at the address chosen during the installation. It shows attacks, visitors, captured payloads, used honeytokens and the addresses they link, and manages whitelist, fake content, webhooks and updates. It loads nothing from other servers.
 
 After 5 wrong passwords an address is locked out for 15 minutes, and after 100 from all addresses together everybody is, except addresses on the whitelist. If that hits you, delete `data/login_attempts.json` on the server. Sessions are bound to the IP address, and every action is protected against cross-site requests. Captured payloads may be real malware: the panel shows them as text only, and downloads are your own risk.
 

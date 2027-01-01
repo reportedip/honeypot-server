@@ -16,6 +16,7 @@ use ReportedIp\Honeypot\Persistence\Database;
 use ReportedIp\Honeypot\Profile\CmsProfile;
 use ReportedIp\Honeypot\Tests\TestCase;
 use ReportedIp\Honeypot\Trap\ExploitTrap;
+use ReportedIp\Honeypot\Trap\FakeDatabase;
 use ReportedIp\Honeypot\Trap\SiteIcon;
 
 /**
@@ -93,6 +94,22 @@ final class DecoyFingerprintTest extends TestCase
                 $this->t->assertNotEquals($answers['a'][$path], $answers['b'][$path], "{$cms} {$path}");
             }
         }
+    }
+
+    public function testDumpsShareNoUnusualLine(): void
+    {
+        $lines = [];
+        foreach (['a', 'b'] as $site) {
+            [, $profile] = $this->boot('wordpress', $site);
+            $dump = (new FakeDatabase(null, $profile, '192.0.2.1', '/backup.sql', $profile->getSystemName() . '_wp'))->dump();
+            preg_match_all("/^.*(?:'private'|mailserver_|nickname|'admin'|@).*$/m", $dump, $match);
+            $lines[$site] = array_values(array_filter($match[0], static fn (string $line): bool => str_starts_with($line, '(') && !str_contains($line, "'nickname','admin'")));
+            $this->t->assertTrue(count($lines[$site]) >= 6);
+        }
+        $this->t->assertEquals(["(18,'mailserver_port','110','on'),"], array_values(array_filter(
+            array_intersect($lines['a'], $lines['b']),
+            static fn (string $line): bool => !str_contains($line, 'admin_email') && !str_contains($line, 'mailserver_url') && !str_contains($line, 'mailserver_login')
+        )));
     }
 
     public function testBaitPathsDoNotNameAnotherSystem(): void

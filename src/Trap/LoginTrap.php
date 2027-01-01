@@ -6,6 +6,10 @@ namespace ReportedIp\Honeypot\Trap;
 
 use ReportedIp\Honeypot\Core\Request;
 use ReportedIp\Honeypot\Core\Response;
+use ReportedIp\Honeypot\Core\SiteSeed;
+use ReportedIp\Honeypot\Detection\Honeytoken;
+use ReportedIp\Honeypot\Detection\RequestInput;
+use ReportedIp\Honeypot\Persistence\Database;
 use ReportedIp\Honeypot\Profile\CmsProfile;
 
 /**
@@ -16,7 +20,7 @@ use ReportedIp\Honeypot\Profile\CmsProfile;
  *        (emulating real WordPress username enumeration), and adds a
  *        random delay to simulate real authentication.
  */
-class LoginTrap implements TrapInterface
+class LoginTrap implements TrapInterface, DatabaseAwareInterface
 {
     /** Form fields of username and password. */
     private const FIELDS = [
@@ -35,9 +39,16 @@ class LoginTrap implements TrapInterface
      */
     private const STICKY_ADMIN_CHANCE = 8;
 
+    private ?Database $db = null;
+
     public function getName(): string
     {
         return 'login';
+    }
+
+    public function setDatabase(Database $db): void
+    {
+        $this->db = $db;
     }
 
     public function handle(Request $request, Response $response, CmsProfile $profile): Response
@@ -64,8 +75,9 @@ class LoginTrap implements TrapInterface
             $password = $request->getPostParam($passwordField) ?? '';
 
             // Occasionally "accept" the login for a known username and hand the
-            // attacker a fake, inert admin session (sticky admin).
-            if ($password !== '' && $this->isAdminLogin($request, $profile) && $this->shouldGrantStickyAdmin($username, $profile)) {
+            // attacker a fake, inert admin session (sticky admin). A password
+            // that one of the traps has leaked always works.
+            if ($password !== '' && RequestInput::maySignIn($request) && $this->isAdminLogin($request, $profile) && $this->shouldGrantStickyAdmin($username, $password, $profile)) {
                 return $this->grantStickyAdmin($response, $profile, $username);
             }
 
@@ -100,12 +112,10 @@ class LoginTrap implements TrapInterface
     /**
      * Decide whether this login attempt should be granted a sticky admin session.
      */
-    private function shouldGrantStickyAdmin(string $username, CmsProfile $profile): bool
+    private function shouldGrantStickyAdmin(string $username, string $password, CmsProfile $profile): bool
     {
-        if (self::STICKY_ADMIN_CHANCE <= 0) {
-            return false;
-        }
-        return $this->isKnownUser($username, $profile) && random_int(1, 100) <= self::STICKY_ADMIN_CHANCE;
+        return $this->isKnownUser($username, $profile)
+            && (($this->db !== null && (new Honeytoken($this->db))->isIssued($password)) || random_int(1, 100) <= self::STICKY_ADMIN_CHANCE);
     }
 
     private function isKnownUser(string $username, CmsProfile $profile): bool
@@ -130,7 +140,7 @@ class LoginTrap implements TrapInterface
         switch ($profile->getName()) {
             case 'drupal':
                 $response->setHeader('Set-Cookie', ($isHttps ? 'SSESS' : 'SESS') . substr(hash('sha256', $host), 0, 32)
-                    . '=' . bin2hex(random_bytes(16)) . '; expires=' . gmdate('D, d M Y H:i:s', time() + 2000000)
+                    . '=' . self::drupalSession($username, $profile) . '; expires=' . gmdate('D, d M Y H:i:s', time() + 2000000)
                     . ' GMT; Max-Age=2000000; path=/;' . $secure . ' HttpOnly; SameSite=Lax');
                 return $response->redirect('/admin', 303);
 
@@ -148,6 +158,28 @@ class LoginTrap implements TrapInterface
                     . bin2hex(random_bytes(32)) . '; path=/;' . $secure . ' HttpOnly');
                 return $response->redirect('/wp-admin/');
         }
+    }
+
+    /**
+     * Name of the account a fake session belongs to, as the admin area shows it.
+     */
+    public static function userOfSession(string $cookies, CmsProfile $profile): string
+    {
+        $second = $profile->getSecondUser();
+        $isSecond = preg_match('/wordpress_logged_in_\w+=' . preg_quote($second, '/') . '(?:%7C|\|)/i', $cookies) === 1
+            || (preg_match('/SESS\w+=([0-9a-f]{16})([0-9a-f]{16})/', $cookies, $match) === 1 && $match[2] === SiteSeed::hex('second-session' . $match[1], 16));
+
+        return $isSecond ? $second : 'admin';
+    }
+
+    /**
+     * Random like the original, but it tells us the second account.
+     */
+    private static function drupalSession(string $username, CmsProfile $profile): string
+    {
+        $random = bin2hex(random_bytes(8));
+
+        return $random . (strtolower(trim($username)) === $profile->getSecondUser() ? SiteSeed::hex('second-session' . $random, 16) : bin2hex(random_bytes(8)));
     }
 
     /**

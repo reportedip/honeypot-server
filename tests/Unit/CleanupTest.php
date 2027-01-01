@@ -43,6 +43,12 @@ final class CleanupTest extends TestCase
 
         $this->t->assertEquals([1, 1], [$removed['captured payloads'], $removed['honeytokens']]);
         $this->t->assertEquals([1, 2], [$this->count('captures'), $this->count('honeytokens')]);
+
+        // A honeytoken that is still in use does not keep the addresses of earlier users
+        $id = (int) $this->db->query('SELECT MIN(id) FROM honeypot_honeytokens')->fetchColumn();
+        $this->db->query("INSERT INTO honeypot_honeytoken_uses (token_id, ip, last_at) VALUES (?, '192.0.2.1', datetime('now', '-400 days')), (?, '192.0.2.2', datetime('now'))", [$id, $id]);
+        (new Cleanup($this->db, new Config([])))->run(90);
+        $this->t->assertEquals('192.0.2.2', $this->db->query('SELECT GROUP_CONCAT(ip) FROM honeypot_honeytoken_uses')->fetchColumn());
     }
 
     public function testReportsWaitingTooLongExpireWithoutAnApiKey(): void

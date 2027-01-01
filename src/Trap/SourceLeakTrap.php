@@ -16,7 +16,7 @@ use ReportedIp\Honeypot\Profile\CmsProfile;
  *
  * Serves convincing fake responses for the most-scanned disclosure paths:
  * .env environment files, credential files of common tools and exposed .git / .svn
- * repository metadata. The
+ * repository metadata, and database dumps. The
  * leaked credentials are unique per source IP (honeytokens); if the attacker
  * later replays one of them it is caught by {@see Honeytoken::detectReuse()}
  * as a confirmed-malicious event.
@@ -44,6 +44,12 @@ final class SourceLeakTrap implements TrapInterface, DatabaseAwareInterface
         $path = $request->getPath();
         $ip = $request->getIp();
         $domain = $profile->getDomain();
+
+        if (in_array($path, self::looseFiles(), true)) {
+            $response->setContentType(str_ends_with($path, '.json') ? 'application/json' : 'text/plain; charset=UTF-8');
+
+            return $response->setStatusCode(200)->setBody($this->looseFile($path, $ip, $profile));
+        }
 
         // .env and its common variants
         if (preg_match('#(?<![^/])\.env(\.[\w.-]+)?$#i', $path)) {
@@ -116,6 +122,80 @@ final class SourceLeakTrap implements TrapInterface, DatabaseAwareInterface
     }
 
     /**
+     * Configuration files and dumps somebody forgot on this site. A site with
+     * every file of these lists would be a honeypot, so each one has its own.
+     *
+     * @return list<string>
+     */
+    public static function looseFiles(): array
+    {
+        return [
+            ...array_slice(SiteSeed::shuffle('loose-json', ['/awsconfig.json', '/config.json', '/sftp-config.json']), 0, 2),
+            SiteSeed::pick('loose-yaml', ['/app/config/parameters.yml', '/config/parameters.yml', '/parameters.yml']),
+            ...array_slice(SiteSeed::shuffle('loose-sql', ['/backup.sql', '/database.sql', '/db.sql', '/dump.sql']), 0, 2),
+        ];
+    }
+
+    private function looseFile(string $path, string $ip, CmsProfile $profile): string
+    {
+        $name = $profile->getSystemName();
+        $domain = $profile->getDomain();
+        $mail = self::mailServer($profile);
+        $json = static fn (array $data): string => json_encode($data, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE) . "\n";
+
+        return match (basename($path)) {
+            'awsconfig.json' => $json([
+                'accessKeyId'     => Honeytoken::asAwsKeyId($this->token('aws_key', $ip, $path)),
+                'secretAccessKey' => $this->token('aws_secret', $ip, $path),
+                'region'          => $this->awsRegion(),
+            ]),
+            'config.json' => $json([
+                'env'      => 'production',
+                'url'      => $profile->getSiteUrl(),
+                'database' => ['host' => '127.0.0.1', 'port' => 3306, 'name' => $name . '_production', 'user' => $name . '_prod', 'password' => $this->token('db_password', $ip, $path)],
+                'mail'     => ['host' => $mail['host'], 'port' => 587, 'user' => $mail['user'], 'password' => $this->token('mail_password', $ip, $path)],
+            ]),
+            'sftp-config.json' => $json([
+                'type'            => 'sftp',
+                'upload_on_save'  => true,
+                'host'            => $domain,
+                'user'            => $name,
+                'password'        => $this->token('sftp_password', $ip, $path),
+                'port'            => '22',
+                'remote_path'     => '/var/www/html/',
+                'connect_timeout' => 30,
+            ]),
+            'parameters.yml' => "parameters:\n    database_host: 127.0.0.1\n    database_port: 3306\n    database_name: {$name}_production\n"
+                . "    database_user: {$name}_prod\n    database_password: {$this->token('db_password', $ip, $path)}\n"
+                . "    mailer_transport: smtp\n    mailer_host: {$mail['host']}\n    mailer_user: {$mail['user']}\n"
+                . "    mailer_password: {$this->token('mail_password', $ip, $path)}\n    secret: " . SiteSeed::hex('app-secret', 40) . "\n",
+            default => (new FakeDatabase($this->db, $profile, $ip, $path, $name . match ($profile->getName()) {
+                'joomla' => '_web',
+                'drupal' => '_prod',
+                default  => '_wp',
+            }))->dump(),
+        };
+    }
+
+    /**
+     * Mail account of the application, the same in all its files and its database.
+     *
+     * @return array{host: string, user: string}
+     */
+    public static function mailServer(CmsProfile $profile): array
+    {
+        return [
+            'host' => SiteSeed::pick('mail-host', ['smtp.mailgun.org', 'smtp.eu.mailgun.org', 'smtp.sendgrid.net', 'smtp.postmarkapp.com', 'smtp-relay.brevo.com', 'in-v3.mailjet.com']),
+            'user' => 'postmaster@mg.' . $profile->getDomain(),
+        ];
+    }
+
+    private function awsRegion(): string
+    {
+        return SiteSeed::pick('aws-region', ['eu-central-1', 'eu-west-1', 'eu-west-2', 'eu-west-3', 'eu-north-1', 'us-east-1', 'us-west-2']);
+    }
+
+    /**
      * Build a fake .env populated with per-IP honeytoken credentials.
      */
     private function fakeEnvFile(string $ip, string $path, CmsProfile $profile): string
@@ -123,8 +203,8 @@ final class SourceLeakTrap implements TrapInterface, DatabaseAwareInterface
         $name = $profile->getSystemName();
         $domain = $profile->getDomain();
         $siteName = addcslashes($profile->getSiteName(), '"\\$');
-        $mailHost = SiteSeed::pick('mail-host', ['smtp.mailgun.org', 'smtp.eu.mailgun.org', 'smtp.sendgrid.net', 'smtp.postmarkapp.com', 'smtp-relay.brevo.com', 'in-v3.mailjet.com']);
-        $region = SiteSeed::pick('aws-region', ['eu-central-1', 'eu-west-1', 'eu-west-2', 'eu-west-3', 'eu-north-1', 'us-east-1', 'us-west-2']);
+        $mail = self::mailServer($profile);
+        $region = $this->awsRegion();
         $dbPass    = $this->token('db_password', $ip, $path);
         $appKey    = 'base64:' . $this->token('app_key', $ip, $path);
         $awsKey    = Honeytoken::asAwsKeyId($this->token('aws_key', $ip, $path));
@@ -159,9 +239,9 @@ final class SourceLeakTrap implements TrapInterface, DatabaseAwareInterface
         REDIS_PORT=6379
 
         MAIL_MAILER=smtp
-        MAIL_HOST={$mailHost}
+        MAIL_HOST={$mail['host']}
         MAIL_PORT=587
-        MAIL_USERNAME=postmaster@mg.{$domain}
+        MAIL_USERNAME={$mail['user']}
         MAIL_PASSWORD={$mailPass}
         MAIL_ENCRYPTION=tls
 

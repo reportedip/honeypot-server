@@ -4,6 +4,22 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [1.4.6] - 2027-01-01
+
+### Added
+- **A second stage behind leaked passwords.** Whoever takes the database password from a fake file and uses it in the fake Adminer or phpMyAdmin is now let in. The database behind it is invented. It holds the next traceable passwords, among them a login for the fake admin area, which always works. Guessed passwords still fail. Nothing an attacker sends is executed. The statements are stored with the captured payloads, up to 20 per address and hour.
+- **More bait files:** further copies of `wp-config.php` such as `.old`, `.save` or `.orig`, and `config.json`, `awsconfig.json`, `sftp-config.json`, `parameters.yml` and SQL dumps. Each installation has its own selection, because a site with all of them would give itself away. Every request for one of them is reported, from the first one on.
+- **Linked addresses:** a new list under "Threat intel" shows which addresses probably belong together, because one of them read a fake file and another one used the password from it.
+
+### Changed
+- `/phpmyadmin` without a slash at the end now redirects to `/phpmyadmin/` like a real directory.
+- The second account of the site is an administrator in every list, because its login opens the whole admin area.
+
+### Fixed
+- A login form on another website can no longer give its visitors a session in the fake admin area. Their next visit could have been reported.
+- A request with several honeytokens now counts as a use of each of them, not only of the first one.
+- Two requests at the same moment could hand out a honeytoken that was not recognised later.
+
 ## [1.4.5] - 2027-01-01
 
 ### Fixed

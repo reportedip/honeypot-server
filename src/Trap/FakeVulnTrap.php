@@ -10,6 +10,7 @@ use ReportedIp\Honeypot\Core\SiteSeed;
 use ReportedIp\Honeypot\Detection\Honeytoken;
 use ReportedIp\Honeypot\Persistence\Database;
 use ReportedIp\Honeypot\Profile\CmsProfile;
+use ReportedIp\Honeypot\Profile\WordPressProfile;
 use ReportedIp\Honeypot\Trap\Data\WordPressPluginRegistry;
 use ReportedIp\Honeypot\Trap\Data\WordPressThemeRegistry;
 
@@ -69,12 +70,13 @@ class FakeVulnTrap implements TrapInterface, DatabaseAwareInterface
         Response $response,
         CmsProfile $profile
     ): Response {
-        // wp-config.php.bak - Fake config with dummy DB credentials
-        if ($path === '/wp-config.php.bak') {
+        // Copies of wp-config.php - Fake config with dummy DB credentials
+        if (in_array($path, WordPressProfile::configCopies(), true)) {
+            $config = $this->getFakeWpConfig($profile, $this->password($request));
             $response->setStatusCode(200);
             $response->setContentType('application/octet-stream');
-            $response->setHeader('Content-Disposition', 'attachment; filename="wp-config.php.bak"');
-            $response->setBody($this->getFakeWpConfig($profile, $this->password($request)));
+            $response->setHeader('Content-Disposition', 'attachment; filename="' . basename($path) . '"');
+            $response->setBody($config);
             return $response;
         }
 

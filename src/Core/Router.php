@@ -6,6 +6,7 @@ namespace ReportedIp\Honeypot\Core;
 
 use ReportedIp\Honeypot\Detection\PatternLibrary;
 use ReportedIp\Honeypot\Profile\CmsProfile;
+use ReportedIp\Honeypot\Trap\SourceLeakTrap;
 
 /**
  * Request router.
@@ -75,7 +76,8 @@ final class Router
         // Source / secret disclosure: .env, .git, .svn metadata
         if (preg_match('#(?<![^/])\.env(\.[\w.-]+)?$#i', $path)
             || preg_match('#/\.git/(config|HEAD|index|logs/HEAD)$#i', $path)
-            || preg_match('#/\.svn/(entries|wc\.db)$|/\.aws/credentials$|/\.git-credentials$|/\.npmrc$|/docker-compose\.ya?ml$#i', $path)) {
+            || preg_match('#/\.svn/(entries|wc\.db)$|/\.aws/credentials$|/\.git-credentials$|/\.npmrc$|/docker-compose\.ya?ml$#i', $path)
+            || in_array($path, SourceLeakTrap::looseFiles(), true)) {
             return 'source_leak';
         }
 

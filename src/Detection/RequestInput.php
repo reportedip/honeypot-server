@@ -262,6 +262,16 @@ final class RequestInput
     }
 
     /**
+     * Whether a fake login may set a cookie. Another website must not be able to
+     * give its visitors one, they would be reported for it. Browsers send the
+     * origin "null" for a form in a sandboxed frame or without a referrer.
+     */
+    public static function maySignIn(Request $request): bool
+    {
+        return !self::isForeignInitiated($request) && $request->getHeader('Origin') !== 'null';
+    }
+
+    /**
      * Whether the Referer points to the host this request was sent to.
      */
     public static function hasOwnReferer(Request $request): bool

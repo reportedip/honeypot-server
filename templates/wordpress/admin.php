@@ -124,7 +124,7 @@ a{color:#3858e9}a:hover{color:#183ad6}a:focus-visible,button:focus-visible,input
 	<nav class="quicklinks" id="wp-toolbar" aria-label="<?php echo $t('Toolbar', 'Werkzeugleiste'); ?>">
 		<ul id="wp-admin-bar-root-default" class="ab-top-menu"><li id="wp-admin-bar-menu-toggle"><a class="ab-item" href="#adminmenumain"><svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path fill="currentColor" d="M3 4h14v2H3zm0 5h14v2H3zm0 5h14v2H3z"/></svg><span class="screen-reader-text"><?php echo $t('Menu', 'Menü'); ?></span></a></li><li id="wp-admin-bar-wp-logo"><a class="ab-item" href="<?php echo $admin; ?>about.php"><svg width="20" height="20" viewBox="0 0 120 120" aria-hidden="true"><path fill="currentColor" d="<?php echo require __DIR__ . '/parts/logo.php'; ?>"/></svg><span class="screen-reader-text"><?php echo $t('About WordPress', 'Über WordPress'); ?></span></a></li><li id="wp-admin-bar-site-name"><a class="ab-item" href="<?php echo $base; ?>/"><?php echo $siteName; ?></a></li><li id="wp-admin-bar-comments"><a class="ab-item" href="<?php echo $admin; ?>edit-comments.php"><?php echo $icon('M3 3h14v10h-7l-5 4v-4H3z'); ?>0<span class="screen-reader-text"><?php echo $t(' Comments in moderation', ' Kommentare in Moderation'); ?></span></a></li><li id="wp-admin-bar-new-content"><a class="ab-item" href="<?php echo $admin; ?>post-new.php"><?php echo $icon('M9 3h2v6h6v2h-6v6H9v-6H3V9h6z'); ?><?php echo $t('New', 'Neu'); ?></a></li></ul>
 	</nav>
-	<ul id="wp-admin-bar-top-secondary" class="ab-top-secondary ab-top-menu"><li id="wp-admin-bar-my-account"><a class="ab-item" href="<?php echo $admin; ?>profile.php"><?php echo $t('Howdy,', 'Willkommen,'); ?> <span class="display-name">admin</span></a></li></ul>
+	<ul id="wp-admin-bar-top-secondary" class="ab-top-secondary ab-top-menu"><li id="wp-admin-bar-my-account"><a class="ab-item" href="<?php echo $admin; ?>profile.php"><?php echo $t('Howdy,', 'Willkommen,'); ?> <span class="display-name"><?php echo $e($current_user ?? 'admin'); ?></span></a></li></ul>
 </div>
 <div id="adminmenumain" role="navigation" aria-label="<?php echo $t('Main menu', 'Hauptmenü'); ?>">
 <ul id="adminmenu">
@@ -209,7 +209,7 @@ a{color:#3858e9}a:hover{color:#183ad6}a:focus-visible,button:focus-visible,input
 	<thead><tr><th scope="col"><?php echo $t('Username', 'Benutzername'); ?></th><th scope="col"><?php echo $t('Role', 'Rolle'); ?></th><th scope="col"><?php echo $t('Posts', 'Beiträge'); ?></th></tr></thead>
 	<tbody id="the-list">
 	<tr id="user-1"><td class="username column-username"><a class="row-title" href="<?php echo $admin; ?>profile.php">admin</a></td><td>Administrator</td><td><?php echo count($posts); ?></td></tr>
-	<tr id="user-2"><td class="username column-username"><a class="row-title" href="<?php echo $admin; ?>user-edit.php?user_id=2"><?php echo $e($second_user); ?></a></td><td><?php echo $t('Editor', 'Redakteur'); ?></td><td>0</td></tr>
+	<tr id="user-2"><td class="username column-username"><a class="row-title" href="<?php echo $admin; ?>user-edit.php?user_id=2"><?php echo $e($second_user); ?></a></td><td>Administrator</td><td>0</td></tr>
 	</tbody>
 </table></div>
 <?php else: ?>

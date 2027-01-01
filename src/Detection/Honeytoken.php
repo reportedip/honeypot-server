@@ -76,14 +76,17 @@ final class Honeytoken
             }
 
             $token = self::marker() . bin2hex(random_bytes(8));
-            $this->db->insert('honeypot_honeytokens', [
-                'token'        => $token,
-                'token_type'   => $type,
-                'issued_to_ip' => $ip,
-                'source_path'  => substr($sourcePath, 0, 255),
-            ]);
+            $isNew = $this->db->query(
+                'INSERT INTO honeypot_honeytokens (token, token_type, issued_to_ip, source_path) VALUES (?, ?, ?, ?)
+                 ON CONFLICT (issued_to_ip, token_type) DO NOTHING',
+                [$token, $type, $ip, substr($sourcePath, 0, 255)]
+            )->rowCount() === 1;
 
-            return $token;
+            // A parallel request was faster: its value is the one that counts
+            return $isNew ? $token : (string) $this->db->query(
+                'SELECT token FROM honeypot_honeytokens WHERE issued_to_ip = ? AND token_type = ?',
+                [$ip, $type]
+            )->fetchColumn();
         } catch (\Throwable $e) {
             // Never let honeytoken bookkeeping break a trap response.
             return self::marker() . bin2hex(random_bytes(8));
@@ -98,6 +101,18 @@ final class Honeytoken
         return $db !== null
             ? (new self($db))->issue($type, $ip, $sourcePath)
             : self::marker() . bin2hex(random_bytes(8));
+    }
+
+    /**
+     * Whether this exact value was leaked by one of the traps before.
+     */
+    public function isIssued(string $value): bool
+    {
+        try {
+            return $value !== '' && $this->db->query('SELECT 1 FROM honeypot_honeytokens WHERE token = ?', [$value])->fetchColumn() !== false;
+        } catch (\Throwable $e) {
+            return false;
+        }
     }
 
     /**
@@ -127,6 +142,7 @@ final class Honeytoken
         // Every candidate costs a query; nobody replays hundreds of stolen tokens
         $candidates = array_slice(array_unique($matches[0]), 0, self::MAX_CANDIDATES);
 
+        $result = null;
         foreach ($candidates as $candidate) {
             try {
                 $row = $this->db->query(
@@ -152,10 +168,10 @@ final class Honeytoken
             );
 
             // Confirmed malicious: hacking + brute-force + honeytoken.
-            return new DetectionResult([15, 18, 59], $comment, 100, 'Honeytoken');
+            $result ??= new DetectionResult([15, 18, 59], $comment, 100, 'Honeytoken');
         }
 
-        return null;
+        return $result;
     }
 
     /**
@@ -164,6 +180,14 @@ final class Honeytoken
     private function markTriggered(int $id, string $reuseIp): void
     {
         try {
+            // Before version 1.4.6 only the token named its last user: keep that one
+            $this->db->query(
+                'INSERT INTO honeypot_honeytoken_uses (token_id, ip, uses, first_at, last_at)
+                 SELECT id, triggered_by_ip, trigger_count, triggered_at, triggered_at FROM honeypot_honeytokens
+                 WHERE id = ? AND triggered = 1 AND triggered_by_ip IS NOT NULL
+                   AND NOT EXISTS (SELECT 1 FROM honeypot_honeytoken_uses WHERE token_id = ?)',
+                [$id, $id]
+            );
             $this->db->query(
                 'UPDATE honeypot_honeytokens
                  SET triggered = 1,
@@ -172,6 +196,11 @@ final class Honeytoken
                      trigger_count = trigger_count + 1
                  WHERE id = ?',
                 [$reuseIp, $id]
+            );
+            $this->db->query(
+                'INSERT INTO honeypot_honeytoken_uses (token_id, ip) VALUES (?, ?)
+                 ON CONFLICT (token_id, ip) DO UPDATE SET uses = uses + 1, last_at = CURRENT_TIMESTAMP',
+                [$id, $reuseIp]
             );
         } catch (\Throwable $e) {
             // Best-effort bookkeeping.

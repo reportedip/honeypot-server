@@ -66,7 +66,12 @@ class AdminTrap implements TrapInterface, DatabaseAwareInterface
 
         // Joomla shows the login form at the requested address instead of redirecting.
         if (!$isAuthenticated && $request->getPath() === '/administrator/index.php') {
-            return (new LoginTrap())->handle($request, $response, $profile);
+            $login = new LoginTrap();
+            if ($this->db !== null) {
+                $login->setDatabase($this->db);
+            }
+
+            return $login->handle($request, $response, $profile);
         }
 
         if ($profile->getName() === 'wordpress' && !$isUpload) {
@@ -95,6 +100,7 @@ class AdminTrap implements TrapInterface, DatabaseAwareInterface
 
         $data = $profile->getTemplateData();
         $data['request_path'] = $request->getPath();
+        $data['current_user'] = LoginTrap::userOfSession($cookies, $profile);
         $data['request_query'] = $request->getQueryParams();
         $data['upload_failed'] = $uploadFailed ?? null;
         $response->setStatusCode(200);

@@ -30,7 +30,7 @@ final class Cleanup
         $dbPath = (string) $this->config->get('db_path', '');
         $dataDir = $dbPath !== '' ? dirname($dbPath) : dirname(__DIR__, 2) . '/data';
 
-        return [
+        $removed = [
             'reports too old to send'   => Logger::expirePending($this->db),
             'log entries'               => (new Logger($this->db, $this->config))->cleanup($days),
             'visitor entries'           => (new VisitorLogger($this->db))->cleanup($days),
@@ -45,6 +45,13 @@ final class Cleanup
             'log files trimmed'         => (int) self::rotate($dataDir . '/cron.log')
                 + (int) self::rotate($dataDir . '/api_errors.log'),
         ];
+        $this->db->query(
+            "DELETE FROM honeypot_honeytoken_uses
+              WHERE last_at < datetime('now', ?) OR token_id NOT IN (SELECT id FROM honeypot_honeytokens)",
+            ['-' . $days . ' days']
+        );
+
+        return $removed;
     }
 
     /**

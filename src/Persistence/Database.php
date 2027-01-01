@@ -194,6 +194,18 @@ final class Database
         $pdo->exec('CREATE INDEX IF NOT EXISTS idx_honeytokens_ip ON honeypot_honeytokens(issued_to_ip)');
         $pdo->exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_honeytokens_ip_type ON honeypot_honeytokens(issued_to_ip, token_type)');
 
+        // Every address that used a honeytoken; the token itself only names the last one
+        $pdo->exec('
+            CREATE TABLE IF NOT EXISTS honeypot_honeytoken_uses (
+                token_id INTEGER NOT NULL,
+                ip TEXT NOT NULL,
+                uses INTEGER DEFAULT 1,
+                first_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+                last_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+                PRIMARY KEY (token_id, ip)
+            ) WITHOUT ROWID
+        ');
+
         // Captured payloads: uploads and bodies collected from high-interaction traps
         // (fake admin plugin/theme upload, webshell POSTs). Threat-intel storage.
         $pdo->exec('
