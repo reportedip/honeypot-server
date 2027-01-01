@@ -75,7 +75,7 @@ final class Router
         // Source / secret disclosure: .env, .git, .svn metadata
         if (preg_match('#(?:^|/)\.env(\.[\w.-]+)?$#i', $path)
             || preg_match('#/\.git/(config|HEAD|index|logs/HEAD)$#i', $path)
-            || preg_match('#/\.svn/(entries|wc\.db)$#i', $path)) {
+            || preg_match('#/\.svn/(entries|wc\.db)$|/\.aws/credentials$|/\.git-credentials$|/\.npmrc$|/docker-compose\.ya?ml$#i', $path)) {
             return 'source_leak';
         }
 

@@ -35,7 +35,18 @@ final class Honeytoken
     /** Regex that extracts candidate honeytoken values from a request string. */
     private const EXTRACT_REGEX = '/HPt[0-9a-f]{16}/';
 
+    /** AWS key IDs are written in A-Z and 2-7 only, so these four digits need a stand-in. */
+    private const AWS_DIGITS = ['0' => 'W', '1' => 'X', '8' => 'Y', '9' => 'Z'];
+
     public function __construct(private readonly Database $db) {}
+
+    /**
+     * Write a token as an AWS access key ID, which has no room for the marker.
+     */
+    public static function asAwsKeyId(string $token): string
+    {
+        return 'AKIA' . strtoupper(strtr(substr($token, strlen(self::MARKER)), self::AWS_DIGITS));
+    }
 
     /**
      * Get (or lazily create) the honeytoken of a given type for an IP.
@@ -87,17 +98,22 @@ final class Honeytoken
     /**
      * Scan a request for reuse of any previously issued honeytoken.
      *
-     * Searches URI, body, POST values, cookies and the Authorization header.
+     * Searches URI, body, POST values, cookies and the Authorization header, also
+     * inside Basic credentials and for tokens leaked as an AWS access key ID.
      * On a hit the token is marked triggered and a DetectionResult is returned.
      */
     public function detectReuse(
         string $haystack,
         string $reuseIp
     ): ?DetectionResult {
-        if (!str_contains($haystack, self::MARKER)) {
-            return null;
+        if (preg_match_all('#\bBasic\s+([A-Za-z0-9+/]{8,}=*)#i', $haystack, $basic)) {
+            $haystack .= "\n" . implode("\n", array_map(base64_decode(...), $basic[1]));
         }
-
+        if (preg_match_all('/AKIA([0-9A-Z]{16})(?![0-9A-Z])/', $haystack, $keys)) {
+            foreach ($keys[1] as $key) {
+                $haystack .= "\n" . self::MARKER . strtolower(strtr($key, array_flip(self::AWS_DIGITS)));
+            }
+        }
         if (!preg_match_all(self::EXTRACT_REGEX, $haystack, $matches)) {
             return null;
         }
@@ -128,8 +144,8 @@ final class Honeytoken
                 $sameIp ? ' by the same IP' : sprintf(' (leaked to %s)', $row['issued_to_ip'])
             );
 
-            // Confirmed malicious: hacking + brute-force + backdoor + honeytoken.
-            return new DetectionResult([15, 18, 46, 59], $comment, 100, 'Honeytoken');
+            // Confirmed malicious: hacking + brute-force + honeytoken.
+            return new DetectionResult([15, 18, 59], $comment, 100, 'Honeytoken');
         }
 
         return null;
