@@ -6,6 +6,9 @@ namespace ReportedIp\Honeypot\Trap;
 
 use ReportedIp\Honeypot\Core\Request;
 use ReportedIp\Honeypot\Core\Response;
+use ReportedIp\Honeypot\Core\SiteSeed;
+use ReportedIp\Honeypot\Detection\Honeytoken;
+use ReportedIp\Honeypot\Persistence\Database;
 use ReportedIp\Honeypot\Profile\CmsProfile;
 use ReportedIp\Honeypot\Trap\Data\WordPressPluginRegistry;
 use ReportedIp\Honeypot\Trap\Data\WordPressThemeRegistry;
@@ -16,8 +19,18 @@ use ReportedIp\Honeypot\Trap\Data\WordPressThemeRegistry;
  * Returns convincing fake vulnerable content for known vulnerability
  * and enumeration paths to lure and identify attackers.
  */
-class FakeVulnTrap implements TrapInterface
+class FakeVulnTrap implements TrapInterface, DatabaseAwareInterface
 {
+    /** wp_generate_password() without the quotes and the backslash. */
+    private const SALT_CHARACTERS = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789!@#$%^&*()-_ []{}<>~`+=,.;:/?|';
+
+    private ?Database $db = null;
+
+    public function setDatabase(Database $db): void
+    {
+        $this->db = $db;
+    }
+
     public function getName(): string
     {
         return 'fake_vuln';
@@ -61,7 +74,7 @@ class FakeVulnTrap implements TrapInterface
             $response->setStatusCode(200);
             $response->setContentType('application/octet-stream');
             $response->setHeader('Content-Disposition', 'attachment; filename="wp-config.php.bak"');
-            $response->setBody($this->getFakeWpConfig());
+            $response->setBody($this->getFakeWpConfig($profile, $this->password($request)));
             return $response;
         }
 
@@ -77,7 +90,7 @@ class FakeVulnTrap implements TrapInterface
         if ($path === '/wp-content/debug.log') {
             $response->setStatusCode(200);
             $response->setContentType('text/plain; charset=UTF-8');
-            $response->setBody($this->getFakeDebugLog());
+            $response->setBody($this->getFakeDebugLog($profile->getSystemName()));
             return $response;
         }
 
@@ -93,7 +106,7 @@ class FakeVulnTrap implements TrapInterface
             if ($authorId === '1') {
                 $response->redirect($profile->getSiteUrl() . '/author/admin/', 301);
             } elseif ($authorId === '2') {
-                $response->redirect($profile->getSiteUrl() . '/author/editor/', 301);
+                $response->redirect($profile->getSiteUrl() . '/author/' . $profile->getSecondUser() . '/', 301);
             } else {
                 $notFound = new NotFoundTrap();
                 return $notFound->handle($request, $response, $profile);
@@ -103,9 +116,12 @@ class FakeVulnTrap implements TrapInterface
 
         // /author/{slug}/ - Author page
         if (str_starts_with($path, '/author/')) {
-            $slug = trim(explode('/', ltrim($path, '/'), 3)[1] ?? 'admin');
+            $slug = trim(explode('/', ltrim($path, '/'), 3)[1] ?? '');
             $data = $profile->getTemplateData();
-            $data['author_name'] = $slug !== '' ? $slug : 'admin';
+            if (!in_array($slug, ['admin', $profile->getSecondUser(), ...array_column($data['site_content'], 'author')], true)) {
+                return (new NotFoundTrap())->handle($request, $response, $profile);
+            }
+            $data['author_name'] = $slug;
             $data['is_author_page'] = true;
             $response->setStatusCode(200);
             $response->setContentType('text/html; charset=UTF-8');
@@ -149,6 +165,9 @@ class FakeVulnTrap implements TrapInterface
             if (!WordPressPluginRegistry::hasPlugin($slug)) {
                 return (new NotFoundTrap())->handle($request, $response, $profile);
             }
+            if (preg_match('/\.(?!php$|css$|js$)\w+$/i', $path) === 1) {
+                return (new NotFoundTrap())->handle($request, $response, $profile);
+            }
             [$contentType, $body] = match (true) {
                 ($m[2] ?? '') === $slug . '.php'        => ['text/plain', WordPressPluginRegistry::generateMainFileHeader($slug)],
                 str_ends_with(strtolower($path), '.css') => ['text/css', WordPressPluginRegistry::generateMinimalCss($slug)],
@@ -174,11 +193,18 @@ class FakeVulnTrap implements TrapInterface
             return $notFound->handle($request, $response, $profile);
         }
 
+        if (preg_match('#^/wp-content/themes/([\w-]+)/readme\.txt$#i', $path, $m) === 1) {
+            $readme = WordPressThemeRegistry::generateReadmeTxt($m[1]);
+            return $readme !== null
+                ? $response->setContentType('text/plain; charset=UTF-8')->setBody($readme)
+                : (new NotFoundTrap())->handle($request, $response, $profile);
+        }
+
         // Theme directory and subdirectories (known themes)
         if (preg_match('#^/wp-content/themes/([\w-]+)(?:/(.*))?$#i', $path, $m)) {
             $themeSlug = $m[1];
             $subpath = $m[2] ?? '';
-            $dirResponse = WordPressThemeRegistry::getThemeDirectoryResponse($themeSlug, $subpath);
+            $dirResponse = WordPressThemeRegistry::getThemeDirectoryResponse($themeSlug, $subpath, $profile);
             if ($dirResponse !== null) {
                 $response->setStatusCode($dirResponse['status']);
                 $response->setContentType($dirResponse['content_type']);
@@ -190,11 +216,21 @@ class FakeVulnTrap implements TrapInterface
             }
         }
 
+        // A file nobody knows. PHP files of plugins and themes print nothing when
+        // they are called, everything else would be sent or not found.
+        if (preg_match('#^/wp-content/.*\.(?!php$)\w+$#i', $path) === 1) {
+            return (new NotFoundTrap())->handle($request, $response, $profile);
+        }
+
         // /wp-content/uploads/ - Fake directory listing
-        if ($path === '/wp-content/uploads/' || str_starts_with($path, '/wp-content/uploads/')) {
+        if (str_starts_with($path, '/wp-content/uploads/')) {
+            $directories = $this->uploadDirectories(rtrim($path, '/') . '/');
+            if ($directories === null) {
+                return (new NotFoundTrap())->handle($request, $response, $profile);
+            }
             $response->setStatusCode(200);
             $response->setContentType('text/html; charset=UTF-8');
-            $response->setBody($this->getFakeUploadsListing($path));
+            $response->setBody(ServerPage::listing($profile, rtrim($path, '/') . '/', $directories));
             return $response;
         }
 
@@ -202,7 +238,7 @@ class FakeVulnTrap implements TrapInterface
         if ($path === '/wp-includes' || str_starts_with($path, '/wp-includes/')) {
             $response->setStatusCode(403);
             $response->setContentType('text/html; charset=UTF-8');
-            $response->setBody($this->getForbiddenPage());
+            $response->setBody(ServerPage::forbidden($profile));
             return $response;
         }
 
@@ -240,15 +276,15 @@ class FakeVulnTrap implements TrapInterface
         if ($path === '/sites/default/settings.php') {
             $response->setStatusCode(403);
             $response->setContentType('text/html; charset=UTF-8');
-            $response->setBody($this->getDrupalForbidden());
+            $response->setBody(ServerPage::forbidden($profile));
             return $response;
         }
 
         // /user/1 - Fake admin user profile
-        if (preg_match('#^/user/(\d+)$#', $path, $matches)) {
+        if (preg_match('#^/user/([12])$#', $path, $matches)) {
             $data = $profile->getTemplateData();
             $data['user_id'] = (int) $matches[1];
-            $data['user_name'] = $matches[1] === '1' ? 'admin' : 'user' . $matches[1];
+            $data['user_name'] = $matches[1] === '1' ? 'admin' : $profile->getSecondUser();
             $data['is_user_profile'] = true;
             $response->setStatusCode(200);
             $response->setContentType('text/html; charset=UTF-8');
@@ -256,11 +292,22 @@ class FakeVulnTrap implements TrapInterface
             return $response;
         }
 
-        // /update.php, /install.php, /core/install.php - Access denied
-        if (in_array($path, ['/update.php', '/install.php', '/core/install.php'], true)) {
+        // What the installer says on an installed site
+        if ($path === '/core/install.php') {
+            $response->setContentType('text/html; charset=UTF-8');
+            return $response->setBody($this->getDrupalMaintenancePage(
+                'Drupal already installed',
+                '<ul><li>To start over, you must empty your existing database and copy <em>default.settings.php</em> over <em>settings.php</em>.</li>'
+                    . '<li>To upgrade an existing installation, proceed to the <a href="/update.php">update script</a>.</li>'
+                    . '<li>View your <a href="' . htmlspecialchars($profile->getSiteUrl(), ENT_QUOTES, 'UTF-8') . '">existing site</a>.</li></ul>'
+            ));
+        }
+
+        // /update.php, /install.php - Access denied
+        if (in_array($path, ['/update.php', '/install.php'], true)) {
             $response->setStatusCode(403);
             $response->setContentType('text/html; charset=UTF-8');
-            $response->setBody($this->getDrupalAccessDenied($path));
+            $response->setBody($this->getDrupalMaintenancePage('Access denied', '<p>You are not authorized to access this page.</p>'));
             return $response;
         }
 
@@ -268,7 +315,7 @@ class FakeVulnTrap implements TrapInterface
         if (str_starts_with($path, '/sites/all/modules/')) {
             $response->setStatusCode(403);
             $response->setContentType('text/html; charset=UTF-8');
-            $response->setBody($this->getForbiddenPage());
+            $response->setBody(ServerPage::forbidden($profile));
             return $response;
         }
 
@@ -298,15 +345,24 @@ class FakeVulnTrap implements TrapInterface
             $response->setStatusCode(200);
             $response->setContentType('application/octet-stream');
             $response->setHeader('Content-Disposition', 'attachment; filename="configuration.php.bak"');
-            $response->setBody($this->getFakeJoomlaConfig());
+            $response->setBody($this->getFakeJoomlaConfig($profile, $this->password($request)));
             return $response;
         }
 
-        // /components/com_fabrik/ or /components/com_fields/ - Directory listing
-        if (str_starts_with($path, '/components/')) {
+        // /components/... and /plugins/... - Directory listing. PHP files there
+        // print nothing when they are called, other files do not exist.
+        if (str_starts_with($path, '/components/') || str_starts_with($path, '/plugins/')) {
+            if (preg_match('/\.(?!php$)\w+$/i', $path) === 1) {
+                return (new NotFoundTrap())->handle($request, $response, $profile);
+            }
+            $directories = match (true) {
+                $path === '/plugins/'           => ['authentication', 'content', 'editors', 'system', 'user'],
+                substr_count($path, '/') < 5    => ['forms', 'language', 'services', 'src', 'tmpl'],
+                default                         => [],
+            };
             $response->setStatusCode(200);
             $response->setContentType('text/html; charset=UTF-8');
-            $response->setBody($this->getFakeDirectoryListing($path));
+            $response->setBody(str_ends_with(strtolower($path), '.php') ? '' : ServerPage::listing($profile, rtrim($path, '/') . '/', $directories));
             return $response;
         }
 
@@ -314,15 +370,7 @@ class FakeVulnTrap implements TrapInterface
         if (str_starts_with($path, '/libraries/')) {
             $response->setStatusCode(403);
             $response->setContentType('text/html; charset=UTF-8');
-            $response->setBody($this->getForbiddenPage());
-            return $response;
-        }
-
-        // /plugins/ - Directory listing
-        if (str_starts_with($path, '/plugins/')) {
-            $response->setStatusCode(200);
-            $response->setContentType('text/html; charset=UTF-8');
-            $response->setBody($this->getFakeDirectoryListing($path));
+            $response->setBody(ServerPage::forbidden($profile));
             return $response;
         }
 
@@ -334,9 +382,16 @@ class FakeVulnTrap implements TrapInterface
     // WordPress fake content generators
     // ---------------------------------------------------------------
 
-    private function getFakeWpConfig(): string
+    private function getFakeWpConfig(CmsProfile $profile, string $password): string
     {
-        return <<<'PHP'
+        $name = $profile->getSystemName();
+        $keys = '';
+        foreach (['AUTH_KEY', 'SECURE_AUTH_KEY', 'LOGGED_IN_KEY', 'NONCE_KEY', 'AUTH_SALT', 'SECURE_AUTH_SALT', 'LOGGED_IN_SALT', 'NONCE_SALT'] as $key) {
+            $value = SiteSeed::text($key, 64, self::SALT_CHARACTERS);
+            $keys .= sprintf("define( %-19s'%s' );\n", "'{$key}',", $value);
+        }
+
+        return <<<PHP
 <?php
 /**
  * The base configuration for WordPress
@@ -346,13 +401,13 @@ class FakeVulnTrap implements TrapInterface
 
 // ** Database settings - You can get this info from your web host ** //
 /** The name of the database for WordPress */
-define( 'DB_NAME', 'wordpress_db' );
+define( 'DB_NAME', '{$name}_wp' );
 
 /** Database username */
-define( 'DB_USER', 'wpuser' );
+define( 'DB_USER', '{$name}_wp' );
 
 /** Database password */
-define( 'DB_PASSWORD', 'mySql_wp_2019' );
+define( 'DB_PASSWORD', '{$password}' );
 
 /** Database hostname */
 define( 'DB_HOST', 'localhost' );
@@ -366,21 +421,13 @@ define( 'DB_COLLATE', '' );
 /**#@+
  * Authentication unique keys and salts.
  */
-define( 'AUTH_KEY',         'gK3!x$Ym9Qz@bN5wR8&pL2*cV7#jH4fT6^dA0sE1uW' );
-define( 'SECURE_AUTH_KEY',  'mF8&hJ2@kL5!nP9#qR3$sT7%uV0^wX4*yA6+bC1dE' );
-define( 'LOGGED_IN_KEY',    'zB3!cD5@eF7#gH9$iJ1%kL3^mN5*oP7+qR9sT1uV' );
-define( 'NONCE_KEY',        'wX3!yZ5@aB7#cD9$eF1%gH3^iJ5*kL7+mN9oP1qR' );
-define( 'AUTH_SALT',        'sT3!uV5@wX7#yZ9$aB1%cD3^eF5*gH7+iJ9kL1mN' );
-define( 'SECURE_AUTH_SALT', 'oP3!qR5@sT7#uV9$wX1%yZ3^aB5*cD7+eF9gH1iJ' );
-define( 'LOGGED_IN_SALT',   'kL3!mN5@oP7#qR9$sT1%uV3^wX5*yZ7+aB9cD1eF' );
-define( 'NONCE_SALT',       'gH3!iJ5@kL7#mN9$oP1%qR3^sT5*uV7+wX9yZ1aB' );
-
+{$keys}
 /**#@-*/
 
 /**
  * WordPress database table prefix.
  */
-$table_prefix = 'wp_';
+\$table_prefix = 'wp_';
 
 /**
  * For developers: WordPress debugging mode.
@@ -430,99 +477,63 @@ PHP;
 HTML;
     }
 
-    private function getFakeDebugLog(): string
+    private function getFakeDebugLog(string $name): string
     {
-        $dates = [];
-        $base = time() - 86400;
-        for ($i = 0; $i < 15; $i++) {
-            $dates[] = gmdate('[d-M-Y H:i:s UTC]', $base + ($i * 3600));
+        $lines = explode("\n", <<<LOG
+PHP Warning:  mysqli_real_connect(): (HY000/1045): Access denied for user '{$name}_wp'@'localhost' (using password: YES) in /var/www/html/wp-includes/class-wpdb.php on line 1987
+PHP Notice:  Trying to get property 'post_type' of non-object in /var/www/html/wp-includes/post.php on line 243
+PHP Warning:  Cannot modify header information - headers already sent by (output started at /var/www/html/wp-content/plugins/revslider/includes/slider.class.php:47) in /var/www/html/wp-includes/pluggable.php on line 1435
+PHP Fatal error:  Allowed memory size of 268435456 bytes exhausted (tried to allocate 4096 bytes) in /var/www/html/wp-includes/wp-db.php on line 2056
+PHP Warning:  file_get_contents(/var/www/html/wp-content/uploads/2024/01/backup.sql): failed to open stream: No such file or directory in /var/www/html/wp-content/plugins/backup-plugin/backup.php on line 112
+PHP Notice:  Undefined index: user_login in /var/www/html/wp-includes/user.php on line 237
+PHP Warning:  Invalid argument supplied for foreach() in /var/www/html/wp-content/themes/Avada/includes/lib/inc/class-fusion-dynamic-css.php on line 89
+PHP Warning:  mysqli_real_connect(): (HY000/2002): Connection refused in /var/www/html/wp-includes/class-wpdb.php on line 1987
+WordPress database error Table '{$name}_wp.wp_options' doesn't exist for query SELECT option_value FROM wp_options WHERE option_name = 'siteurl' LIMIT 1
+PHP Notice:  Trying to access array offset on value of type bool in /var/www/html/wp-content/plugins/woocommerce/includes/class-wc-session-handler.php on line 73
+PHP Warning:  call_user_func_array() expects parameter 1 to be a valid callback in /var/www/html/wp-includes/class-wp-hook.php on line 324
+PHP Fatal error:  Uncaught Error: Class 'RevSliderFront' not found in /var/www/html/wp-content/plugins/revslider/revslider.php:75
+PHP Warning:  session_start(): Cannot start session when headers already sent in /var/www/html/wp-content/plugins/contact-form-7/includes/controller.php on line 15
+PHP Notice:  wp_enqueue_script was called incorrectly. Scripts and styles should not be registered or enqueued until the wp_enqueue_scripts hook. in /var/www/html/wp-includes/functions.php on line 5865
+WordPress database error Got error 28 from storage engine for query SELECT * FROM wp_posts WHERE post_status = 'publish' ORDER BY post_date DESC LIMIT 10
+LOG);
+        $time = gmmktime(0, 0, 0) - 2 * 86400;
+        $log = '';
+        foreach (SiteSeed::shuffle('debug-log', $lines) as $line) {
+            $time += SiteSeed::int('debug-log-' . $line, 600, 10000);
+            $log .= gmdate('[d-M-Y H:i:s \U\T\C] ', $time) . $line . "\n";
         }
 
-        return <<<LOG
-{$dates[0]} PHP Warning:  mysqli_real_connect(): (HY000/1045): Access denied for user 'wpuser'@'localhost' (using password: YES) in /var/www/html/wp-includes/class-wpdb.php on line 1987
-{$dates[1]} PHP Notice:  Trying to get property 'post_type' of non-object in /var/www/html/wp-includes/post.php on line 243
-{$dates[2]} PHP Warning:  Cannot modify header information - headers already sent by (output started at /var/www/html/wp-content/plugins/revslider/includes/slider.class.php:47) in /var/www/html/wp-includes/pluggable.php on line 1435
-{$dates[3]} PHP Fatal error:  Allowed memory size of 268435456 bytes exhausted (tried to allocate 4096 bytes) in /var/www/html/wp-includes/wp-db.php on line 2056
-{$dates[4]} PHP Warning:  file_get_contents(/var/www/html/wp-content/uploads/2024/01/backup.sql): failed to open stream: No such file or directory in /var/www/html/wp-content/plugins/backup-plugin/backup.php on line 112
-{$dates[5]} PHP Notice:  Undefined index: user_login in /var/www/html/wp-includes/user.php on line 237
-{$dates[6]} PHP Warning:  Invalid argument supplied for foreach() in /var/www/html/wp-content/themes/Avada/includes/lib/inc/class-fusion-dynamic-css.php on line 89
-{$dates[7]} PHP Warning:  mysqli_real_connect(): (HY000/2002): Connection refused in /var/www/html/wp-includes/class-wpdb.php on line 1987
-{$dates[8]} WordPress database error Table 'wordpress_db.wp_options' doesn't exist for query SELECT option_value FROM wp_options WHERE option_name = 'siteurl' LIMIT 1
-{$dates[9]} PHP Notice:  Trying to access array offset on value of type bool in /var/www/html/wp-content/plugins/woocommerce/includes/class-wc-session-handler.php on line 73
-{$dates[10]} PHP Warning:  call_user_func_array() expects parameter 1 to be a valid callback in /var/www/html/wp-includes/class-wp-hook.php on line 324
-{$dates[11]} PHP Fatal error:  Uncaught Error: Class 'RevSliderFront' not found in /var/www/html/wp-content/plugins/revslider/revslider.php:75
-{$dates[12]} PHP Warning:  session_start(): Cannot start session when headers already sent in /var/www/html/wp-content/plugins/contact-form-7/includes/controller.php on line 15
-{$dates[13]} PHP Notice:  wp_enqueue_script was called incorrectly. Scripts and styles should not be registered or enqueued until the wp_enqueue_scripts hook. in /var/www/html/wp-includes/functions.php on line 5865
-{$dates[14]} WordPress database error Got error 28 from storage engine for query SELECT * FROM wp_posts WHERE post_status = 'publish' ORDER BY post_date DESC LIMIT 10
-LOG;
+        return $log;
     }
 
-    private function getFakeDirectoryListing(string $path): string
+    /**
+     * Years in the upload directory and the months of each year.
+     *
+     * @return list<string>|null Null for a directory that does not exist.
+     */
+    private function uploadDirectories(string $path): ?array
     {
-        $escapedPath = htmlspecialchars($path, ENT_QUOTES, 'UTF-8');
-        $date = gmdate('Y-M-d H:i');
+        $years = range((int) gmdate('Y') - 2, (int) gmdate('Y'));
+        if ($path === '/wp-content/uploads/') {
+            return array_map(strval(...), $years);
+        }
+        if (preg_match('#^/wp-content/uploads/(\d{4})/(?:(\d\d)/)?$#', $path, $match) !== 1 || !in_array((int) $match[1], $years, true)) {
+            return null;
+        }
+        $months = range(1, (int) $match[1] === end($years) ? (int) gmdate('n') : 12);
+        if (!isset($match[2])) {
+            return array_map(static fn (int $month): string => sprintf('%02d', $month), $months);
+        }
 
-        return <<<HTML
-<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 3.2 Final//EN">
-<html>
-<head><title>Index of {$escapedPath}</title></head>
-<body>
-<h1>Index of {$escapedPath}</h1>
-<pre>
-<img src="/icons/blank.gif" alt="[ICO]"> <a href="?C=N;O=D">Name</a>                    <a href="?C=M;O=A">Last modified</a>      <a href="?C=S;O=A">Size</a>  <a href="?C=D;O=A">Description</a>
-<hr>
-<img src="/icons/back.gif" alt="[PARENTDIR]"> <a href="../">Parent Directory</a>                             -
-<img src="/icons/folder.gif" alt="[DIR]"> <a href="css/">css/</a>                    {$date}    -
-<img src="/icons/folder.gif" alt="[DIR]"> <a href="js/">js/</a>                     {$date}    -
-<img src="/icons/folder.gif" alt="[DIR]"> <a href="includes/">includes/</a>               {$date}    -
-<img src="/icons/text.gif" alt="[TXT]"> <a href="readme.txt">readme.txt</a>              {$date}  2.3K
-<img src="/icons/unknown.gif" alt="[   ]"> <a href="index.php">index.php</a>               {$date}  1.1K
-<hr>
-</pre>
-<address>Apache/2.4.58 (Ubuntu) Server at localhost Port 80</address>
-</body>
-</html>
-HTML;
+        return in_array((int) $match[2], $months, true) ? [] : null;
     }
 
-    private function getFakeUploadsListing(string $path): string
+    /**
+     * Database password in a leaked configuration file, recognised when used.
+     */
+    private function password(Request $request): string
     {
-        $date = gmdate('Y-M-d H:i');
-
-        return <<<HTML
-<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 3.2 Final//EN">
-<html>
-<head><title>Index of /wp-content/uploads/</title></head>
-<body>
-<h1>Index of /wp-content/uploads/</h1>
-<pre>
-<img src="/icons/blank.gif" alt="[ICO]"> <a href="?C=N;O=D">Name</a>                    <a href="?C=M;O=A">Last modified</a>      <a href="?C=S;O=A">Size</a>  <a href="?C=D;O=A">Description</a>
-<hr>
-<img src="/icons/back.gif" alt="[PARENTDIR]"> <a href="../">Parent Directory</a>                             -
-<img src="/icons/folder.gif" alt="[DIR]"> <a href="2024/">2024/</a>                   {$date}    -
-<img src="/icons/folder.gif" alt="[DIR]"> <a href="2023/">2023/</a>                   {$date}    -
-<img src="/icons/folder.gif" alt="[DIR]"> <a href="woocommerce_uploads/">woocommerce_uploads/</a>    {$date}    -
-<hr>
-</pre>
-<address>Apache/2.4.58 (Ubuntu) Server at localhost Port 80</address>
-</body>
-</html>
-HTML;
-    }
-
-    private function getForbiddenPage(): string
-    {
-        return <<<'HTML'
-<!DOCTYPE HTML PUBLIC "-//IETF//DTD HTML 2.0//EN">
-<html><head>
-<title>403 Forbidden</title>
-</head><body>
-<h1>Forbidden</h1>
-<p>You don't have permission to access this resource.</p>
-<hr>
-<address>Apache/2.4.58 (Ubuntu) Server at localhost Port 80</address>
-</body></html>
-HTML;
+        return Honeytoken::issueOrRandom($this->db, 'db_password', $request->getIp(), $request->getPath());
     }
 
     // ---------------------------------------------------------------
@@ -543,40 +554,26 @@ HTML;
         return $changelog;
     }
 
-    private function getDrupalForbidden(): string
+    /**
+     * A page outside the site, as the installer and the update script show it.
+     */
+    private function getDrupalMaintenancePage(string $title, string $html): string
     {
-        return <<<'HTML'
-<!DOCTYPE html>
-<html>
-<head><title>403 Forbidden</title></head>
-<body>
-<h1>Forbidden</h1>
-<p>You don't have permission to access /sites/default/settings.php on this server.</p>
-<p>Additionally, a 403 Forbidden error was encountered while trying to use an ErrorDocument to handle the request.</p>
-<hr>
-<address>Apache/2.4.58 (Ubuntu) Server at localhost Port 80</address>
-</body>
-</html>
-HTML;
-    }
-
-    private function getDrupalAccessDenied(string $path): string
-    {
-        $escaped = htmlspecialchars($path, ENT_QUOTES, 'UTF-8');
-
         return <<<HTML
 <!DOCTYPE html>
-<html>
+<html lang="en" dir="ltr">
 <head>
-<title>Access denied | Drupal</title>
-<style>body{font-family:Georgia,"Times New Roman",serif;color:#494949;background:#fff;margin:2em}h1{font-size:1.3em;font-weight:normal;margin:0 0 .5em}</style>
+<meta charset="utf-8" />
+<meta name="robots" content="noindex, nofollow" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>{$title} | Drupal</title>
+<style>body{background:#f3f4f9;color:#232429;font-family:BlinkMacSystemFont,-apple-system,"Segoe UI",Roboto,sans-serif;line-height:1.5;margin:0;padding:3em 1em}main{background:#fff;border:1px solid #d3d4d9;margin:0 auto;max-width:48rem;padding:2em}h1{font-size:1.8em;line-height:1.3;margin:0 0 .6em}a{color:#003ecc}</style>
 </head>
-<body>
-<h1>Access denied</h1>
-<p>You are not authorized to access this page.</p>
-<p>If you are already logged in, please contact the site administrator.</p>
-<hr>
-<small>{$escaped} - Drupal</small>
+<body class="maintenance-page">
+<main role="main">
+<h1>{$title}</h1>
+{$html}
+</main>
 </body>
 </html>
 HTML;
@@ -636,72 +633,78 @@ HTML;
 XML;
     }
 
-    private function getFakeJoomlaConfig(): string
+    private function getFakeJoomlaConfig(CmsProfile $profile, string $password): string
     {
-        return <<<'PHP'
+        $name = $profile->getSystemName();
+        $domain = $profile->getDomain();
+        $siteName = addcslashes($profile->getSiteName(), "'\\");
+        $prefix = SiteSeed::text('table-prefix', 5, 'abcdefghijklmnopqrstuvwxyz0123456789');
+        $secret = SiteSeed::text('joomla-secret', 16, 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789');
+
+        return <<<PHP
 <?php
 class JConfig {
-    public $offline = false;
-    public $offline_message = 'This site is down for maintenance.<br>Please check back again soon.';
-    public $display_offline_message = 1;
-    public $offline_image = '';
-    public $sitename = 'My Joomla Site';
-    public $editor = 'tinymce';
-    public $captcha = '0';
-    public $list_limit = 20;
-    public $access = 1;
-    public $debug = false;
-    public $debug_lang = false;
-    public $debug_lang_const = true;
-    public $dbtype = 'mysqli';
-    public $host = 'localhost';
-    public $user = 'joomla_dbuser';
-    public $password = 'J00ml@_Pr0d#2024!';
-    public $db = 'joomla_production';
-    public $dbprefix = 'jml_';
-    public $dbencryption = 0;
-    public $dbsslverifyservercert = false;
-    public $dbsslkey = '';
-    public $dbsslcert = '';
-    public $dbsslca = '';
-    public $dbsslcipher = '';
-    public $force_ssl = 0;
-    public $live_site = '';
-    public $secret = 'aK4x8mZnQ9vBw3yR7cE2fH5jL0pS6tU';
-    public $gzip = false;
-    public $error_reporting = 'default';
-    public $helpurl = 'https://help.joomla.org/proxy?keyref=Help{major}{minor}:{keyref}&lang={langcode}';
-    public $offset = 'UTC';
-    public $mailer = 'mail';
-    public $mailfrom = 'admin@example.com';
-    public $fromname = 'My Joomla Site';
-    public $sendmail = '/usr/sbin/sendmail';
-    public $smtpauth = false;
-    public $smtpuser = '';
-    public $smtppass = '';
-    public $smtphost = 'localhost';
-    public $smtpsecure = 'none';
-    public $smtpport = 25;
-    public $caching = 0;
-    public $cache_handler = 'file';
-    public $cachetime = 15;
-    public $cache_platformprefix = false;
-    public $MetaDesc = '';
-    public $MetaAuthor = true;
-    public $MetaVersion = false;
-    public $robots = '';
-    public $sef = true;
-    public $sef_rewrite = false;
-    public $sef_suffix = false;
-    public $unicodeslugs = false;
-    public $feed_limit = 10;
-    public $feed_email = 'none';
-    public $log_path = '/var/www/html/administrator/logs';
-    public $tmp_path = '/var/www/html/tmp';
-    public $lifetime = 15;
-    public $session_handler = 'database';
-    public $shared_session = false;
-    public $session_metadata = true;
+    public \$offline = false;
+    public \$offline_message = 'This site is down for maintenance.<br>Please check back again soon.';
+    public \$display_offline_message = 1;
+    public \$offline_image = '';
+    public \$sitename = '{$siteName}';
+    public \$editor = 'tinymce';
+    public \$captcha = '0';
+    public \$list_limit = 20;
+    public \$access = 1;
+    public \$debug = false;
+    public \$debug_lang = false;
+    public \$debug_lang_const = true;
+    public \$dbtype = 'mysqli';
+    public \$host = 'localhost';
+    public \$user = '{$name}_web';
+    public \$password = '{$password}';
+    public \$db = '{$name}_web';
+    public \$dbprefix = '{$prefix}_';
+    public \$dbencryption = 0;
+    public \$dbsslverifyservercert = false;
+    public \$dbsslkey = '';
+    public \$dbsslcert = '';
+    public \$dbsslca = '';
+    public \$dbsslcipher = '';
+    public \$force_ssl = 0;
+    public \$live_site = '';
+    public \$secret = '{$secret}';
+    public \$gzip = false;
+    public \$error_reporting = 'default';
+    public \$helpurl = 'https://help.joomla.org/proxy?keyref=Help{major}{minor}:{keyref}&lang={langcode}';
+    public \$offset = 'UTC';
+    public \$mailer = 'mail';
+    public \$mailfrom = 'web@mail.{$domain}';
+    public \$fromname = '{$siteName}';
+    public \$sendmail = '/usr/sbin/sendmail';
+    public \$smtpauth = false;
+    public \$smtpuser = '';
+    public \$smtppass = '';
+    public \$smtphost = 'localhost';
+    public \$smtpsecure = 'none';
+    public \$smtpport = 25;
+    public \$caching = 0;
+    public \$cache_handler = 'file';
+    public \$cachetime = 15;
+    public \$cache_platformprefix = false;
+    public \$MetaDesc = '';
+    public \$MetaAuthor = true;
+    public \$MetaVersion = false;
+    public \$robots = '';
+    public \$sef = true;
+    public \$sef_rewrite = false;
+    public \$sef_suffix = false;
+    public \$unicodeslugs = false;
+    public \$feed_limit = 10;
+    public \$feed_email = 'none';
+    public \$log_path = '/var/www/html/administrator/logs';
+    public \$tmp_path = '/var/www/html/tmp';
+    public \$lifetime = 15;
+    public \$session_handler = 'database';
+    public \$shared_session = false;
+    public \$session_metadata = true;
 }
 PHP;
     }

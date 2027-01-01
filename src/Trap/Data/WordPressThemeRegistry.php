@@ -5,7 +5,9 @@ declare(strict_types=1);
 namespace ReportedIp\Honeypot\Trap\Data;
 
 use ReportedIp\Honeypot\Detection\VulnerabilityCatalog;
+use ReportedIp\Honeypot\Profile\CmsProfile;
 use ReportedIp\Honeypot\Profile\CmsVersion;
+use ReportedIp\Honeypot\Trap\ServerPage;
 
 /**
  * Registry of emulated WordPress themes with style.css generation.
@@ -158,11 +160,44 @@ CSS;
     }
 
     /**
+     * Generate the readme.txt, where version scanners look for the stable tag.
+     */
+    public static function generateReadmeTxt(string $slug): ?string
+    {
+        $theme = self::getTheme($slug);
+        if ($theme === null) {
+            return null;
+        }
+        $contributor = $theme['author'] === 'the WordPress team' ? 'wordpressdotorg' : strtolower(preg_replace('/\W+/', '', $theme['author']) ?? '');
+
+        return <<<README
+=== {$theme['name']} ===
+Contributors: {$contributor}
+Requires at least: {$theme['requires']}
+Tested up to: {$theme['tested']}
+Requires PHP: {$theme['requires_php']}
+Stable tag: {$theme['version']}
+License: {$theme['license']}
+License URI: http://www.gnu.org/licenses/gpl-2.0.html
+
+== Description ==
+
+{$theme['description']}
+
+== Changelog ==
+
+= {$theme['version']} =
+* Maintenance release.
+
+README;
+    }
+
+    /**
      * Determine the appropriate response for a theme subdirectory request.
      *
      * @return array{status: int, content_type: string, body: string}|null Null if not a known theme.
      */
-    public static function getThemeDirectoryResponse(string $slug, string $subpath): ?array
+    public static function getThemeDirectoryResponse(string $slug, string $subpath, CmsProfile $profile): ?array
     {
         if (!self::hasTheme($slug)) {
             return null;
@@ -185,7 +220,7 @@ CSS;
             return [
                 'status' => 403,
                 'content_type' => 'text/html; charset=UTF-8',
-                'body' => self::getForbiddenPage(),
+                'body' => ServerPage::forbidden($profile),
             ];
         }
 
@@ -226,20 +261,5 @@ CSS;
         }
 
         return "/*!\n * {$theme['name']} v{$theme['version']}\n * (c) {$theme['author']}\n */\n";
-    }
-
-    private static function getForbiddenPage(): string
-    {
-        return <<<'HTML'
-<!DOCTYPE HTML PUBLIC "-//IETF//DTD HTML 2.0//EN">
-<html><head>
-<title>403 Forbidden</title>
-</head><body>
-<h1>Forbidden</h1>
-<p>You don't have permission to access this resource.</p>
-<hr>
-<address>Apache/2.4.58 (Ubuntu) Server at localhost Port 80</address>
-</body></html>
-HTML;
     }
 }

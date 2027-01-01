@@ -20,7 +20,7 @@ final class FakeVulnTrapTest extends TestCase
         $request = $this->createRequest(['uri' => '/wp-content/uploads/?C=N;O=D']);
         $response = (new FakeVulnTrap())->handle($request, new Response(), new WordPressProfile());
         $this->t->assertEquals(200, $response->getStatusCode());
-        $this->t->assertTrue(str_contains($response->getBody(), 'Index of /wp-content/uploads/'), 'listing expected');
+        $this->t->assertTrue(str_contains($response->getBody(), 'Index of /wp-content/uploads'), 'listing expected');
     }
 
     public function testAppendedSortLinkEndsTheLoop(): void
