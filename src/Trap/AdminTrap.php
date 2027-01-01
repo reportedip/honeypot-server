@@ -59,7 +59,9 @@ class AdminTrap implements TrapInterface, DatabaseAwareInterface
 
         // Authenticated (fake) session: capture plugin/theme upload payloads.
         if ($request->isPost() && $this->isUploadRequest($request)) {
-            $this->captureUpload($request);
+            if ($this->db !== null) {
+                self::captureUpload($this->db, $request, 'admin_upload');
+            }
             $response->setStatusCode(200);
             $response->setContentType('text/html; charset=UTF-8');
             $response->setHeader('X-Robots-Tag', 'noindex, nofollow');
@@ -99,15 +101,11 @@ class AdminTrap implements TrapInterface, DatabaseAwareInterface
     }
 
     /**
-     * Persist uploaded file contents (multipart) and the raw body for intel.
+     * Persist uploaded file contents (multipart) or the raw body for intel.
      */
-    private function captureUpload(Request $request): void
+    public static function captureUpload(Database $db, Request $request, string $type): void
     {
-        if ($this->db === null) {
-            return;
-        }
-
-        $capture = new PayloadCapture($this->db);
+        $capture = new PayloadCapture($db);
         $captured = false;
 
         foreach ($request->getFiles() as $file) {
@@ -115,14 +113,14 @@ class AdminTrap implements TrapInterface, DatabaseAwareInterface
             if ($content === '') {
                 continue;
             }
-            $capture->store($request, 'admin_upload', $content, $file['name'], $file['type']);
+            $capture->store($request, $type, $content, $file['name'], $file['type']);
             $captured = true;
         }
 
         // Fall back to the raw body (e.g. base64 / raw-POST uploads).
         $body = $request->getBody();
         if (!$captured && $body !== '') {
-            $capture->store($request, 'admin_upload_body', $body, basename($request->getPath()));
+            $capture->store($request, $type . '_body', $body, basename($request->getPath()));
         }
     }
 

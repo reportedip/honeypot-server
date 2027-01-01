@@ -345,6 +345,7 @@ final class App
             new Trap\DbAdminTrap(),
             new Trap\SystemInfoTrap(),
             new Trap\WebshellTrap(),
+            new Trap\ExploitTrap(),
         ];
 
         foreach ($traps as $trap) {
@@ -360,10 +361,10 @@ final class App
      */
     private function serveTrap(Request $request, Router $router): void
     {
-        $route = $router->route($request);
+        $name = Trap\ExploitTrap::applies($request, $this->profile) ? 'exploit' : $router->route($request)['trap'];
         $response = new Response();
 
-        $trap = $this->traps[$route['trap']] ?? $this->traps['not_found'];
+        $trap = $this->traps[$name] ?? $this->traps['not_found'];
         $trap->handle($request, $response, $this->profile)->send();
     }
 
@@ -399,8 +400,10 @@ final class App
                 $visitorType = 'hacker';
             }
 
-            // Route-based override: visiting trap routes alone is enough to classify as hacker
+            // Route-based override: visiting trap routes alone is enough to classify as hacker.
+            // Author archives share the 'vuln' route but are linked from every post.
             if (in_array($routeType, $suspiciousRoutes, true)
+                && !str_starts_with($request->getPath(), '/author/')
                 && !in_array($visitorType, ['good_bot', 'ai_agent', 'hacker'], true)) {
                 $visitorType = 'hacker';
             }
