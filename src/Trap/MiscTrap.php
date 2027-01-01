@@ -17,12 +17,6 @@ use ReportedIp\Honeypot\Profile\CmsProfile;
  */
 class MiscTrap implements TrapInterface
 {
-    /** Own neutral icon (PNG, 32x32); the logos of the real systems are trademarks. */
-    private const ICON = 'iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAYAAABzenr0AAAAX0lEQVR42mNgwAGs3EL+UxMzEAOobSlJjqGX5VgdQW/LMRwxsh0wUJbDHTHqgCHhgE9fvpGFRx0wfBwwmgtGHUCtBDfqgKHrgNFcMLwdMNoqHhQOGPCu2aDonA5U9xwAJlChIv//6k4AAAAASUVORK5CYII=';
-
-    private const ICON_SVG = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="6" fill="#3a4654"/>'
-        . '<path fill="#f2f4f6" d="M9 10h14v4H9zM9 18h9v4H9z"/></svg>';
-
     /** Scripts and styles that the pages of a real installation load. */
     private const ASSETS = '#^(?:'
         . '/wp-includes/js/(?:dist/[\w/-]+|jquery/jquery(?:-migrate)?|wp-embed|wp-emoji-release|wp-util|comment-reply|admin-bar|underscore|backbone|hoverIntent)(?:\.min)?\.js'
@@ -71,11 +65,12 @@ class MiscTrap implements TrapInterface
             return $response->redirect('/wp-includes/images/w-logo-gray-white-bg.png');
         }
         if (preg_match('#^/(?:favicon\.ico|wp-includes/images/w-logo-[\w-]+\.png|core/(?:misc|themes/olivero)/favicon\.ico|media/system/images/favicon\.ico)$#', $path)) {
-            return $response->setContentType($isWordPress ? 'image/png' : 'image/vnd.microsoft.icon')
-                ->setBody((string) base64_decode(self::ICON));
+            return $isWordPress
+                ? $response->setContentType('image/png')->setBody(SiteIcon::png())
+                : $response->setContentType('image/vnd.microsoft.icon')->setBody(SiteIcon::ico());
         }
         if ($path === '/media/system/images/joomla-favicon.svg') {
-            return $response->setContentType('image/svg+xml')->setBody(self::ICON_SVG);
+            return $response->setContentType('image/svg+xml')->setBody(SiteIcon::svg());
         }
 
         if ($isWordPress && $path === '/sitemap.xml') {

@@ -29,7 +29,7 @@ class DrupalProfile extends CmsProfile
      */
     public function getDefaultHeaders(): array
     {
-        return ['X-Powered-By' => 'PHP/8.2.14'];
+        return ['X-Powered-By' => 'PHP/' . $this->getPhpVersion()];
     }
 
     public function applyRouteHeaders(string $trap, Request $request, Response $response): void
@@ -171,13 +171,14 @@ class DrupalProfile extends CmsProfile
         $lang = $this->config['content_language'] ?? 'en';
 
         return [
-            'site_name'    => $this->getSiteName('Meridian Digital'),
+            'site_name'    => $this->getSiteName(),
             'site_url'     => $this->getSiteUrl(),
             'drupal_version' => $this->getVersion(),
             'theme'        => 'olivero',
             'language'     => $lang === 'de' ? 'de' : 'en',
             'content_language' => $lang,
             'admin_email'  => 'admin@example.com',
+            'second_user'  => $this->getSecondUser(),
             'site_content' => $this->getSiteContent(),
         ];
     }

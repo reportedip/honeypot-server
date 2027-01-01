@@ -6,6 +6,7 @@ namespace ReportedIp\Honeypot\Profile;
 
 use ReportedIp\Honeypot\Core\Request;
 use ReportedIp\Honeypot\Core\Response;
+use ReportedIp\Honeypot\Core\SiteSeed;
 
 /**
  * Joomla CMS profile.
@@ -29,7 +30,7 @@ class JoomlaProfile extends CmsProfile
      */
     public function getDefaultHeaders(): array
     {
-        return ['X-Powered-By' => 'PHP/8.2.14'];
+        return ['X-Powered-By' => 'PHP/' . $this->getPhpVersion()];
     }
 
     public function applyRouteHeaders(string $trap, Request $request, Response $response): void
@@ -66,7 +67,7 @@ class JoomlaProfile extends CmsProfile
     private function startSession(Request $request, Response $response): void
     {
         $client = str_starts_with($request->getPath(), '/administrator') ? 'administrator' : 'site';
-        $name = hash_hmac('md5', $client . $this->siteUrl, (string) ($this->config['api_key'] ?? ''));
+        $name = SiteSeed::hex('session-' . $client, 32);
         if (!str_contains($request->getHeader('Cookie') ?? '', $name . '=')) {
             $secure = str_starts_with($this->siteUrl, 'https:') ? ' secure;' : '';
             $response->addHeader('Set-Cookie', $name . '=' . bin2hex(random_bytes(16)) . '; path=/;' . $secure . ' HttpOnly');
@@ -187,13 +188,14 @@ class JoomlaProfile extends CmsProfile
         $lang = $this->config['content_language'] ?? 'en';
 
         return [
-            'site_name'      => $this->getSiteName('Meridian Digital'),
+            'site_name'      => $this->getSiteName(),
             'site_url'       => $this->getSiteUrl(),
             'joomla_version' => $this->getVersion(),
             'template'       => 'cassiopeia',
             'language'       => $lang === 'de' ? 'de-DE' : 'en-GB',
             'content_language' => $lang,
             'admin_email'    => 'admin@example.com',
+            'second_user'    => $this->getSecondUser(),
             'site_content'   => $this->getSiteContent(),
         ];
     }

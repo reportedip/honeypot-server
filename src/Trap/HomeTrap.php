@@ -70,8 +70,9 @@ class HomeTrap implements TrapInterface, DatabaseAwareInterface
      */
     private function injectHiddenBaitLink(Response $response): void
     {
-        $link = '<a href="' . SpiderTrap::hiddenPath()
-            . '" style="position:absolute;left:-9999px" aria-hidden="true" rel="nofollow">Member Area</a>';
+        $path = SpiderTrap::hiddenPath();
+        $link = '<a href="' . $path . '" style="position:absolute;left:-9999px" aria-hidden="true" rel="nofollow">'
+            . ucfirst(explode('-', trim($path, '/'))[0]) . '</a>';
 
         $body = $response->getBody();
         if (stripos($body, '</body>') !== false) {

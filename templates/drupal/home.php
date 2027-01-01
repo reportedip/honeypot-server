@@ -8,6 +8,8 @@
  * $contact_success, $is_user_profile, $user_name, $user_id
  */
 
+use ReportedIp\Honeypot\Core\SiteSeed;
+
 require __DIR__ . '/parts/setup.php';
 
 $isSearch = !empty($is_search_page);
@@ -32,6 +34,8 @@ if ($isSearch) {
     $status = !empty($contact_success) ? $message('status', $t('Your message has been sent.', 'Ihre Nachricht wurde gesendet.')) : null;
 } elseif ($isProfile) {
     $pageTitle = $e($user_name ?? 'admin');
+    $years = SiteSeed::int('member-years', 2, 7);
+    $months = SiteSeed::int('member-months', 2, 11);
     $currentPath = 'user/' . (int) ($user_id ?? 1);
     $bodyClass = 'path-user';
 } else {
@@ -70,9 +74,9 @@ require __DIR__ . '/parts/header.php';
 </form>
 <?php endif; ?>
 <?php elseif ($isProfile): ?>
-<article class="profile"><h2><?php echo $t('Member for', 'Mitglied seit'); ?></h2><p><?php echo $t('2 years 3 months', '2 Jahre 3 Monate'); ?></p></article>
+<article class="profile"><h2><?php echo $t('Member for', 'Mitglied seit'); ?></h2><p><?php echo $t("{$years} years {$months} months", "{$years} Jahre {$months} Monate"); ?></p></article>
 <?php else: ?>
-<div class="views-element-container"><div class="view view-frontpage view-id-frontpage view-display-id-page_1 grid-full layout--pass--content-narrow js-view-dom-id-<?php echo hash('sha256', $base . 'frontpage'); ?>">
+<div class="views-element-container"><div class="view view-frontpage view-id-frontpage view-display-id-page_1 grid-full layout--pass--content-narrow js-view-dom-id-<?php echo SiteSeed::hex('view-frontpage'); ?>">
     <div class="view-content">
 <?php if ($posts === []): ?>
       <p><?php echo $t('No front page content has been created yet.', 'Bisher wurde kein Startseiteninhalt erstellt.'); ?></p>

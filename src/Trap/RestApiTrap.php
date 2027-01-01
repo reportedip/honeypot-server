@@ -6,6 +6,7 @@ namespace ReportedIp\Honeypot\Trap;
 
 use ReportedIp\Honeypot\Core\Request;
 use ReportedIp\Honeypot\Core\Response;
+use ReportedIp\Honeypot\Core\SiteSeed;
 use ReportedIp\Honeypot\Detection\Honeytoken;
 use ReportedIp\Honeypot\Persistence\Database;
 use ReportedIp\Honeypot\Profile\CmsProfile;
@@ -103,7 +104,7 @@ class RestApiTrap implements TrapInterface, DatabaseAwareInterface
         // /wp-json/wp/v2/users - Fake user enumeration (the honeypot lure)
         if (preg_match('#^/wp-json/wp/v2/users(?:/([^/]+))?/?$#', $path, $match) === 1) {
             $users = [];
-            foreach ([1 => 'admin', 2 => 'editor'] as $id => $name) {
+            foreach ([1 => 'admin', 2 => $profile->getSecondUser()] as $id => $name) {
                 $users[] = [
                     'id'          => $id,
                     'name'        => $name,
@@ -339,7 +340,7 @@ class RestApiTrap implements TrapInterface, DatabaseAwareInterface
     private function drupalResource(string $siteUrl, string $type, int $id, array $attributes): array
     {
         // A UUID that stays the same for the same resource of this site
-        $hex = md5($siteUrl . $type . $id);
+        $hex = SiteSeed::hex('uuid-' . $type . $id, 32);
         $uuid = sprintf('%s-%s-4%s-a%s-%s', substr($hex, 0, 8), substr($hex, 8, 4), substr($hex, 13, 3), substr($hex, 17, 3), substr($hex, 20));
 
         return [
@@ -467,10 +468,10 @@ class RestApiTrap implements TrapInterface, DatabaseAwareInterface
             $settings = [
                 'dbtype'   => 'mysqli',
                 'host'     => 'localhost',
-                'user'     => 'joomla_prod',
+                'user'     => $profile->getSystemName() . '_web',
                 'password' => Honeytoken::issueOrRandom($this->db, 'db_password', $request->getIp(), $path),
-                'db'       => 'joomla_production',
-                'dbprefix' => 'jml_',
+                'db'       => $profile->getSystemName() . '_web',
+                'dbprefix' => SiteSeed::text('table-prefix', 5, 'abcdefghijklmnopqrstuvwxyz0123456789') . '_',
             ];
             return $this->reply($response, [
                 'links' => ['self' => $siteUrl . '/api/index.php/v1/config/application?public=true'],

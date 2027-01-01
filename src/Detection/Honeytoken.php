@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace ReportedIp\Honeypot\Detection;
 
+use ReportedIp\Honeypot\Core\SiteSeed;
 use ReportedIp\Honeypot\Persistence\Database;
 
 /**
@@ -19,21 +20,14 @@ use ReportedIp\Honeypot\Persistence\Database;
  * put it into a link or form there. Callers must leave the URL and body of such
  * requests out of the haystack.
  *
- * All honeytokens carry the shared marker prefix {@see self::MARKER} so they
- * can be located inside an arbitrary request with a single cheap regex before
- * any database lookup happens.
+ * All honeytokens of an installation carry the prefix {@see self::marker()} so
+ * they can be located inside an arbitrary request with a single cheap regex
+ * before any database lookup happens.
  */
 final class Honeytoken
 {
-    /**
-     * Shared marker embedded in every honeytoken value. Chosen to look like a
-     * plausible random substring while being unique enough to never collide
-     * with legitimate traffic.
-     */
-    public const MARKER = 'HPt';
-
-    /** Regex that extracts candidate honeytoken values from a request string. */
-    private const EXTRACT_REGEX = '/HPt[0-9a-f]{16}/';
+    /** Prefix of the tokens issued by earlier releases, the same on every installation. */
+    private const OLD_MARKER = 'HPt';
 
     /** AWS key IDs are written in A-Z and 2-7 only, so these four digits need a stand-in. */
     private const AWS_DIGITS = ['0' => 'W', '1' => 'X', '8' => 'Y', '9' => 'Z'];
@@ -41,11 +35,20 @@ final class Honeytoken
     public function __construct(private readonly Database $db) {}
 
     /**
+     * Prefix of every token this installation issues. No hexadecimal digits, so
+     * that it never appears inside a hash.
+     */
+    public static function marker(): string
+    {
+        return SiteSeed::text('token-marker', 3, 'GHJKLMNPQRSTUVWXYZghjkmnpqrstuvwxyz');
+    }
+
+    /**
      * Write a token as an AWS access key ID, which has no room for the marker.
      */
     public static function asAwsKeyId(string $token): string
     {
-        return 'AKIA' . strtoupper(strtr(substr($token, strlen(self::MARKER)), self::AWS_DIGITS));
+        return 'AKIA' . strtoupper(strtr(substr($token, strlen(self::OLD_MARKER)), self::AWS_DIGITS));
     }
 
     /**
@@ -70,7 +73,7 @@ final class Honeytoken
                 return $existing;
             }
 
-            $token = self::MARKER . bin2hex(random_bytes(8));
+            $token = self::marker() . bin2hex(random_bytes(8));
             $this->db->insert('honeypot_honeytokens', [
                 'token'        => $token,
                 'token_type'   => $type,
@@ -81,7 +84,7 @@ final class Honeytoken
             return $token;
         } catch (\Throwable $e) {
             // Never let honeytoken bookkeeping break a trap response.
-            return self::MARKER . bin2hex(random_bytes(8));
+            return self::marker() . bin2hex(random_bytes(8));
         }
     }
 
@@ -92,7 +95,7 @@ final class Honeytoken
     {
         return $db !== null
             ? (new self($db))->issue($type, $ip, $sourcePath)
-            : self::MARKER . bin2hex(random_bytes(8));
+            : self::marker() . bin2hex(random_bytes(8));
     }
 
     /**
@@ -111,10 +114,11 @@ final class Honeytoken
         }
         if (preg_match_all('/AKIA([0-9A-Z]{16})(?![0-9A-Z])/', $haystack, $keys)) {
             foreach ($keys[1] as $key) {
-                $haystack .= "\n" . self::MARKER . strtolower(strtr($key, array_flip(self::AWS_DIGITS)));
+                $digits = strtolower(strtr($key, array_flip(self::AWS_DIGITS)));
+                $haystack .= "\n" . self::marker() . $digits . "\n" . self::OLD_MARKER . $digits;
             }
         }
-        if (!preg_match_all(self::EXTRACT_REGEX, $haystack, $matches)) {
+        if (!preg_match_all('/(?:' . self::marker() . '|' . self::OLD_MARKER . ')[0-9a-f]{16}/', $haystack, $matches)) {
             return null;
         }
 

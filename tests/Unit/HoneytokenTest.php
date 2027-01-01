@@ -35,7 +35,7 @@ final class HoneytokenTest extends TestCase
     public function testIssuedTokenCarriesMarker(): void
     {
         $token = $this->honeytoken->issue('db_password', '9.9.9.9', '/.env');
-        $this->t->assertStringContains(Honeytoken::MARKER, $token);
+        $this->t->assertStringContains(Honeytoken::marker(), $token);
     }
 
     public function testIssueIsStablePerIpAndType(): void
@@ -103,7 +103,7 @@ final class HoneytokenTest extends TestCase
     public function testDetectReuseIgnoresUnknownMarkerValue(): void
     {
         // A value that looks shaped like a token but was never issued.
-        $fake = Honeytoken::MARKER . str_repeat('a', 16);
+        $fake = Honeytoken::marker() . str_repeat('a', 16);
         $result = $this->honeytoken->detectReuse('pwd=' . $fake, '10.0.0.2');
         $this->t->assertNull($result);
     }

@@ -6,6 +6,7 @@ namespace ReportedIp\Honeypot\Trap;
 
 use ReportedIp\Honeypot\Core\Request;
 use ReportedIp\Honeypot\Core\Response;
+use ReportedIp\Honeypot\Core\SiteSeed;
 use ReportedIp\Honeypot\Profile\CmsProfile;
 
 /**
@@ -42,7 +43,7 @@ final class SystemInfoTrap implements TrapInterface
 
         if (preg_match('#/actuator/env$#i', $path)) {
             $response->setContentType('application/vnd.spring-boot.actuator.v3+json');
-            $response->setBody($this->actuatorEnv());
+            $response->setBody($this->actuatorEnv($profile->getSystemName()));
             return $response;
         }
 
@@ -54,41 +55,51 @@ final class SystemInfoTrap implements TrapInterface
 
         if (preg_match('#/server-info$#i', $path)) {
             $response->setContentType('text/html; charset=UTF-8');
-            $response->setBody($this->serverInfo());
+            $response->setBody($this->serverInfo($profile));
             return $response;
         }
 
         // Default: /server-status
         $response->setContentType('text/html; charset=UTF-8');
-        $response->setBody($this->serverStatus());
+        $response->setBody($this->serverStatus($profile));
         return $response;
     }
 
-    private function serverStatus(): string
+    private function serverStatus(CmsProfile $profile): string
     {
-        $now = gmdate('D, d M Y H:i:s') . ' UTC';
+        // Restarted every two to eight weeks, with the traffic of a small site
+        $period = SiteSeed::int('uptime', 14, 56) * 86400;
+        $uptime = (time() + SiteSeed::int('restart', 0, $period)) % $period + 60;
+        $now = gmdate('l, d-M-Y H:i:s') . ' UTC';
+        $restart = gmdate('l, d-M-Y H:i:s', time() - $uptime) . ' UTC';
+        $accesses = intdiv($uptime, SiteSeed::int('request-rate', 5, 90)) + 1;
+        $traffic = number_format($accesses * SiteSeed::int('request-size', 9000, 40000) / 1048576, 1, '.', '');
+        $host = htmlspecialchars((string) parse_url($profile->getSiteUrl(), PHP_URL_HOST), ENT_QUOTES, 'UTF-8');
+        $address = ServerPage::address($profile);
 
         return <<<HTML
         <!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 3.2 Final//EN">
         <html><head><title>Apache Status</title></head><body>
-        <h1>Apache Server Status for localhost (via 127.0.0.1)</h1>
+        <h1>Apache Server Status for {$host} (via 127.0.0.1)</h1>
         <dl>
         <dt>Server Version: Apache/2.4.58 (Ubuntu)</dt>
         <dt>Server MPM: event</dt>
         <dt>Current Time: {$now}</dt>
-        <dt>Restart Time: {$now}</dt>
-        <dt>Total accesses: 184217 - Total Traffic: 3.1 GB</dt>
+        <dt>Restart Time: {$restart}</dt>
+        <dt>Total accesses: {$accesses} - Total Traffic: {$traffic} MB</dt>
         <dt>2 requests currently being processed, 8 idle workers</dt>
         </dl>
         <pre>__W__............................................................</pre>
         <hr>
-        <address>Apache/2.4.58 (Ubuntu) Server at localhost Port 80</address>
+        {$address}
         </body></html>
         HTML;
     }
 
-    private function serverInfo(): string
+    private function serverInfo(CmsProfile $profile): string
     {
+        $address = ServerPage::address($profile);
+
         return <<<HTML
         <!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 3.2 Final//EN">
         <html><head><title>Apache Server Information</title></head><body>
@@ -99,7 +110,7 @@ final class SystemInfoTrap implements TrapInterface
         <h2>Loaded Modules</h2>
         <p>core.c, mod_so.c, http_core.c, mod_php.c, mod_ssl.c, mod_rewrite.c, mod_headers.c</p>
         <hr>
-        <address>Apache/2.4.58 (Ubuntu) Server at localhost Port 80</address>
+        {$address}
         </body></html>
         HTML;
     }
@@ -113,14 +124,14 @@ final class SystemInfoTrap implements TrapInterface
             . '"info":{"href":"' . $b . '/info","templated":false}}}';
     }
 
-    private function actuatorEnv(): string
+    private function actuatorEnv(string $name): string
     {
         return '{"activeProfiles":["production"],"propertySources":['
             . '{"name":"systemProperties","properties":{"java.version":{"value":"17.0.10"},'
             . '"user.timezone":{"value":"UTC"}}},'
             . '{"name":"applicationConfig","properties":{'
-            . '"spring.datasource.url":{"value":"jdbc:mysql://localhost:3306/app"},'
-            . '"spring.datasource.username":{"value":"app_prod"},'
+            . '"spring.datasource.url":{"value":"jdbc:mysql://localhost:3306/' . $name . '"},'
+            . '"spring.datasource.username":{"value":"' . $name . '_prod"},'
             . '"server.port":{"value":"8080"}}}]}';
     }
 }

@@ -63,7 +63,8 @@ require __DIR__ . '/parts/header.php';
 <p class="comment-form-email"><label for="email"><?php echo $t('Email', 'E-Mail-Adresse'); ?> <span class="required">*</span></label> <input id="email" name="email" type="email" value="" size="30" maxlength="100" aria-describedby="email-notes" autocomplete="email" required /></p>
 <p class="comment-form-url"><label for="url">Website</label> <input id="url" name="url" type="url" value="" size="30" maxlength="200" autocomplete="url" /></p>
 <p class="comment-form-cookies-consent"><input id="wp-comment-cookies-consent" name="wp-comment-cookies-consent" type="checkbox" value="yes" /> <label for="wp-comment-cookies-consent"><?php echo $t('Save my name, email, and website in this browser for the next time I comment.', 'Meinen Namen, meine E-Mail-Adresse und meine Website in diesem Browser für die nächste Kommentierung speichern.'); ?></label></p>
-<div style="position:absolute;left:-9999px" aria-hidden="true"><label>Leave this field empty <input type="text" name="url_verify" value="" tabindex="-1" autocomplete="off" /></label></div>
+<?php echo $decoyField; ?>
+
 <p class="form-submit wp-block-button"><input name="submit" type="submit" id="submit" class="wp-block-button__link wp-element-button" value="<?php echo $t('Post Comment', 'Kommentar abschicken'); ?>" /> <input type='hidden' name='comment_post_ID' value='<?php echo $id; ?>' id='comment_post_ID' />
 <input type='hidden' name='comment_parent' id='comment_parent' value='0' />
 </p></form>	</div><!-- #respond -->
