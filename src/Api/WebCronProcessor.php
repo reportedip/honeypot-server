@@ -28,13 +28,14 @@ final class WebCronProcessor
      * rows that process misses are picked up by the next visit.
      *
      * @param int $timeBudget Seconds this PHP worker may spend on sending.
+     * @param bool $visitorWaits True when the visitor still waits for this process.
      */
-    public function process(int $timeBudget = 10): void
+    public function process(int $timeBudget = 10, bool $visitorWaits = false): void
     {
         $runner = new QueueRunner($this->db, $this->config);
 
         if ($runner->isCleanupDue() || $this->hasPendingReports()) {
-            $runner->run('web', $timeBudget);
+            $runner->run('web', $timeBudget, $visitorWaits);
         }
     }
 

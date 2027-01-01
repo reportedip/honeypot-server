@@ -61,8 +61,9 @@ final class ReportComment
      *
      * @param array<int, array<string, mixed>> $rows Rows of honeypot_logs, at least one.
      * @param string $fallbackHost Own host name for rows that did not record one.
+     * @param string[] $ownHosts Names of this honeypot, whatever Host the client sent.
      */
-    public static function build(array $rows, string $fallbackHost = ''): string
+    public static function build(array $rows, string $fallbackHost = '', array $ownHosts = []): string
     {
         usort($rows, static fn (array $a, array $b): int => (int) ($b['severity'] ?? 0) <=> (int) ($a['severity'] ?? 0));
 
@@ -70,7 +71,7 @@ final class ReportComment
         $requests = [];
         $texts = [];
         foreach ($rows as $row) {
-            $host = (string) ($row['host'] ?? '') ?: $fallbackHost;
+            $hosts = [...$ownHosts, (string) ($row['host'] ?? '') ?: $fallbackHost];
 
             if (preg_match_all('/CVE-\d{4}-\d{4,}/', (string) ($row['cve'] ?? ''), $matches)) {
                 $cves += array_flip($matches[0]);
@@ -79,13 +80,13 @@ final class ReportComment
             $request = self::clean(
                 strtoupper((string) ($row['request_method'] ?? 'GET')) . ' '
                     . rawurldecode(preg_split('/[?#]/', (string) ($row['request_uri'] ?? '/'), 2)[0] ?? '/'),
-                $host
+                $hosts
             );
             $requests[self::cut($request, self::MAX_REQUEST_BYTES)] = true;
 
             $texts[] = array_map(
                 // The CVE IDs already open the comment.
-                static fn (string $text): string => self::clean(preg_replace('/^(?:CVE-\d{4}-\d{4,}(?:, |: ))+/', '', $text) ?? $text, $host),
+                static fn (string $text): string => self::clean(preg_replace('/^(?:CVE-\d{4}-\d{4,}(?:, |: ))+/', '', $text) ?? $text, $hosts),
                 self::split((string) ($row['comment'] ?? ''))
             );
         }
@@ -163,14 +164,25 @@ final class ReportComment
     }
 
     /**
-     * Remove secrets, personal data and the honeypot's own host name.
+     * Remove secrets, personal data and the honeypot's own host names.
+     *
+     * @param string[] $hosts
      */
-    private static function clean(string $text, string $host): string
+    private static function clean(string $text, array $hosts): string
     {
         $text = preg_replace('/[\p{C}\s]+/u', ' ', mb_scrub($text, 'UTF-8')) ?? '';
         $text = preg_replace(array_keys(self::REDACTIONS), array_values(self::REDACTIONS), $text) ?? '';
 
-        $host = strtolower(trim(preg_replace('/:\d+$/', '', $host) ?? '', '[]'));
+        foreach ($hosts as $host) {
+            $text = self::hideHost($text, $host);
+        }
+
+        return trim($text);
+    }
+
+    private static function hideHost(string $text, string $host): string
+    {
+        $host = strtolower(trim(preg_replace('/:\d+$/', '', $host) ?? '', '[].'));
         if (filter_var($host, FILTER_VALIDATE_IP) !== false) {
             $text = str_ireplace($host, '[host]', $text);
         } elseif (str_contains($host, '.') && filter_var($host, FILTER_VALIDATE_DOMAIN, FILTER_FLAG_HOSTNAME) !== false) {
@@ -183,7 +195,7 @@ final class ReportComment
             $text = preg_replace('/(?<![a-z0-9])(?:' . implode('|', $names) . ')(?![a-z0-9])/i', '[host]', $text) ?? '';
         }
 
-        return trim($text);
+        return $text;
     }
 
     /**

@@ -457,7 +457,7 @@ final class App
         try {
             $processor = new WebCronProcessor($this->db, $this->config);
             // A client that still waits must not notice the reporting
-            $processor->process($detached ? 10 : 2);
+            $processor->process($detached ? 10 : 2, !$detached);
         } catch (\Throwable $e) {
             // Silently ignore — errors logged to api_errors.log by ReportClient
         }

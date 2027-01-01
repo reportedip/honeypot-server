@@ -28,10 +28,11 @@ final class QueueRunner
     /**
      * @param string $mode       'web' or 'cron', shown in the dashboard.
      * @param int    $timeBudget Seconds after which no further report is started.
+     * @param bool   $visitorWaits True when a visitor still waits for this process.
      * @return array{sent: int, failed: int, skipped: int, whitelisted: int, errors: string[], remaining: int, cleanup: array<string, int>|null}|null
      *         Null when another process is at work. cleanup is null when none was due.
      */
-    public function run(string $mode, int $timeBudget): ?array
+    public function run(string $mode, int $timeBudget, bool $visitorWaits = false): ?array
     {
         $lock = $this->acquireLock();
         if ($lock === null) {
@@ -44,7 +45,7 @@ final class QueueRunner
             } else {
                 // The client reads backoff and rate limit from disk, so it must
                 // be created after the previous holder is done.
-                $result = (new ReportQueue($this->db, new ReportClient($this->config, $mode === 'web'), $this->config))->process($timeBudget);
+                $result = (new ReportQueue($this->db, new ReportClient($this->config, $visitorWaits), $this->config))->process($timeBudget);
             }
 
             $result['remaining'] = (int) $this->db->query('SELECT COUNT(*) FROM honeypot_logs WHERE sent = 0')->fetchColumn();

@@ -60,9 +60,11 @@ final class ReportClient
     private string $lastResponseBody = '';
 
     /**
-     * @param bool $web True in a web request: the worker must be free again soon.
+     * @param bool $visitorWaits True when a visitor still waits for this process.
+     *                           Otherwise a slow API gets its time: giving up
+     *                           early sends the same report again and again.
      */
-    public function __construct(Config $config, private readonly bool $web = false)
+    public function __construct(Config $config, private readonly bool $visitorWaits = false)
     {
         $this->config = $config;
         $this->loadBackoffState();
@@ -326,8 +328,8 @@ final class ReportClient
             CURLOPT_POST           => true,
             CURLOPT_POSTFIELDS     => $postFields,
             CURLOPT_RETURNTRANSFER => true,
-            CURLOPT_TIMEOUT        => $this->web ? 8 : 30,
-            CURLOPT_CONNECTTIMEOUT => $this->web ? 3 : 10,
+            CURLOPT_TIMEOUT        => $this->visitorWaits ? 8 : 30,
+            CURLOPT_CONNECTTIMEOUT => $this->visitorWaits ? 3 : 10,
             CURLOPT_HTTPHEADER     => [
                 'X-Key: ' . $apiKey,
                 'Content-Type: application/x-www-form-urlencoded',

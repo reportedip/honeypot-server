@@ -25,10 +25,17 @@ final class ReportQueue
      */
     private const UPSTREAM_WHITELIST_TTL_DAYS = 7;
 
+    /** Whoever has an IPv6 /64 can use a new address for every request. */
+    private const MAX_REPORTS_PER_IPV6_NETWORK = 5;
+
     private Database $db;
     private ReportClient $client;
     private Config $config;
     private Whitelist $whitelist;
+    private IpResolver $ipResolver;
+
+    /** @var string[] Host names of this honeypot. */
+    private array $ownHosts = [];
 
     public function __construct(Database $db, ReportClient $client, Config $config)
     {
@@ -36,6 +43,7 @@ final class ReportQueue
         $this->client = $client;
         $this->config = $config;
         $this->whitelist = new Whitelist($db);
+        $this->ipResolver = new IpResolver($config);
     }
 
     /**
@@ -53,29 +61,22 @@ final class ReportQueue
         $batchSize = max(1, (int) $this->config->get('report_batch_size', 10));
         $deadline = microtime(true) + $timeBudget;
         $result = ['sent' => 0, 'failed' => 0, 'skipped' => 0, 'whitelisted' => 0, 'errors' => []];
+        $this->ownHosts = $this->findOwnHosts();
         $failedIps = [];
+        $networks = [];
 
         // The API files a report under the current time
         $result['skipped'] += Logger::expirePending($this->db);
 
         do {
-            // IPs that failed before come last, so they cannot block fresh ones
-            $ips = $this->db->query(
-                'SELECT ip FROM honeypot_logs WHERE sent = 0 GROUP BY ip
-                  ORDER BY MAX(COALESCE(failed_attempts, 0)), MIN(timestamp), MIN(id) LIMIT ?',
-                [$batchSize + count($failedIps)]
-            )->fetchAll(\PDO::FETCH_COLUMN);
-            // One attempt per IP and run
-            $ips = array_diff($ips, $failedIps);
+            $ips = $this->nextIps($batchSize, $failedIps, $networks);
 
             foreach ($ips as $ip) {
-                $ip = (string) $ip;
-
                 if (microtime(true) >= $deadline) {
                     return $result;
                 }
 
-                if (!IpResolver::isPublic($ip)) {
+                if (!$this->ipResolver->isReportableAddress($ip)) {
                     $result['skipped'] += $this->close($ip, Logger::STATUS_NOT_PUBLIC);
                     continue;
                 }
@@ -99,12 +100,62 @@ final class ReportQueue
                 }
 
                 if (!$this->reportIp($ip, $result)) {
-                    $failedIps[] = $ip;
+                    $failedIps[$ip] = true;
                 }
             }
         } while ($ips !== []);
 
         return $result;
+    }
+
+    /**
+     * Pick the IPs to report next: the worst attacks first. Waiting counts as
+     * well, so that even the slightest one comes up within the 48 hours a row
+     * has, and every failure sets an IP back behind fresh ones.
+     *
+     * @param array<string, true> $failedIps One attempt per IP and run.
+     * @param array<string, int>  $networks  IPs picked in this run per IPv6 /64.
+     * @return string[]
+     */
+    private function nextIps(int $limit, array $failedIps, array &$networks): array
+    {
+        $rows = $this->db->query(
+            "SELECT ip FROM honeypot_logs WHERE sent = 0 GROUP BY ip
+              ORDER BY MAX(COALESCE(severity, 0)) + (julianday('now') - julianday(MIN(timestamp))) * 50
+                       - 25 * MAX(COALESCE(failed_attempts, 0)) DESC, MIN(id)"
+        );
+        $ips = [];
+        while (count($ips) < $limit && ($ip = $rows->fetchColumn()) !== false) {
+            $ip = (string) $ip;
+            if (isset($failedIps[$ip])) {
+                continue;
+            }
+            if (str_contains($ip, ':')) {
+                $network = bin2hex(substr((string) @inet_pton($ip), 0, 8));
+                if (($networks[$network] ?? 0) >= self::MAX_REPORTS_PER_IPV6_NETWORK) {
+                    continue;
+                }
+                $networks[$network] = ($networks[$network] ?? 0) + 1;
+            }
+            $ips[] = $ip;
+        }
+        $rows->closeCursor();
+
+        return $ips;
+    }
+
+    /**
+     * The names this honeypot is reached by. A single client can send any Host
+     * header, so a name counts when several different clients used it.
+     *
+     * @return string[]
+     */
+    private function findOwnHosts(): array
+    {
+        return $this->db->query(
+            "SELECT host FROM (SELECT host, ip FROM honeypot_logs WHERE host <> '' ORDER BY id DESC LIMIT 5000)
+              GROUP BY host HAVING COUNT(DISTINCT ip) >= 3 ORDER BY COUNT(DISTINCT ip) DESC LIMIT 3"
+        )->fetchAll(\PDO::FETCH_COLUMN);
     }
 
     /**
@@ -139,7 +190,7 @@ final class ReportQueue
         $success = $this->client->report(
             IpResolver::normalize($ip),
             implode(',', $categories),
-            ReportComment::build($rows, (string) ($_SERVER['HTTP_HOST'] ?? ''))
+            ReportComment::build($rows, (string) ($_SERVER['HTTP_HOST'] ?? ''), $this->ownHosts)
         );
 
         if ($success) {
@@ -189,13 +240,13 @@ final class ReportQueue
      *
      * Only exact IPs are mirrored — the API reports the verdict for the single
      * address that was submitted, not for the range it may come from. Private
-     * addresses never are: behind a proxy that would hide every visitor.
+     * addresses and proxies never are: that would hide every visitor behind them.
      *
      * @return bool True when the IP was written to the whitelist.
      */
     private function mirrorUpstreamWhitelist(string $ip): bool
     {
-        if (!IpResolver::isPublic($ip)) {
+        if (!$this->ipResolver->isReportableAddress($ip)) {
             return false;
         }
 

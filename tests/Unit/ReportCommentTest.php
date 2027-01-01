@@ -118,4 +118,13 @@ final class ReportCommentTest extends TestCase
             'host'           => '',
         ];
     }
+
+    public function testAForgedHostDoesNotExposeTheHoneypot(): void
+    {
+        $row = $this->row('Path scanning', 50, '/www.honeypot-site.test/shop_honeypot-site_test.zip');
+        foreach (['honeypot-site.test.', 'honeypot-site.test.:443'] as $host) {
+            $this->t->assertNotContains('honeypot-site', ReportComment::build([['host' => $host] + $row]), $host);
+        }
+        $this->t->assertNotContains('honeypot-site', ReportComment::build([['host' => 'forged.example'] + $row], '', ['honeypot-site.test:8080']));
+    }
 }

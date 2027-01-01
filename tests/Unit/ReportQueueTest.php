@@ -223,6 +223,45 @@ final class ReportQueueTest extends TestCase
         $this->t->assertEquals(['45.134.28.1', '45.134.27.1'], array_slice(array_column($this->requests(), 'ip'), 0, 2));
     }
 
+    public function testWorstAttacksFirstButOldOnesGetTheirTurn(): void
+    {
+        $this->queue('45.134.26.1', severity: 40);
+        $this->queue('45.134.26.2', severity: 100);
+        $this->queue('45.134.26.3', severity: 30);
+        $this->db->query("UPDATE honeypot_logs SET timestamp = datetime('now', '-40 hours') WHERE ip = '45.134.26.3'");
+
+        $this->run('cron');
+        $this->t->assertEquals(['45.134.26.3', '45.134.26.2', '45.134.26.1'], array_column($this->requests(), 'ip'));
+    }
+
+    public function testOneIpv6NetworkCannotFillARun(): void
+    {
+        for ($i = 1; $i <= 40; $i++) {
+            $this->queue(sprintf('2a01:4f8:1:2::%x', $i), severity: 100);
+        }
+        $this->queue('2a01:4f8:1:3::1', severity: 10);
+        $this->queue('45.134.26.1', severity: 10);
+
+        $this->t->assertEquals(7, $this->run('cron')['sent']);
+        $this->t->assertEquals(35, $this->count(Logger::STATUS_PENDING));
+        $this->t->assertEquals(5, $this->run('cron')['sent'], 'the next run goes on');
+    }
+
+    public function testQueuedProxyAddressesAreDroppedAndTheOwnHostStaysHidden(): void
+    {
+        $this->queue('172.68.1.1');
+        foreach (['45.134.26.1', '45.134.26.2', '45.134.26.3'] as $ip) {
+            $this->queue($ip);
+        }
+        $this->db->query("UPDATE honeypot_logs SET host = 'honeypot-site.test'");
+        $this->queue('45.134.26.4', comment: 'Probe: /honeypot-site.test/');
+        $this->db->query("UPDATE honeypot_logs SET host = 'forged.example' WHERE ip = '45.134.26.4'");
+
+        $this->run('cron');
+        $this->t->assertEquals([4, 1], [$this->count(Logger::STATUS_SENT), $this->count(Logger::STATUS_NOT_PUBLIC)]);
+        $this->t->assertNotContains('honeypot-site', implode(' ', array_column($this->requests(), 'comment')));
+    }
+
     public function testOldRowsExpireInsteadOfBeingSent(): void
     {
         $this->queue('45.134.26.1');
@@ -236,16 +275,19 @@ final class ReportQueueTest extends TestCase
         $this->t->assertEquals('15', $this->requests()[0]['categories']);
     }
 
-    public function testWebModeGivesUpOnASlowApiAfterEightSeconds(): void
+    public function testASlowApiGetsItsTimeUnlessAVisitorWaits(): void
     {
-        file_put_contents($this->dir . '/api.php', '<?php sleep(20);');
+        file_put_contents($this->dir . '/api.php', '<?php sleep(9); http_response_code(201);');
         $this->queue('45.134.26.1');
 
         $start = microtime(true);
-        $this->t->assertEquals(1, $this->run('web')['failed']);
+        $this->t->assertEquals(1, $this->run('web', true)['failed']);
         $seconds = microtime(true) - $start;
         $this->t->assertTrue($seconds > 7 && $seconds < 11, $seconds . ' s');
         $this->t->assertEquals(1, $this->count(Logger::STATUS_PENDING));
+
+        $this->letTimePass(600);
+        $this->t->assertEquals(1, $this->run('web')['sent']);
     }
 
     public function testQueuedPrivateAddressesAreDroppedLocally(): void
@@ -285,9 +327,9 @@ final class ReportQueueTest extends TestCase
         $this->t->assertEquals('cron', $status['queue_mode']);
     }
 
-    private function run(string $mode): ?array
+    private function run(string $mode, bool $visitorWaits = false): ?array
     {
-        return (new QueueRunner($this->db, $this->config()))->run($mode, 30);
+        return (new QueueRunner($this->db, $this->config()))->run($mode, 30, $visitorWaits);
     }
 
     /**
