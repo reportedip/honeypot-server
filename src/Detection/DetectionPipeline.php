@@ -117,7 +117,7 @@ final class DetectionPipeline
         return array_map(
             static fn (DetectionResult $r): DetectionResult => $r->getCves() !== [] ? $r : new DetectionResult(
                 $r->getCategories(),
-                preg_replace('#\s*\((?:' . $ids . ')\)|/?(?:' . $ids . ')#', '', $r->getComment()) ?? $r->getComment(),
+                preg_replace('#\s*\((?:' . $ids . ')\)|/?(?:' . $ids . ')(?!\d)#', '', $r->getComment()) ?? $r->getComment(),
                 $r->getScore(),
                 $r->getAnalyzerName()
             ),

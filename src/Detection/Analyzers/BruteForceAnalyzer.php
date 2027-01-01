@@ -109,7 +109,7 @@ final class BruteForceAnalyzer implements AnalyzerInterface
             }
             if (preg_match('/[\'"<>()]/', $query['action'] ?? '')) {
                 $findings[] = 'Injected characters in the login action';
-                $maxScore = max($maxScore, 50);
+                $maxScore = max($maxScore, 60);
             }
         }
 

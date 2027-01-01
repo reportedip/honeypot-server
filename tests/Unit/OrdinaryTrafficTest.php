@@ -163,13 +163,17 @@ final class OrdinaryTrafficTest extends TestCase
         ])));
     }
 
-    public function testCrawlerNameDoesNotHideAnAttack(): void
+    public function testCrawlerNameOrLoginViewDoesNotHideAnAttack(): void
     {
         $results = App::dropWeakSignals(DetectionPipeline::createDefault()->analyze($this->createRequest([
             'uri'     => '/?cat=1+UNION+SELECT+user_pass+FROM+wp_users',
             'headers' => ['User-Agent' => 'Mozilla/5.0 (compatible; Googlebot/2.1)'],
         ])));
         $this->t->assertContains('SqlInjection', self::describe($results));
+        foreach (["/wp-login.php?action='", '/wp-login.php?log=admin&pwd=x'] as $uri) {
+            $results = DetectionPipeline::createDefault()->analyze($this->createRequest(['uri' => $uri, 'headers' => self::BROWSER]));
+            $this->t->assertNotEmpty(App::dropWeakSignals($results), $uri);
+        }
     }
 
     private function assertOrdinary(string $label, Request $request): void
