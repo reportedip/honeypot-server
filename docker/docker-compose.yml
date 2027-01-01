@@ -6,9 +6,7 @@ services:
     ports:
       - "8098:80"
     volumes:
-      # Live-Mount: Code-, Config- und Datenänderungen ohne Rebuild.
-      # Persistente Files (config.php, SQLite, cache) bleiben auf dem Host.
-      - ..:/var/www/honeypot
-    environment:
-      - HONEYPOT_PROFILE=wordpress
+      # Settings and database stay on the host, the code lives in the image
+      - ../config:/var/www/honeypot/config
+      - ../data:/var/www/honeypot/data
     restart: unless-stopped

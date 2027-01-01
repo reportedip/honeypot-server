@@ -1,35 +1,23 @@
+# Copy this file as .htaccess into the document root of the website. That is
+# either the "public" folder (recommended) or, on shared hosting where the
+# document root cannot be changed, the project folder itself.
+#
+# Needs mod_rewrite and "AllowOverride All" (or "FileInfo Options").
+
+Options -Indexes
+DirectorySlash Off
 RewriteEngine On
 
-# ---------------------------------------------------------------------------
-# IMPORTANT: the honeypot only works if EVERY request reaches index.php —
-# including dotfiles (.env, .git) and robots.txt. Several traps depend on
-# them (source-leak trap + honeytokens, spider trap).
-#
-# Many Apache setups block these in the MAIN server config (outside this
-# .htaccess), e.g. a global `<FilesMatch "^\.(?!well-known)">
-# Require all denied </FilesMatch>` or a `<DirectoryMatch /\.git>` rule. Such
-# a rule runs before mod_rewrite and returns 403, so the trap never fires.
-# If /.env or /.git/config return 403, remove/relax that rule for this vhost
-# (keep /.well-known allowed for ACME/TLS) so the requests reach index.php.
-# ---------------------------------------------------------------------------
+# Certificate renewal (ACME) is the only thing served as a static file.
+RewriteRule ^\.well-known/acme-challenge/ - [END]
 
-# Route everything to public/index.php
-RewriteCond %{REQUEST_FILENAME} !-f
-RewriteRule ^(.*)$ public/index.php [QSA,L]
+# EVERYTHING else goes to index.php, including /.env, /.git/config and
+# /robots.txt: these are the paths the traps live on. Nothing in the project
+# folder (src, config, data) can be downloaded, existing files included.
+RewriteCond %{DOCUMENT_ROOT}/public/index.php -f
+RewriteRule ^ public/index.php [END]
+RewriteRule ^ index.php [END]
 
-# Also route direct requests to index.php
-RewriteRule ^public/index\.php$ - [L]
-RewriteRule ^(.*)$ public/index.php [QSA,L]
-
-# Block access to sensitive directories
-RedirectMatch 403 ^/src(/.*)?$
-RedirectMatch 403 ^/config(/.*)?$
-RedirectMatch 403 ^/data(/.*)?$
-RedirectMatch 403 ^/tests(/.*)?$
-RedirectMatch 403 ^/docker(/.*)?$
-
-# Prevent directory listing
-Options -Indexes
-
-# Disable server signature
-ServerSignature Off
+# If /.env or /.git/config still answer with 403, a rule in the main server
+# configuration blocks them before this file is read, for example
+# <FilesMatch "^\."> or <DirectoryMatch "/\.git">. Remove it for this website.
