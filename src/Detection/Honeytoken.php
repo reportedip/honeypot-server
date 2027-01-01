@@ -75,6 +75,16 @@ final class Honeytoken
     }
 
     /**
+     * Token for a trap that may run without a database (then it cannot be traced).
+     */
+    public static function issueOrRandom(?Database $db, string $type, string $ip, string $sourcePath): string
+    {
+        return $db !== null
+            ? (new self($db))->issue($type, $ip, $sourcePath)
+            : self::MARKER . bin2hex(random_bytes(8));
+    }
+
+    /**
      * Scan a request for reuse of any previously issued honeytoken.
      *
      * Searches URI, body, POST values, cookies and the Authorization header.

@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace ReportedIp\Honeypot\Content;
 
 /**
- * WordPress install defaults — "Hello world!" post, "Sample Page", "Privacy Policy".
+ * WordPress install defaults: "Hello world!" post, "Sample Page", "Privacy Policy".
  *
  * Mirrors what wp_install_defaults() inserts on a fresh WordPress install
  * (wp-admin/includes/upgrade.php). Seeding these lets honeypot scanners
@@ -105,7 +105,7 @@ final class WordPressDefaults
             $title = 'Beispiel-Seite';
             $excerpt = 'Dies ist eine Beispielseite.';
             $intro = "Dies ist eine Beispielseite. Sie ist anders als ein Beitrag, weil sie an einem Ort bleibt und in der Navigation deiner Website (in den meisten Themes) erscheint. Die meisten Leute starten mit einer „Über mich&quot;-Seite, die sie potenziellen Besuchern vorstellt. Sie könnte etwa so aussehen:";
-            $quoteA = "Hallo! Tagsüber bin ich Fahrradkurier, abends ein angehender Schauspieler — und das ist meine Website. Ich wohne in Köln, habe einen tollen Hund namens Jack und mag Piña Coladas. (Und im Regen erwischt zu werden.)";
+            $quoteA = "Hallo! Tagsüber bin ich Fahrradkurier, abends ein angehender Schauspieler, und das ist meine Website. Ich wohne in Köln, habe einen tollen Hund namens Jack und mag Piña Coladas. (Und im Regen erwischt zu werden.)";
             $orLike = "...oder so etwas:";
             $quoteB = "Die XYZ Doohickey GmbH wurde 1971 gegründet und versorgt seitdem die Öffentlichkeit mit hochwertigen Doohickeys. Das Unternehmen mit Sitz in Gotham City beschäftigt über 2.000 Mitarbeitende und engagiert sich vielfältig für die lokale Gemeinschaft.";
             $closing = 'Als neuer WordPress-Nutzer solltest du <a href="/wp-admin/">dein Dashboard</a> aufrufen, um diese Seite zu löschen und neue Seiten für deine Inhalte zu erstellen. Viel Spaß!';

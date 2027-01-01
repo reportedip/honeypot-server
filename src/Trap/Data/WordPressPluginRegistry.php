@@ -4,21 +4,23 @@ declare(strict_types=1);
 
 namespace ReportedIp\Honeypot\Trap\Data;
 
+use ReportedIp\Honeypot\Detection\VulnerabilityCatalog;
+use ReportedIp\Honeypot\Profile\CmsVersion;
+
 /**
- * Static registry of emulated WordPress plugins with readme.txt generation.
+ * Registry of emulated WordPress plugins with readme.txt generation.
  *
- * Versions are deliberately 1-2 minor versions behind current to appear
- * as a real but slightly outdated WordPress installation.
+ * Every plugin of the vulnerability catalogue is "installed" in its last
+ * vulnerable version. The list below adds common plugins and nicer texts.
  */
 final class WordPressPluginRegistry
 {
-    /** @var array<string, array{name: string, version: string, requires: string, tested: string, requires_php: string, author: string, author_uri: string, description: string, tags: string[]}> */
+    /** @var array<string, array{name: string, version: string, requires: string, requires_php: string, author: string, author_uri: string, description: string, tags: string[]}> */
     private const PLUGINS = [
         'contact-form-7' => [
             'name' => 'Contact Form 7',
             'version' => '5.8.4',
             'requires' => '6.2',
-            'tested' => '6.4.2',
             'requires_php' => '7.4',
             'author' => 'Takayuki Miyoshi',
             'author_uri' => 'https://ideasilo.wordpress.com/',
@@ -29,7 +31,6 @@ final class WordPressPluginRegistry
             'name' => 'Yoast SEO',
             'version' => '21.6',
             'requires' => '6.3',
-            'tested' => '6.4.2',
             'requires_php' => '7.2.5',
             'author' => 'Team Yoast',
             'author_uri' => 'https://yoast.com/',
@@ -40,7 +41,6 @@ final class WordPressPluginRegistry
             'name' => 'Elementor',
             'version' => '3.18.3',
             'requires' => '6.0',
-            'tested' => '6.4.2',
             'requires_php' => '7.4',
             'author' => 'Elementor.com',
             'author_uri' => 'https://elementor.com/',
@@ -51,7 +51,6 @@ final class WordPressPluginRegistry
             'name' => 'WooCommerce',
             'version' => '8.3.1',
             'requires' => '6.4',
-            'tested' => '6.4.2',
             'requires_php' => '7.4',
             'author' => 'Automattic',
             'author_uri' => 'https://woocommerce.com/',
@@ -62,7 +61,6 @@ final class WordPressPluginRegistry
             'name' => 'Akismet Anti-Spam',
             'version' => '5.3',
             'requires' => '5.8',
-            'tested' => '6.4.2',
             'requires_php' => '5.6.20',
             'author' => 'Automattic',
             'author_uri' => 'https://automattic.com/wordpress-plugins/',
@@ -73,7 +71,6 @@ final class WordPressPluginRegistry
             'name' => 'Classic Editor',
             'version' => '1.6.3',
             'requires' => '4.9',
-            'tested' => '6.4.2',
             'requires_php' => '5.2.4',
             'author' => 'WordPress Contributors',
             'author_uri' => 'https://github.com/WordPress/classic-editor/',
@@ -84,7 +81,6 @@ final class WordPressPluginRegistry
             'name' => 'Wordfence Security',
             'version' => '7.11.0',
             'requires' => '3.9',
-            'tested' => '6.4.2',
             'requires_php' => '7.0',
             'author' => 'Wordfence',
             'author_uri' => 'https://www.wordfence.com/',
@@ -95,7 +91,6 @@ final class WordPressPluginRegistry
             'name' => 'Slider Revolution',
             'version' => '6.6.18',
             'requires' => '5.0',
-            'tested' => '6.4.2',
             'requires_php' => '7.0',
             'author' => 'ThemePunch',
             'author_uri' => 'https://www.themepunch.com/',
@@ -106,7 +101,6 @@ final class WordPressPluginRegistry
             'name' => 'Advanced Custom Fields',
             'version' => '6.2.4',
             'requires' => '5.8',
-            'tested' => '6.4.2',
             'requires_php' => '7.0',
             'author' => 'WP Engine',
             'author_uri' => 'https://www.advancedcustomfields.com/',
@@ -117,7 +111,6 @@ final class WordPressPluginRegistry
             'name' => 'WPForms Lite',
             'version' => '1.8.5',
             'requires' => '5.5',
-            'tested' => '6.4.2',
             'requires_php' => '7.0',
             'author' => 'WPForms',
             'author_uri' => 'https://wpforms.com/',
@@ -135,7 +128,6 @@ final class WordPressPluginRegistry
             'name' => 'Kirki Customizer Framework',
             'version' => '4.2.0',
             'requires' => '5.2',
-            'tested' => '6.4.2',
             'requires_php' => '7.4',
             'author' => 'Themeum',
             'author_uri' => 'https://kirki.org/',
@@ -147,7 +139,6 @@ final class WordPressPluginRegistry
             'name' => 'Burst Statistics - Privacy-Friendly Analytics',
             'version' => '2.0.5',
             'requires' => '6.0',
-            'tested' => '6.4.2',
             'requires_php' => '7.4',
             'author' => 'Really Simple Plugins',
             'author_uri' => 'https://burst-statistics.com/',
@@ -159,7 +150,6 @@ final class WordPressPluginRegistry
             'name' => 'Translate Multilingual sites - TranslatePress',
             'version' => '3.3.1',
             'requires' => '5.0',
-            'tested' => '6.4.2',
             'requires_php' => '7.0',
             'author' => 'Cozmoslabs, Razvan Mocanu, Madalin Ungureanu',
             'author_uri' => 'https://translatepress.com/',
@@ -171,7 +161,6 @@ final class WordPressPluginRegistry
             'name' => 'Pods - Custom Content Types and Fields',
             'version' => '3.3.9',
             'requires' => '6.0',
-            'tested' => '6.4.2',
             'requires_php' => '7.2',
             'author' => 'Pods Framework Team',
             'author_uri' => 'https://pods.io/',
@@ -183,7 +172,6 @@ final class WordPressPluginRegistry
             'name' => 'GiveWP - Donation Plugin and Fundraising Platform',
             'version' => '4.16.7',
             'requires' => '6.3',
-            'tested' => '6.4.2',
             'requires_php' => '7.4',
             'author' => 'GiveWP',
             'author_uri' => 'https://givewp.com/',
@@ -195,7 +183,6 @@ final class WordPressPluginRegistry
             'name' => 'Everest Forms - Contact Form, Quiz, Survey & Newsletter',
             'version' => '1.9.12',
             'requires' => '5.2',
-            'tested' => '6.4.2',
             'requires_php' => '7.2',
             'author' => 'WPEverest',
             'author_uri' => 'https://wpeverest.com/',
@@ -207,7 +194,6 @@ final class WordPressPluginRegistry
             'name' => 'Breeze - WordPress Cache Plugin',
             'version' => '2.1.13',
             'requires' => '5.3',
-            'tested' => '6.4.2',
             'requires_php' => '7.0',
             'author' => 'Cloudways',
             'author_uri' => 'https://www.cloudways.com/',
@@ -219,7 +205,6 @@ final class WordPressPluginRegistry
             'name' => 'LiteSpeed Cache',
             'version' => '6.3',
             'requires' => '5.3',
-            'tested' => '6.4.2',
             'requires_php' => '7.0',
             'author' => 'LiteSpeed Technologies',
             'author_uri' => 'https://www.litespeedtech.com/',
@@ -231,7 +216,6 @@ final class WordPressPluginRegistry
             'name' => 'W3 Total Cache',
             'version' => '2.8.7',
             'requires' => '5.3',
-            'tested' => '6.4.2',
             'requires_php' => '8.0',
             'author' => 'BoldGrid',
             'author_uri' => 'https://www.boldgrid.com/w3-total-cache/',
@@ -243,7 +227,6 @@ final class WordPressPluginRegistry
             'name' => 'Migration, Backup, Staging - WPvivid Backup & Migration',
             'version' => '0.9.123',
             'requires' => '4.5',
-            'tested' => '6.4.2',
             'requires_php' => '5.6',
             'author' => 'WPvivid Team',
             'author_uri' => 'https://wpvivid.com/',
@@ -252,6 +235,12 @@ final class WordPressPluginRegistry
         ],
     ];
 
+    /** REST namespaces of the plugins above. */
+    private const REST_NAMESPACES = ['akismet/v1', 'contact-form-7/v1', 'elementor/v1', 'litespeed/v1', 'wc/v3', 'yoast/v1'];
+
+    /** @var array<string, array{name: string, version: string, requires: string, tested: string, requires_php: string, author: string, author_uri: string, description: string, tags: string[]}>|null */
+    private static ?array $plugins = null;
+
     /**
      * Get all registered plugins.
      *
@@ -259,7 +248,27 @@ final class WordPressPluginRegistry
      */
     public static function getPlugins(): array
     {
-        return self::PLUGINS;
+        if (self::$plugins !== null) {
+            return self::$plugins;
+        }
+
+        $plugins = self::PLUGINS;
+        foreach (VulnerabilityCatalog::advertised('wp-plugin') as $slug => $entry) {
+            $plugins[$slug] = ['version' => $entry['version']] + ($plugins[$slug] ?? [
+                'name'         => $entry['product'],
+                'requires'     => '6.0',
+                'requires_php' => '7.4',
+                'author'       => $entry['author'],
+                'author_uri'   => 'https://wordpress.org/plugins/' . $slug . '/',
+                'description'  => $entry['product'] . ' for WordPress.',
+                'tags'         => explode('-', $slug),
+            ]);
+        }
+
+        return self::$plugins = array_map(
+            static fn (array $plugin): array => $plugin + ['tested' => CmsVersion::WORDPRESS],
+            $plugins
+        );
     }
 
     /**
@@ -267,7 +276,7 @@ final class WordPressPluginRegistry
      */
     public static function hasPlugin(string $slug): bool
     {
-        return isset(self::PLUGINS[$slug]);
+        return isset(self::getPlugins()[$slug]);
     }
 
     /**
@@ -277,7 +286,59 @@ final class WordPressPluginRegistry
      */
     public static function getPlugin(string $slug): ?array
     {
-        return self::PLUGINS[$slug] ?? null;
+        return self::getPlugins()[$slug] ?? null;
+    }
+
+    /**
+     * REST namespaces the plugins register, as listed in the index of /wp-json/.
+     * Those of catalogued plugins are read from the URI of their signals.
+     *
+     * @return list<string>
+     */
+    public static function getRestNamespaces(): array
+    {
+        $namespaces = self::REST_NAMESPACES;
+        foreach (VulnerabilityCatalog::all() as $entry) {
+            if (!in_array($entry['type'], ['wp-plugin', 'wp-theme'], true)) {
+                continue;
+            }
+            foreach ($entry['signals'] as $signal) {
+                if (preg_match('#/wp-json/([a-z][\w-]*/v\d+)#i', stripslashes($signal['uri']), $m) === 1) {
+                    $namespaces[] = $m[1];
+                }
+            }
+        }
+        $namespaces = array_values(array_unique($namespaces));
+        sort($namespaces);
+
+        return $namespaces;
+    }
+
+    /**
+     * Generate the header comment of a plugin's main file.
+     */
+    public static function generateMainFileHeader(string $slug): ?string
+    {
+        $plugin = self::getPlugin($slug);
+        if ($plugin === null) {
+            return null;
+        }
+
+        return <<<HEADER
+/**
+ * Plugin Name: {$plugin['name']}
+ * Plugin URI: https://wordpress.org/plugins/{$slug}/
+ * Description: {$plugin['description']}
+ * Version: {$plugin['version']}
+ * Requires at least: {$plugin['requires']}
+ * Requires PHP: {$plugin['requires_php']}
+ * Author: {$plugin['author']}
+ * Author URI: {$plugin['author_uri']}
+ * License: GPLv2 or later
+ * Text Domain: {$slug}
+ */
+
+HEADER;
     }
 
     /**
@@ -285,7 +346,7 @@ final class WordPressPluginRegistry
      */
     public static function generateReadmeTxt(string $slug): ?string
     {
-        $plugin = self::PLUGINS[$slug] ?? null;
+        $plugin = self::getPlugin($slug);
         if ($plugin === null) {
             return null;
         }
@@ -365,7 +426,7 @@ README;
      */
     public static function generateMinimalCss(string $slug): ?string
     {
-        $plugin = self::PLUGINS[$slug] ?? null;
+        $plugin = self::getPlugin($slug);
         if ($plugin === null) {
             return null;
         }
@@ -378,7 +439,7 @@ README;
      */
     public static function generateMinimalJs(string $slug): ?string
     {
-        $plugin = self::PLUGINS[$slug] ?? null;
+        $plugin = self::getPlugin($slug);
         if ($plugin === null) {
             return null;
         }
