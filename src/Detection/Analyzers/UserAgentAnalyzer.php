@@ -37,7 +37,7 @@ final class UserAgentAnalyzer implements AnalyzerInterface
         // Check known scanning tools
         foreach (PatternLibrary::suspiciousUserAgents() as $pattern) {
             if (preg_match($pattern, $ua, $match)) {
-                $findings[] = sprintf('Known scanning tool detected: %s', trim($match[0], ' /'));
+                $findings[] = sprintf('Known scanning tool detected: %s', substr(trim($match[0], ' /'), 0, 60));
                 $maxScore = max($maxScore, 80);
                 break; // One tool match is sufficient
             }

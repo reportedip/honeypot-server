@@ -76,7 +76,7 @@ final class UserEnumerationAnalyzer implements AnalyzerInterface
 
     private function checkRestApiUsers(string $path, array &$findings, int &$maxScore): void
     {
-        if (preg_match('#/wp-json/(?:wp/v2|[\w-]+/v\d+)/users#i', $path)) {
+        if (preg_match('#/wp-json/(?:wp/v2|[\w-]+/v\d+)/users(?![\w-])#i', $path)) {
             $findings[] = 'WordPress REST API user enumeration';
             $maxScore = max($maxScore, 80);
         }
@@ -85,7 +85,7 @@ final class UserEnumerationAnalyzer implements AnalyzerInterface
     private function checkRestRoute(Request $request, array &$findings, int &$maxScore): void
     {
         $restRoute = $request->getQueryParam('rest_route');
-        if ($restRoute !== null && preg_match('#^/*(?:wp/v2|[\w-]+/v\d+)/users#i', $restRoute)) {
+        if ($restRoute !== null && preg_match('#^/*(?:wp/v2|[\w-]+/v\d+)/users(?![\w-])#i', $restRoute)) {
             $findings[] = 'WordPress REST API user enumeration via rest_route parameter';
             $maxScore = max($maxScore, 80);
         }

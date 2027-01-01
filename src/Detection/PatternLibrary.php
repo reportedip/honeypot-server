@@ -332,7 +332,7 @@ final class PatternLibrary
 
             // Internet-wide leak search and mail relay scanners
             '/l9scan|leakix|^rawgrab/i',
-            '/\w*smtp\w*scanner|(?<![a-z])(?:research|port|vuln\w*)[_-]?scanner/i',
+            '/\w{0,40}smtp\w{0,40}scanner|(?<![a-z])(?:research|port|vuln\w*)[_-]?scanner/i',
 
             // Security testing
             '/commix/i',
@@ -1008,7 +1008,7 @@ final class PatternLibrary
 
             // API and AI services
             '#^/(?:[\w-]+/)?(?:mcp|sse)/?$#i'          => 'MCP server',
-            '#^/(?!(?:tags?|category|author|\d{4})/)(?:[\w.-]+/)?(?:graphql(?:/api)?|gql)/?$#i' => 'GraphQL API',
+            '#^/(?!(?:tags?|category|author|\d{4})/)(?:[\w.-]+/)?(?:graphql(?:/api)?|gql)/?$|/(?:api|v\d+|index\.php|\d{4}-\d{2})/graphql/?$#i' => 'GraphQL API',
             '#/swagger(?:-ui|-resources)?(?:\.json|\.ya?ml|\.html|/|$)|/(?:v\d/)?api-docs(?:/|$)|/openapi\.(?:json|ya?ml)$#i' => 'API documentation',
             '#^/v1(?:beta)?/models/?$#i'               => 'LLM inference API',
             '#^/json/(?:version|list)/?$#i'            => 'Chrome remote debugging',
@@ -1070,7 +1070,7 @@ final class PatternLibrary
 
             '#/nice ports|^/nmaplowercheck#i'          => 'Nmap service probe',
             '#^/(?:aa[ab]9$|odinhttpcall\d|reconx-|\.leakix)#i' => 'scanner self test',
-            '#^(?!/%2ewell-known/).*%(?:[46][1-9a-f]|[57][0-9a]|2[ef])#i' => 'path with doubly encoded characters',
+            '#^(?!/%2ewell-known/).*%(?:[46][1-9a-f]|[57][0-9a]|2e)#i' => 'path with doubly encoded characters',
             '#/\.git/config#i'                         => 'Git config disclosure',
         ];
     }

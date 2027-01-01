@@ -176,11 +176,12 @@ final class App
      */
     public static function isPageAsset(Request $request): bool
     {
-        $path = rawurldecode($request->getPath());
-        $trick = '.*(?:\.[a-z]+/|(?:\.|%(?:25)*2e){2}|;|/\.|[\x00-\x1f])';
+        // Crawlers read links out of scripts and keep the escaped slashes ("\/").
+        $path = str_replace('\\/', '/', rawurldecode($request->getPath()));
+        $trick = '.*(?:\.(?:php\d?|phtml|json|ya?ml|toml|sql|xml|ini|conf|config|txt|log|bak|old|save|zip|gz|env|tfstate|key|pem|py|cgi)/|(?:\.|%(?:25)*2e){2}|;|/\.|[\x00-\x1f])';
         $keys = '/[\w-]+/(?:default/)?(?:[\w-]+[.-])?(?:env|config|settings|secrets?|credentials?)\.js$';
         $scripts = '(?:/(?:core|sites|media|modules|themes|templates|plugins|components|libraries|profiles|administrator)'
-            . '|.*/wp-(?:includes|admin|content))/.*\.(?:js|map)';
+            . '|.*/wp-(?:includes|admin|content)|.*/sites/[\w.-]+/(?:files|modules|themes))/.*\.(?:js|map)';
         if (!in_array($request->getMethod(), ['GET', 'HEAD'], true)
             || preg_match("#^(?!{$trick}|{$keys})(?:.*\.(?:css(?:\.map)?|png|jpg|jpeg|gif|svg|ico|woff2?|ttf|eot)|{$scripts})$#i", $path) !== 1) {
             return false;

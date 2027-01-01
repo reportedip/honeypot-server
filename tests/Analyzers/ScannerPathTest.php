@@ -66,6 +66,8 @@ final class ScannerPathTest extends TestCase
             '/wp-json/wp/v2/posts?per_page=20&_embed=author&_fields=_embedded',
             // Botnet loaders
             // Ways around the rules above
+            '/wallet.json/x.css', '/.npmrc/x.css', '/docker-compose.yml/x.css', '/terraform.tfstate/x.css', '/api/v1/graphql', '/app/api/graphql', '/admin/api/2024-01/graphql',
+            '/hasura/v1/graphql/', '/?rest_route=/myplugin/v1/users/',
             '/%2f%2eenv', '/%2egitignore', '/%2egit/HEAD', '/.%67it/HEAD', '/%2eenv.production', '/wp-config%2ephp', '/backup%2esql', '/%252eenv', '/env%252ejs',
             '/wp-json/wp/v2/%73ettings', '/core/env.js', '/media/config.js', '/sites/default/config.js', '/wp-content/%2eenv.js', '/config.json/x.css',
             '/%2eenv/x.css', '/%2egit/config/x.css', '/%2eenv%3b.png', '/wp-config.php%2fx.css', '/wp-config.php%00.css', '/config.json%3bx.css', '/backup.sql/x.css',
@@ -84,7 +86,9 @@ final class ScannerPathTest extends TestCase
         }
         $found = $pipeline->analyze($this->createRequest(['uri' => '/', 'headers' => ['User-Agent' => 'UltimateSmtpSmsScanner/1.0']]));
         $this->t->assertContains('tool detected: UltimateSmtpSmsScanner', $found[0]->getComment());
-        foreach (['/', '/?x=1', '/index.php', '/?p=1&comment_approved=0', '/wp-content/easypost/easypost.php?action=health', '/wp-content/plugins/some-plugin/some-plugin.php'] as $uri) {
+        $long = \ReportedIp\Honeypot\Detection\BotDetector::classify(str_repeat('xyz_', 1200) . 'smtpscanner');
+        $this->t->assertTrue($long['type'] === 'bad_bot' && strlen($long['name']) <= 60, 'the name of a tool is limited');
+        foreach (['/', '/?x=1', '/index.php', '/index%2ephp', '/wp-content/uploads/x%2ephp', '/?p=1&comment_approved=0', '/wp-content/easypost/easypost.php?action=health', '/wp-content/plugins/some-plugin/some-plugin.php'] as $uri) {
             $this->t->assertNotEmpty($pipeline->analyze($this->createRequest(['uri' => $uri, 'method' => 'POST'])), 'POST ' . $uri);
         }
     }
@@ -102,6 +106,9 @@ final class ScannerPathTest extends TestCase
             '/wp-json/', '/wp-json/wp/v2/posts', '/wp-json/wp/v2/posts/9', '/wp-json/wp/v2/pages?per_page=1&_fields=id', '/?rest_route=/',
             '/wp-json/wp/v2/posts?per_page=5&_fields=id,link,title', '/wp-json/wp/v2/types', '/.well-known/security.txt', '/.well-known/openid-configuration',
             '/llms.txt', '/2026/09/config-js-explained/', '/tag/graphql/', '/category/config/', '/server-hardening/', '/how-to-read-env-files/',
+            '/honeypot.test/wp-includes/js/wp-emoji-release.min.js?ver=6.4.2', '/honeypot.test%5C/wp-includes%5C/js%5C/wp-emoji-release.min.js?ver=6.4.2',
+            '/sites/default/files/example.com/logo.png', '/drupal/sites/default/files/js/js_abc.js', '/drupal/sites/all/modules/views/js/base.js',
+            '/hello-world/https%253A%252F%252Fexample.com%252F', '/hello-world%252F', '/?rest_route=/myplugin/v1/users-list', '/blog/tag/graphql/',
             '/kontakt.aspx', '/shop/showProduct.do?id=5', '/index.cfm?page=news', '/default.aspx', '/names.nsf', '/ckeditor/config.js?t=M1K9', '/js/cookie-settings.js',
             '/js/mathjax-config.js', '/assets/js/theme-config.js', '/blog/wp-includes/js/jquery/jquery.min.js?ver=3.7.1',
             '/wordpress/wp-content/plugins/contact-form-7/includes/js/index.js?ver=6.1.6', '/2026/09/gql/', '/tags/gql', '/category/web/gql/', '/vendor/',
@@ -123,6 +130,9 @@ final class ScannerPathTest extends TestCase
         $this->t->assertEquals([], $pipeline->analyze($this->createRequest([
             'uri' => '/', 'method' => 'POST', 'headers' => ['Host' => 'example.com', 'Origin' => 'https://pay.example', 'Referer' => 'https://pay.example/'],
         ])), 'POST / from a payment service');
+        $this->t->assertEquals([], $pipeline->analyze($this->createRequest([
+            'uri' => '/', 'method' => 'POST', 'headers' => ['Host' => 'example.com', 'Origin' => 'https://example.com'],
+        ])), 'POST / from an own page without a Referer');
         foreach ([
             'Ich habe cd /var/www/html && chmod -R 755 wp-content/uploads ausgeführt, seitdem fehlen Bilder.',
             'Bei mir hat geholfen: cd /var/www/html; wget https://wordpress.org/latest.tar.gz und dann entpacken.', 'CD /var, 5 Stück; RM Schmidt',

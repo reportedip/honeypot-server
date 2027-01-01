@@ -6,12 +6,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [1.4.7] - 2027-01-01
+
 ### Fixed
 - **Scripts are no longer skipped as page assets everywhere.** Every path ending in `.js` or `.map` passed without a check, so searches for keys in `/env.js`, `/config.js`, `/runtime-config.js` or source maps were never reported. Now only scripts in the directories of a CMS are skipped.
-- Replaying the access logs of 20 honeypots showed more attacks that went unreported: botnet loaders (`/shell?cd+/tmp;wget…`), `/..;/` path tricks, doubly encoded letters, a POST to the front page or to PHP files below `wp-content`, Git and build files, wallet and key files, container registries, ASP.NET, JBoss, Cisco, VMware and router paths, WordPress REST routes for administrators, harvesting of author names through the REST API, and the LeakIX scanner.
+- Replaying real access logs showed more attacks that went unreported: botnet loaders (`/shell?cd+/tmp;wget…`), `/..;/` path tricks, doubly encoded letters, a POST to the front page or to PHP files below `wp-content`, Git and build files, wallet and key files, container registries, ASP.NET, JBoss, Cisco, VMware and router paths, WordPress REST routes for administrators, harvesting of author names through the REST API, and the LeakIX scanner.
 - Encoded characters (`/%2egit/HEAD`, `/%2f%2eenv`) and an appended file name (`/config.json/x.css`) no longer hide a request from detection.
 - Reports name the scanning tool as it calls itself.
 - A tag or category archive named `graphql` is no longer reported.
+- Site24x7, Checkly, Datadog Synthetics, Cloudflare health checks, Google Cloud Monitoring, updown.io and NodePing are recognised as monitoring services.
 - Requests for `.pgpass`, `.my.cnf`, `.s3cfg`, `.dev.vars`, `.aws/config`, `.kube/config` and `.vite/manifest.json` are now reported.
 
 ## [1.4.6] - 2027-01-01

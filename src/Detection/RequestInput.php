@@ -272,11 +272,11 @@ final class RequestInput
     }
 
     /**
-     * Whether the Referer points to the host this request was sent to.
+     * Whether the Referer (or the Origin) points to the host this request was sent to.
      */
-    public static function hasOwnReferer(Request $request): bool
+    public static function hasOwnReferer(Request $request, string $header = 'Referer'): bool
     {
-        $referer = parse_url($request->getHeader('Referer') ?? '', PHP_URL_HOST);
+        $referer = parse_url($request->getHeader($header) ?? '', PHP_URL_HOST);
 
         return is_string($referer) && strcasecmp($referer, self::host($request->getHeader('Host') ?? '')) === 0;
     }

@@ -174,7 +174,7 @@ final class BotDetector
         // Check scanning tools from PatternLibrary
         foreach (PatternLibrary::suspiciousUserAgents() as $pattern) {
             if (preg_match($pattern, $userAgent, $match)) {
-                return ['type' => 'bad_bot', 'name' => trim($match[0], ' /')];
+                return ['type' => 'bad_bot', 'name' => strtolower(substr(trim($match[0], ' /'), 0, 60))];
             }
         }
 

@@ -131,6 +131,7 @@ final class PathScanningAnalyzer implements AnalyzerInterface
     {
         $map = [
             '\.env' => 'environment file',
+            '\.vite' => 'build manifest',
             '\.git' => 'Git repository',
             '\.svn' => 'SVN repository',
             '\.htaccess|\.htpasswd' => 'Apache configuration',

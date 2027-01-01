@@ -91,15 +91,16 @@ final class HttpVerbAnalyzer implements AnalyzerInterface
 
         // No page of any CMS profile has a form that posts to the front page.
         // Payment services call back with ?wc-api=, REST routes have their own rules.
-        if ($method === 'POST' && in_array($request->getPath(), ['/', '/index.php'], true)
+        if ($method === 'POST' && in_array(rawurldecode($request->getPath()), ['/', '/index.php'], true)
             && $request->getQueryParam('wc-api') === null && $request->getQueryParam('rest_route') === null
-            && !RequestInput::hasOwnReferer($request) && !RequestInput::isForeignInitiated($request)) {
+            && !RequestInput::hasOwnReferer($request) && !RequestInput::hasOwnReferer($request, 'Origin')
+            && !RequestInput::isForeignInitiated($request)) {
             $findings[] = 'POST to the front page, which has no form';
             $maxScore = max($maxScore, 45);
         }
 
         // Nor does any page send a form to a PHP file of a plugin, theme or upload.
-        if ($method === 'POST' && preg_match('#/wp-content/.*\.php(?:/|$)#i', $request->getPath())) {
+        if ($method === 'POST' && preg_match('#/wp-content/.*\.php(?:/|$)#i', rawurldecode($request->getPath()))) {
             $findings[] = 'POST to a PHP file below wp-content';
             $maxScore = max($maxScore, 60);
         }

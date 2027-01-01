@@ -87,8 +87,10 @@ final class ConfigAccessAnalyzer implements AnalyzerInterface
         }
 
         if ($findings === []) {
+            // "/wallet.json/x.css" asks for the wallet, the appended name is a disguise
+            $file = preg_replace('#(\.\w+)/[\w.-]+\.(?:css|js|map|png|jpe?g|gif|svg|ico|woff2?)$#', '$1', $path) ?? $path;
             foreach (PatternLibrary::leakedConfigPatterns() as $pattern => $description) {
-                if (preg_match($pattern, $path)) {
+                if (preg_match($pattern, $file)) {
                     $findings[] = $description;
                     $maxScore = 75;
                     break;
