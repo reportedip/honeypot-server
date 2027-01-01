@@ -191,7 +191,7 @@ final class RegistrationHoneypotAnalyzer implements AnalyzerInterface
             implode('; ', array_slice(array_unique($findings), 0, 3))
         );
 
-        return new DetectionResult([41, 15], $comment, $maxScore, $this->getName());
+        return new DetectionResult([41], $comment, $maxScore, $this->getName());
     }
 
     /**

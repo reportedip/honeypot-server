@@ -77,7 +77,7 @@ final class WebshellAccessAnalyzer implements AnalyzerInterface
             substr($request->getPath(), 0, 200)
         );
 
-        // Backdoor installation + malware upload + hacking + webshell category.
-        return new DetectionResult([46, 43, 15, 60], $comment, $score, $this->getName());
+        // Looking for a shell is neither an upload (43) nor an installation (46).
+        return new DetectionResult([60, 15], $comment, $score, $this->getName());
     }
 }

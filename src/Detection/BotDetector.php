@@ -32,7 +32,6 @@ final class BotDetector
         'TelegramBot',
         'WhatsApp',
         'Applebot',
-        'PingdomBot',
         'UptimeRobot',
         'AdsBot-Google',
         'Mediapartners-Google',
@@ -45,6 +44,22 @@ final class BotDetector
         'msnbot',
         'AhrefsBot',
         'SemrushBot',
+        'SiteAuditBot',
+        'PetalBot',
+
+        // Link previews and feed readers
+        'Mastodon',
+        'SkypeUriPreview',
+        'GoogleImageProxy',
+        'YahooMailProxy',
+        'Feedly',
+
+        // Uptime monitors
+        'Pingdom',
+        'Better Uptime',
+        'HetrixTools',
+        'StatusCake',
+        'Uptime-Kuma',
     ];
 
     /** @var array<string, string> */

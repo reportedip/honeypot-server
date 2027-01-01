@@ -522,7 +522,8 @@ final class PatternLibrary
             '#/terraform\.tf(?:state(?:\.backup)?|vars)$|/kubeconfig$|/helm/values\.ya?ml$#i' => 'Infrastructure state file',
             '#/(?:cloudbuild|docker-compose[\w.-]*|bitbucket-pipelines|\.gitlab-ci|\.travis)\.ya?ml$'
                 . '|/(?:Dockerfile|Jenkinsfile)$|/\.github/workflows(?:/|$)#i' => 'Build pipeline file',
-            '#/(?:aws[/_])?credentials$|/\.git-credentials$#i' => 'Credentials file',
+            '#/(?:aws[/_])?credentials$|/\.git-credentials$|/\.(?:npmrc|netrc|pypirc)$|/\.docker/config\.json$#i' => 'Credentials file',
+            '#/\.ssh/|/id_(?:rsa|dsa|ecdsa|ed25519)(?:\.\w+)?$#i' => 'SSH key',
         ];
     }
 
@@ -886,7 +887,7 @@ final class PatternLibrary
             'weevely.php', 'phpspy.php', 'adminer.php', 'wp-conf.php', 'wp-conflg.php',
             'radio.php', 'roco.php', 'sym.php', 'symlink.php', 'bypass.php',
             'cmd.php', 'shell2.php', 'wshell.php', 'lock360.php', 'dropdown.php',
-            'wp-file-manager.php', 'moon.php', 'jindx.php', 'hax.php', 'hacker.php',
+            'wp-file-manager.php', 'wp_filemanager.php', 'moon.php', 'jindx.php', 'hax.php', 'hacker.php',
             '1337.php', 'leaf.php', 'byp.php', 'fox.php', 'reader.php', 'muhtemal.php',
         ];
     }
@@ -960,7 +961,7 @@ final class PatternLibrary
             // Microsoft servers
             '#/owa(?:/|$)|^/ecp/#i'                    => 'Microsoft Exchange OWA',
             '#/autodiscover/autodiscover\.(xml|json)#i' => 'Exchange Autodiscover (ProxyLogon)',
-            '#/_layouts/1\d/#i'                        => 'Microsoft SharePoint',
+            '#/_layouts/(?:1\d/)?\w+\.aspx#i'         => 'Microsoft SharePoint',
             '#^/ReportServer(?:/|$)#i'                 => 'SQL Server Reporting Services',
             '#Telerik\.Web\.UI#i'                      => 'Telerik UI (CVE-2019-18935)',
             '#/sitecore(?:/|$)#i'                      => 'Sitecore',
@@ -972,6 +973,7 @@ final class PatternLibrary
             '#/boaform/#i'                             => 'BOA / IoT router admin',
             '#/GponForm/#i'                            => 'GPON router (CVE-2018-10561)',
             '#/setup\.cgi#i'                           => 'Embedded device setup.cgi',
+            '#/HNAP1(?:/|$)#i'                         => 'home router (HNAP)',
             '#/evox/about$#i'                          => 'Hitachi or Evox device',
             '#/onvif/#i'                               => 'ONVIF camera',
             '#^/redfish/#i'                            => 'server management controller',

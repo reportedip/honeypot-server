@@ -14,7 +14,8 @@ use ReportedIp\Honeypot\Profile\CmsProfile;
  * Source-code and secret disclosure trap.
  *
  * Serves convincing fake responses for the most-scanned disclosure paths:
- * .env environment files and exposed .git / .svn repository metadata. The
+ * .env environment files, credential files of common tools and exposed .git / .svn
+ * repository metadata. The
  * leaked credentials are unique per source IP (honeytokens); if the attacker
  * later replays one of them it is caught by {@see Honeytoken::detectReuse()}
  * as a confirmed-malicious event.
@@ -47,6 +48,21 @@ final class SourceLeakTrap implements TrapInterface, DatabaseAwareInterface
             $response->setStatusCode(200);
             $response->setContentType('text/plain; charset=UTF-8');
             $response->setBody($this->fakeEnvFile($ip, $path));
+            return $response;
+        }
+
+        $credentials = match (true) {
+            preg_match('#/\.aws/credentials$#i', $path) === 1  => $this->fakeAwsCredentials($ip, $path),
+            preg_match('#/\.git-credentials$#i', $path) === 1  => 'https://ci-deploy:' . $this->token('git_token', $ip, $path) . "@git.example.com\n",
+            preg_match('#/\.npmrc$#i', $path) === 1            => "registry=https://npm.example.com/\n//npm.example.com/:_authToken="
+                . $this->token('npm_token', $ip, $path) . "\n",
+            preg_match('#/docker-compose\.ya?ml$#i', $path) === 1 => $this->fakeComposeFile($ip, $path),
+            default => null,
+        };
+        if ($credentials !== null) {
+            $response->setStatusCode(200);
+            $response->setContentType('text/plain; charset=UTF-8');
+            $response->setBody($credentials);
             return $response;
         }
 
@@ -101,7 +117,7 @@ final class SourceLeakTrap implements TrapInterface, DatabaseAwareInterface
     {
         $dbPass    = $this->token('db_password', $ip, $path);
         $appKey    = 'base64:' . $this->token('app_key', $ip, $path);
-        $awsKey    = 'AKIA' . strtoupper(substr($this->token('aws_key', $ip, $path), 3, 16));
+        $awsKey    = Honeytoken::asAwsKeyId($this->token('aws_key', $ip, $path));
         $awsSecret = $this->token('aws_secret', $ip, $path);
         $mailPass  = $this->token('mail_password', $ip, $path);
         $jwtSecret = $this->token('jwt_secret', $ip, $path);
@@ -147,6 +163,40 @@ final class SourceLeakTrap implements TrapInterface, DatabaseAwareInterface
         JWT_SECRET={$jwtSecret}
 
         ENV;
+    }
+
+    private function fakeAwsCredentials(string $ip, string $path): string
+    {
+        return "[default]\naws_access_key_id = " . Honeytoken::asAwsKeyId($this->token('aws_key', $ip, $path))
+            . "\naws_secret_access_key = " . $this->token('aws_secret', $ip, $path) . "\n";
+    }
+
+    private function fakeComposeFile(string $ip, string $path): string
+    {
+        $dbPass = $this->token('db_password', $ip, $path);
+
+        return <<<YAML
+        services:
+          web:
+            build: .
+            restart: unless-stopped
+            ports:
+              - "127.0.0.1:8080:80"
+            depends_on:
+              - db
+          db:
+            image: mariadb:10.11
+            restart: unless-stopped
+            environment:
+              MARIADB_DATABASE: app_production
+              MARIADB_USER: app_prod
+              MARIADB_PASSWORD: {$dbPass}
+            volumes:
+              - db:/var/lib/mysql
+        volumes:
+          db:
+
+        YAML;
     }
 
     /**

@@ -105,12 +105,16 @@ final class DetectionPipelineTest extends TestCase
 
         $log = (string) tempnam(sys_get_temp_dir(), 'hp');
         $previous = ini_set('error_log', $log);
-        $results = $pipeline->analyze($this->createRequest(['uri' => '/?id=1 UNION SELECT 1']));
+        array_map(unlink(...), glob(sys_get_temp_dir() . '/hp-analyzer-*') ?: []);
+        $request = $this->createRequest(['uri' => '/?id=1 UNION SELECT 1']);
+        $results = $pipeline->analyze($request);
+        $pipeline->analyze($request);
         ini_set('error_log', (string) $previous);
         $message = (string) file_get_contents($log);
         unlink($log);
 
         $this->t->assertEquals(1, count($results));
-        $this->t->assertContains('analyzer Broken failed: LogicException: no luck', $message);
+        $this->t->assertContains('analyzer Broken failed: LogicException', $message);
+        $this->t->assertEquals(1, substr_count($message, 'no luck'), 'logged once, not on every request');
     }
 }

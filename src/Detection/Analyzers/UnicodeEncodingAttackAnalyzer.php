@@ -31,30 +31,19 @@ final class UnicodeEncodingAttackAnalyzer implements AnalyzerInterface
         '/%f0%80%80%af/i',     // Four-byte overlong /
     ];
 
-    /** Fullwidth Unicode characters used for filter bypass. */
-    private const FULLWIDTH_PATTERNS = [
-        '/%ef%bc%8e/i',        // Fullwidth . (U+FF0E)
-        '/%ef%bc%8f/i',        // Fullwidth / (U+FF0F)
-        '/%ef%bc%bc/i',        // Fullwidth \ (U+FF3C)
-        '/%ef%bc%9a/i',        // Fullwidth : (U+FF1A)
-        '/%ef%bc%9c/i',        // Fullwidth < (U+FF1C)
-        '/%ef%bc%9e/i',        // Fullwidth > (U+FF1E)
-    ];
+    /**
+     * Fullwidth . / \ < > and : standing in for their ASCII twins to get past a
+     * filter. Between other non-ASCII characters they are ordinary punctuation of
+     * Chinese and Japanese text.
+     */
+    private const FULLWIDTH_PATTERN = '/(?<!%[89a-f][0-9a-f])(?:%ef%bc%(?:8e|8f|bc|9c|9e))++(?!%[89a-f][0-9a-f])|%ef%bc%9a(?:%2f|\/|%ef%bc%8f)/i';
 
-    /** Unicode control/manipulation characters. */
-    private const UNICODE_CONTROL_PATTERNS = [
-        '/%e2%80%ae/i',        // RTL override (U+202E)
-        '/%e2%80%ad/i',        // LTR override (U+202D)
-        '/%e2%80%8b/i',        // Zero-width space (U+200B)
-        '/%e2%80%8c/i',        // Zero-width non-joiner (U+200C)
-        '/%e2%80%8d/i',        // Zero-width joiner (U+200D)
-        '/%e2%80%8f/i',        // RTL mark (U+200F)
-        '/%e2%80%8e/i',        // LTR mark (U+200E)
-        '/%e2%80%aa/i',        // LTR embedding (U+202A)
-        '/%e2%80%ab/i',        // RTL embedding (U+202B)
-        '/%e2%81%a0/i',        // Word joiner (U+2060)
-        '/%ef%bb%bf/i',        // BOM (U+FEFF)
-    ];
+    /**
+     * Invisible characters hidden in ASCII text: direction overrides, zero-width
+     * space and joiners, word joiner, BOM. Persian text and many emojis need the
+     * joiners, so next to other non-ASCII characters they are ordinary.
+     */
+    private const UNICODE_CONTROL_PATTERN = '/(?<!%[89a-f][0-9a-f])(?:%e2%80%(?:8[b-d]|a[de])|%e2%81%a0|%ef%bb%bf)++(?!%[89a-f][0-9a-f])/i';
 
     /** Null byte encoding variants. */
     private const NULL_BYTE_PATTERNS = [
@@ -93,21 +82,15 @@ final class UnicodeEncodingAttackAnalyzer implements AnalyzerInterface
             }
 
             // Check for fullwidth character bypass
-            foreach (self::FULLWIDTH_PATTERNS as $pattern) {
-                if (preg_match($pattern, $value)) {
-                    $findings[] = sprintf('Fullwidth Unicode character bypass in %s', $label);
-                    $maxScore = max($maxScore, 65);
-                    break;
-                }
+            if (preg_match(self::FULLWIDTH_PATTERN, $value)) {
+                $findings[] = sprintf('Fullwidth Unicode character bypass in %s', $label);
+                $maxScore = max($maxScore, 65);
             }
 
-            // Check for Unicode control characters
-            foreach (self::UNICODE_CONTROL_PATTERNS as $pattern) {
-                if (preg_match($pattern, $value)) {
-                    $findings[] = sprintf('Unicode control character injection in %s', $label);
-                    $maxScore = max($maxScore, 60);
-                    break;
-                }
+            // Check for Unicode control characters; pasted text brings them into forms
+            if ($label !== 'request body' && preg_match(self::UNICODE_CONTROL_PATTERN, $value)) {
+                $findings[] = sprintf('Unicode control character injection in %s', $label);
+                $maxScore = max($maxScore, 60);
             }
 
             // Check for null bytes in various encodings
@@ -158,7 +141,7 @@ final class UnicodeEncodingAttackAnalyzer implements AnalyzerInterface
             implode('; ', array_slice($findings, 0, 3))
         );
 
-        return new DetectionResult([15, 45], $comment, $maxScore, $this->getName());
+        return new DetectionResult([15, 21], $comment, $maxScore, $this->getName());
     }
 
     /**

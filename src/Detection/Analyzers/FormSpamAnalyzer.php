@@ -155,7 +155,9 @@ final class FormSpamAnalyzer implements AnalyzerInterface
             implode('; ', array_slice($findings, 0, 3))
         );
 
-        return new DetectionResult([40, 12, 10], $comment, $spamScore, $this->getName());
+        $isComment = preg_match('#/wp-comments-post\.php|/comment/#i', $request->getPath()) === 1;
+
+        return new DetectionResult($isComment ? [39, 12, 10] : [40, 10], $comment, $spamScore, $this->getName());
     }
 
     /**

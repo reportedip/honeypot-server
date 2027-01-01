@@ -43,8 +43,8 @@ final class ForeignFrameworkProbeAnalyzer implements AnalyzerInterface
                     substr($request->getUri(), 0, 200)
                 );
 
-                // Recon/port-scan + web app attack + hacking + indiscriminate-scan category.
-                return new DetectionResult([14, 21, 15, 61], $comment, 60, $this->getName());
+                // Web app attack + hacking + indiscriminate-scan category.
+                return new DetectionResult([21, 15, 61], $comment, 60, $this->getName());
             }
         }
 

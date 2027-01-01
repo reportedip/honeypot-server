@@ -176,6 +176,11 @@ final class CoreFileModificationAnalyzer implements AnalyzerInterface
             substr($request->getPath(), 0, 200)
         );
 
-        return new DetectionResult([37, 46], $comment, $maxScore, $this->getName());
+        $categories = [str_contains($pathLower, '/wp-') ? 37 : 21];
+        if ($request->isPost()) {
+            $categories[] = 46; // Editors and installers are the way to place a backdoor
+        }
+
+        return new DetectionResult($categories, $comment, $maxScore, $this->getName());
     }
 }

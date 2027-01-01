@@ -106,7 +106,7 @@ final class ConfigAccessAnalyzer implements AnalyzerInterface
             substr($request->getPath(), 0, 200)
         );
 
-        return new DetectionResult([58, 15], $comment, $maxScore, $this->getName());
+        return new DetectionResult([str_contains($path, 'wp-config') ? 58 : 62, 15], $comment, $maxScore, $this->getName());
     }
 
     private function scoreConfigPath(string $path): int

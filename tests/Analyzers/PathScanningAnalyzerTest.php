@@ -110,13 +110,22 @@ final class PathScanningAnalyzerTest extends TestCase
         $this->t->assertNull($this->analyzer->analyze($this->createRequest(['uri' => '/wp-sitemap.xml'])));
     }
 
-    public function testCategoriesAre14And15(): void
+    public function testCategories(): void
     {
-        $request = $this->createRequest(['uri' => '/.env']);
-        $result = $this->analyzer->analyze($request);
-        $this->t->assertNotNull($result);
-        $categories = $result->getCategories();
-        $this->t->assertTrue(in_array(14, $categories, true), 'Should include category 14');
-        $this->t->assertTrue(in_array(15, $categories, true), 'Should include category 15');
+        // Nothing on a web server sees a port scan (14).
+        foreach (['/.env' => [62, 15, 21], '/.git/config' => [62, 15, 21], '/phpmyadmin/' => [15, 21]] as $uri => $categories) {
+            $this->t->assertEquals($categories, $this->analyzer->analyze($this->createRequest(['uri' => $uri]))?->getCategories(), $uri);
+        }
+    }
+
+    public function testLookingForTheLoginIsNoScan(): void
+    {
+        foreach (['/login', '/login/', '/wp-admin/', '/wp-admin'] as $uri) {
+            $this->t->assertNull($this->analyzer->analyze($this->createRequest(['uri' => $uri])), $uri);
+            $this->t->assertNotNull($this->analyzer->analyze($this->createRequest(['uri' => $uri, 'method' => 'POST'])), $uri);
+        }
+        foreach (['/app/login', '/signin', '/wp-admin/install.php', '/wp-includes/'] as $uri) {
+            $this->t->assertNotNull($this->analyzer->analyze($this->createRequest(['uri' => $uri])), $uri);
+        }
     }
 }

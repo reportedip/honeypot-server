@@ -80,7 +80,7 @@ final class AdminDirectoryScanningAnalyzer implements AnalyzerInterface
             substr($path, 0, 200)
         );
 
-        return new DetectionResult([32, 15], $comment, $maxScore, $this->getName());
+        return new DetectionResult([stripos($path, '/wp-admin/') !== false ? 32 : 21, 15], $comment, $maxScore, $this->getName());
     }
 
     /**
