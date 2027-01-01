@@ -143,4 +143,15 @@ final class DetectionPipelineTest extends TestCase
             $this->t->assertTrue($seconds < 2, sprintf('%s: %.1f s', $case, $seconds));
         }
     }
+
+    public function testAutodiscoverOfOutlookIsNoAttack(): void
+    {
+        $request = $this->createRequest([
+            'uri' => '/autodiscover/autodiscover.xml', 'method' => 'POST',
+            'headers' => ['User-Agent' => 'Microsoft Office/16.0 (Windows NT 10.0; Microsoft Outlook 16.0.17928; Pro)', 'Content-Type' => 'text/xml'],
+            'body' => '<?xml version="1.0" encoding="utf-8"?><Autodiscover xmlns="http://schemas.microsoft.com/exchange/autodiscover/outlook/requestschema/2006"><Request><EMailAddress>a@example.com</EMailAddress></Request></Autodiscover>',
+        ]);
+        $this->t->assertEquals([], DetectionPipeline::createDefault()->analyze($request));
+        $this->t->assertTrue(DetectionPipeline::createDefault()->analyze($this->createRequest(['uri' => '/autodiscover/autodiscover.json?@evil.example.net/mapi/nspi'])) !== []);
+    }
 }

@@ -61,6 +61,22 @@ final class LoginFormAnalyzersTest extends TestCase
         $this->t->assertNull($analyzer->analyze($this->createRequest(['headers' => ['X-Forwarded-For' => '192.168.1.23']])));
     }
 
+    public function testJsonAndSessionCookiesAreNoMalformedJwt(): void
+    {
+        $analyzer = new SessionHijackingAnalyzer();
+        $json = base64_encode('{"iv":"x","value":"abc","mac":"def"}');
+        foreach ([
+            $json, $json . '%3D', 'eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.c2ln',
+            // Flask and Starlette; NextAuth (encrypted, without a key)
+            'eyJ1c2VyIjogMX0=.Z4Xq0w.3aV-x_kQ', 'eyJhbGciOiJkaXIifQ..aXY.Y2lwaGVy.dGFn',
+        ] as $value) {
+            $this->t->assertNull($analyzer->analyze($this->createRequest(['cookies' => ['s' => $value], 'headers' => ['Cookie' => 's=' . $value]])), $value);
+        }
+        foreach (['eyJhbGciOiJub25lIn0.eyJzdWIiOiIxIn0.', 'eyJhbGciOiJub25lIn0.eyJzdWIiOiIxIn0', "eyJhbGciOiJub25lIn0.x' or 1.y"] as $value) {
+            $this->t->assertNotNull($analyzer->analyze($this->createRequest(['cookies' => ['s' => $value]])), $value);
+        }
+    }
+
     public function testForgedAddressHeadersAreStillFound(): void
     {
         $analyzer = new RateLimitBypassAnalyzer();

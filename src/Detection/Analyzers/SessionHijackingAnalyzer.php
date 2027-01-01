@@ -33,6 +33,12 @@ final class SessionHijackingAnalyzer implements AnalyzerInterface
         '/\bstaff\s*=\s*(1|true)\b/i',
     ];
 
+    /**
+     * Signed token of three parts, or an encrypted one of five whose key may be
+     * empty. Flask and Starlette sign with plain base64 in the same layout.
+     */
+    private const TOKEN = '#^[\w+/=-]+(?:(?:\.[\w+/=-]+){2}|\.[\w+/=-]*(?:\.[\w+/=-]+){3})$#';
+
     /** Session fixation parameter names. */
     private const SESSION_PARAMS = ['PHPSESSID', 'session_id', 'sid', 'sessid', 'JSESSIONID', 'ASP.NET_SessionId'];
 
@@ -114,9 +120,9 @@ final class SessionHijackingAnalyzer implements AnalyzerInterface
         }
 
         // A JWT header is a JSON object, which always starts with eyJ in base64.
-        // Analytics cookies such as GA1.1.123.456 have dots too.
+        // Without a dot behind it, it is any other JSON (Laravel, Hotjar).
         foreach ($cookies as $name => $value) {
-            if (is_string($value) && str_starts_with($value, 'eyJ') && !$this->isValidJwtStructure($value)) {
+            if (is_string($value) && preg_match('/^eyJ[\w-]+\./', $value) === 1 && preg_match(self::TOKEN, $value) !== 1) {
                 $findings[] = sprintf('Malformed JWT token in cookie "%s"', substr((string) $name, 0, 50));
                 $maxScore = max($maxScore, 55);
                 break;
@@ -133,29 +139,6 @@ final class SessionHijackingAnalyzer implements AnalyzerInterface
         );
 
         return new DetectionResult([15, 21], $comment, $maxScore, $this->getName());
-    }
-
-    /**
-     * Check if a JWT has valid structural format (3 dot-separated base64url parts).
-     */
-    private function isValidJwtStructure(string $value): bool
-    {
-        $parts = explode('.', $value);
-        if (count($parts) !== 3) {
-            return false;
-        }
-
-        foreach ($parts as $part) {
-            // Each part must be valid base64url encoding
-            if ($part === '') {
-                return false;
-            }
-            if (!preg_match('/^[A-Za-z0-9_\-]+$/', $part)) {
-                return false;
-            }
-        }
-
-        return true;
     }
 
     /**

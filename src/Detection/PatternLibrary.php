@@ -962,7 +962,8 @@ final class PatternLibrary
 
             // Microsoft servers
             '#/owa(?:/|$)|^/ecp/#i'                    => 'Microsoft Exchange OWA',
-            '#/autodiscover/autodiscover\.(xml|json)#i' => 'Exchange Autodiscover (ProxyLogon)',
+            // Outlook asks for autodiscover.xml on every mail domain
+            '#/autodiscover/autodiscover\.json#i' => 'Exchange Autodiscover (ProxyShell)',
             '#/_layouts/(?:1\d/)?\w+\.aspx#i'         => 'Microsoft SharePoint',
             '#^/ReportServer(?:/|$)#i'                 => 'SQL Server Reporting Services',
             '#Telerik\.Web\.UI#i'                      => 'Telerik UI (CVE-2019-18935)',
