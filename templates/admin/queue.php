@@ -32,8 +32,8 @@ $root = dirname(__DIR__, 2);
                 <table class="rip-table">
                     <thead><tr><th scope="col">Time (server)</th><th scope="col" class="rip-num">Sent</th><th scope="col" class="rip-num">Failed</th></tr></thead>
                     <tbody>
-                    <?php foreach (array_reverse($reporting['history']) as $run): ?>
-                        <tr><th scope="row"><?= Html::e($run['time'] ?? '') ?></th><td class="rip-num"><?= (int) ($run['sent'] ?? 0) ?></td><td class="rip-num"><?= (int) ($run['failed'] ?? 0) ?></td></tr>
+                    <?php foreach ($reporting['history'] as $run): ?>
+                        <tr><th scope="row"><?= Html::e($run['time']) ?></th><td class="rip-num"><?= number_format($run['sent']) ?></td><td class="rip-num"><?= number_format($run['failed']) ?></td></tr>
                     <?php endforeach; ?>
                     </tbody>
                 </table>

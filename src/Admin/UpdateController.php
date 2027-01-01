@@ -27,7 +27,7 @@ final class UpdateController
     {
         if (!$request->isPost()) {
             $this->panel->render('updates', [
-                'status'          => $this->checker->loadStatus(),
+                'status'          => $this->status(),
                 'auto_update'     => $this->isAutoUpdateOn(),
                 'current_version' => $this->checker->getCurrentVersion(),
                 'preflight'       => $this->manager->preflightCheck(),
@@ -55,7 +55,7 @@ final class UpdateController
     {
         $result = $this->checker->forceCheck();
         if (($result['error'] ?? '') !== '') {
-            return ['The check failed: ' . $result['error'] . '. Try again later.', false];
+            return ['The check failed: ' . rtrim($result['error'], '. ') . '. Try again later.', false];
         }
 
         return [
@@ -69,7 +69,7 @@ final class UpdateController
     /** @return array{string, bool} */
     private function apply(): array
     {
-        $status = $this->checker->loadStatus();
+        $status = $this->status();
         $url = (string) ($status['latest_download_url'] ?? '');
         $version = (string) ($status['latest_version'] ?? '');
         if ($url === '' || $version === '') {
@@ -103,6 +103,25 @@ final class UpdateController
         }
 
         return ['This backup no longer exists.', false];
+    }
+
+    /**
+     * Status for the page. The file may come from an older version: lists that
+     * are missing or hold something else count as empty.
+     *
+     * @return array<string, mixed>
+     */
+    private function status(): array
+    {
+        $status = array_filter($this->checker->loadStatus(), static fn (mixed $value, string|int $key): bool
+            => in_array($key, ['history', 'errors'], true) ? is_array($value) : is_scalar($value), ARRAY_FILTER_USE_BOTH);
+
+        $rows = static fn (array $list): array => array_map(
+            static fn (array $row): array => array_filter($row, 'is_scalar'),
+            array_filter($list, 'is_array')
+        );
+
+        return ['history' => $rows($status['history'] ?? []), 'errors' => $rows($status['errors'] ?? [])] + $status;
     }
 
     private function isAutoUpdateOn(): bool

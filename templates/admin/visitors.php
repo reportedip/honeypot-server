@@ -41,14 +41,14 @@ ob_start();
 </form>
 
 <div class="rip-box">
-    <div class="rip-box__head"><h2><?= number_format($total) ?> <?= $total === 1 ? 'visit' : 'visits' ?></h2></div>
+    <div class="rip-box__head"><h2><?= Html::count($total, 'visit') ?></h2></div>
     <?php if ($entries === []): ?>
         <?= $active
             ? Html::empty('Nothing matches these filters', 'Remove a filter to see more visits.')
             : Html::empty('No visitors yet', 'Every request to the emulated website is listed here.') ?>
     <?php else: ?>
         <div class="rip-scroll" role="region" aria-label="Visits" tabindex="0">
-            <table class="rip-table">
+            <table class="rip-table rip-table--stack">
                 <caption class="rip-sr">Visits, times in UTC</caption>
                 <thead><tr><th scope="col">Time (UTC)</th><th scope="col">Source</th><th scope="col">Type</th><th scope="col">Request</th></tr></thead>
                 <tbody>
@@ -56,8 +56,8 @@ ob_start();
                     <tr>
                         <td><?= Html::time($entry['timestamp']) ?></td>
                         <td><?= Html::ip($entry['ip'], $admin_path, 'visitors') ?></td>
-                        <td class="rip-nowrap"><?= Html::badge(VisitorLogger::typeLabel((string) $entry['visitor_type']), $badges[$entry['visitor_type']] ?? 'plain') ?> <?= Html::e($entry['bot_name'] ?? '') ?></td>
-                        <td><span class="rip-clip rip-clip--wide rip-mono"><?= Html::e($entry['request_method']) ?> <?= Html::e(substr((string) $entry['request_uri'], 0, 200)) ?></span></td>
+                        <td><?= Html::badge(VisitorLogger::typeLabel((string) $entry['visitor_type']), $badges[$entry['visitor_type']] ?? 'plain') ?> <?= Html::e($entry['bot_name'] ?? '') ?></td>
+                        <td class="rip-fill"><span class="rip-clip rip-mono"><?= Html::raw($entry['request_method'] . ' ' . mb_strcut((string) $entry['request_uri'], 0, 200)) ?></span></td>
                     </tr>
                 <?php endforeach; ?>
                 </tbody>

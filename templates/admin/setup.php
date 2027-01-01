@@ -2,10 +2,11 @@
 /**
  * Installer form, shown after the setup token was accepted.
  *
- * Variables: $errors (field => message), $values, $requirements (name => met), $min_password, $nonce, $retention_days
+ * Variables: $errors (field => message), $values, $requirements (name => met), $proxy (address missing in trusted_proxies or null), $min_password, $nonce, $retention_days
  */
 
 use ReportedIp\Honeypot\Admin\Html;
+use ReportedIp\Honeypot\Admin\ProxyCheck;
 
 $page_title = 'Install | reportedIP Honeypot';
 $ready = !in_array(false, $requirements, true);
@@ -67,6 +68,9 @@ require __DIR__ . '/head.php';
                     <label class="rip-check"><input type="checkbox" name="cloudflare" value="1"<?= ($values['cloudflare'] ?? '') === '1' ? ' checked' : '' ?> aria-describedby="cloudflare-hint">This website runs behind Cloudflare</label>
                     <p class="rip-field__hint" id="cloudflare-hint">Only then is the visitor address taken from the headers that Cloudflare sends. Leave it off otherwise, or attackers can report others in your name.</p>
                 </div>
+                <?php if ($proxy !== null && $proxy !== ProxyCheck::CLOUDFLARE): ?>
+                    <div class="rip-note rip-note--warn"><?= Html::icon('warn') ?><p>This page was requested through a proxy with the address <code><?= Html::e($proxy) ?></code>. After the installation, add this address to <code>trusted_proxies</code> in <code>config/config.php</code>. Until then every visitor has the address of the proxy, and no attacker is reported.</p></div>
+                <?php endif; ?>
             </section>
 
             <section class="rip-step">

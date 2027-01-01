@@ -32,9 +32,9 @@ $format = $step < 86400 ? 'D j M, H:i' : 'D j M';
 <div class="rip-chart">
     <svg role="img" aria-labelledby="chart-title">
         <title id="chart-title"><?= Html::e(sprintf(
-            '%s: %s detections, most of them (%s) from %s UTC.',
+            '%s: %s, most of them (%s) from %s UTC.',
             $range_label,
-            number_format($total),
+            Html::count($total, 'detection'),
             number_format($busiest['count']),
             gmdate($format, $busiest['start'])
         )) ?></title>
@@ -61,8 +61,8 @@ $format = $step < 86400 ? 'D j M, H:i' : 'D j M';
             <?php if ($label !== ''): ?>
                 <text class="<?= ($labels = ($labels ?? 0) + 1) % 2 === 0 ? 'rip-chart__tick--minor' : 'rip-chart__tick' ?>" x="<?= round($left + $slot * ($i + .5), 3) ?>%" y="<?= $top + $height + 20 ?>" text-anchor="middle"><?= $label ?></text>
             <?php endif; ?>
-            <rect class="rip-chart__hit" x="<?= round($left + $slot * $i, 3) ?>%" width="<?= round($slot, 3) ?>%" y="<?= $top ?>" height="<?= $height ?>" data-value="<?= Html::e(gmdate($format, $bar['start']) . ' UTC: ' . number_format($bar['count']) . ' detections') ?>"/>
+            <rect class="rip-chart__hit" x="<?= round($left + $slot * $i, 3) ?>%" width="<?= round($slot, 3) ?>%" y="<?= $top ?>" height="<?= $height ?>" data-value="<?= Html::e(gmdate($format, $bar['start']) . ' UTC: ' . Html::count($bar['count'], 'detection')) ?>"/>
         <?php endforeach; ?>
     </svg>
-    <p class="rip-chart__readout">Busiest: <?= gmdate($format, $busiest['start']) ?> UTC with <?= number_format($busiest['count']) ?> detections</p>
+    <p class="rip-chart__readout">Busiest: <?= gmdate($format, $busiest['start']) ?> UTC with <?= Html::count($busiest['count'], 'detection') ?></p>
 </div>

@@ -37,14 +37,19 @@ final class Html
 
     private const SEVERITY_BADGE = ['critical' => 'danger', 'high' => 'warn', 'medium' => 'info', 'low' => 'plain'];
 
-    /** Values of honeypot_logs.sent => label and badge. */
+    /** Values of honeypot_logs.sent => label, badge and explanation. */
     public const STATUS = [
-        0 => ['Waiting', 'warn'],
-        1 => ['Reported', 'ok'],
-        2 => ['Not reported', 'plain'],
-        3 => ['Private address', 'plain'],
-        4 => ['Cross-site', 'plain'],
+        0 => ['Waiting', 'info', 'This entry is in the queue and will be reported automatically.'],
+        1 => ['Reported', 'ok', 'The community database accepted this report.'],
+        2 => ['Rejected', 'warn', 'The API refused this report for good, so it is not sent again. Older versions also used this state for whitelisted addresses.'],
+        3 => ['Private address', 'plain', 'The request came from a private or reserved address. Such addresses are never reported.'],
+        4 => ['Cross-site', 'plain', 'Another website made the browser of a visitor send this request. The visitor is not the attacker, so nothing is reported.'],
+        5 => ['Whitelisted', 'plain', 'The address is on your whitelist or on the one of reportedIP, so it is not reported.'],
+        6 => ['Expired', 'plain', 'The entry was already too old when it could have been reported.'],
     ];
+
+    /** Failed panel logins carry sent = 2, but the API never saw them. */
+    private const STATUS_LOCAL = ['Not reported', 'plain', 'Failed logins to this panel are only kept here and never reported.'];
 
     /**
      * Escape a value for text and attributes. Invalid UTF-8 is replaced, not
@@ -53,6 +58,24 @@ final class Html
     public static function e(mixed $value): string
     {
         return htmlspecialchars((string) $value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+    }
+
+    /**
+     * Escape request data for display. Characters that reverse the reading
+     * direction become visible, otherwise "exe.jpg" could stand for "gpj.exe".
+     */
+    public static function raw(mixed $value): string
+    {
+        return strtr(self::e($value), [
+            "\u{202A}" => '[U+202A]', "\u{202B}" => '[U+202B]', "\u{202C}" => '[U+202C]', "\u{202D}" => '[U+202D]', "\u{202E}" => '[U+202E]',
+            "\u{2066}" => '[U+2066]', "\u{2067}" => '[U+2067]', "\u{2068}" => '[U+2068]', "\u{2069}" => '[U+2069]',
+        ]);
+    }
+
+    /** A number with its noun: "1 detection", "1,204 detections". */
+    public static function count(int $number, string $noun): string
+    {
+        return number_format($number) . ' ' . $noun . ($number === 1 ? '' : 's');
     }
 
     /** Hidden form field with the CSRF token. */
@@ -85,9 +108,25 @@ final class Html
         );
     }
 
-    public static function status(int $sent): string
+    /**
+     * Report state of a log entry.
+     *
+     * @param array<string, mixed> $entry Row of honeypot_logs.
+     * @return array{string, string, string} Label, badge and explanation.
+     */
+    public static function statusOf(array $entry): array
     {
-        return self::badge(...(self::STATUS[$sent] ?? self::STATUS[2]));
+        return ($entry['analyzers'] ?? '') === 'AdminLogin'
+            ? self::STATUS_LOCAL
+            : self::STATUS[(int) $entry['sent']] ?? ['Not reported', 'plain', 'This entry stays on this server.'];
+    }
+
+    /** @param array<string, mixed> $entry Row of honeypot_logs. */
+    public static function status(array $entry): string
+    {
+        [$label, $badge] = self::statusOf($entry);
+
+        return self::badge($label, $badge);
     }
 
     /** Category names of a stored ID list, linked to the filtered log. */
@@ -123,9 +162,9 @@ final class Html
     public static function ip(string $ip, string $adminPath, string $page = 'logs'): string
     {
         return sprintf(
-            '<a class="rip-mono rip-nowrap" href="%s">%s</a>',
+            '<a class="rip-mono rip-ip" href="%s">%s</a>',
             self::e($adminPath . '/' . $page . '?ip=' . rawurlencode($ip)),
-            self::e($ip)
+            str_replace(':', ':<wbr>', self::e($ip))
         );
     }
 
@@ -227,8 +266,11 @@ final class Html
         );
 
         $html = $page > 1 ? $link($page - 1, 'Previous', 'Previous page') : '';
+        $previous = 0;
         foreach (array_unique([1, ...range(max(1, $page - 2), min($pages, $page + 2)), $pages]) as $target) {
-            $html .= $link($target, number_format($target), 'Page ' . $target);
+            $html .= $target > $previous + 1 ? '<span aria-hidden="true">...</span>' : '';
+            $html .= $link($target, number_format($target), 'Page ' . number_format($target));
+            $previous = $target;
         }
         $html .= $page < $pages ? $link($page + 1, 'Next', 'Next page') : '';
 

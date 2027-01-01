@@ -5,8 +5,10 @@ declare(strict_types=1);
 namespace ReportedIp\Honeypot\Installer;
 
 use ReportedIp\Honeypot\Admin\Panel;
+use ReportedIp\Honeypot\Admin\ProxyCheck;
 use ReportedIp\Honeypot\Content\ContentRepository;
 use ReportedIp\Honeypot\Content\WordPressDefaults;
+use ReportedIp\Honeypot\Core\Request;
 use ReportedIp\Honeypot\Core\Response;
 use ReportedIp\Honeypot\Network\CidrMatcher;
 use ReportedIp\Honeypot\Network\IpResolver;
@@ -103,7 +105,10 @@ class WebInstaller
             return $this->form(['install' => 'The installation failed: ' . $e->getMessage()], $post);
         }
 
-        return $this->page('setup_done', ['admin_path' => $this->adminPath($post)]);
+        return $this->page('setup_done', [
+            'admin_path' => $this->adminPath($post),
+            'proxy'      => self::proxyToTrust($post),
+        ]);
     }
 
     /**
@@ -232,6 +237,25 @@ class WebInstaller
     }
 
     /**
+     * Address of a reverse proxy that the operator has to add to trusted_proxies.
+     *
+     * @param array<string, string> $post
+     */
+    private static function proxyToTrust(array $post): ?string
+    {
+        return ProxyCheck::missingProxy(new Request($_SERVER), self::trustedProxies($post));
+    }
+
+    /**
+     * @param array<string, string> $post
+     * @return string[]
+     */
+    private static function trustedProxies(array $post): array
+    {
+        return ($post['cloudflare'] ?? '') === '1' ? IpResolver::CLOUDFLARE_RANGES : [];
+    }
+
+    /**
      * @param array<string, string> $post Validated form.
      */
     private function install(array $post): void
@@ -275,7 +299,7 @@ class WebInstaller
             'report_rate_limit'         => 60,
             'report_batch_size'         => 10,
             'queue_mode'                => 'web',
-            'trusted_proxies'           => ($post['cloudflare'] ?? '') === '1' ? IpResolver::CLOUDFLARE_RANGES : [],
+            'trusted_proxies'           => self::trustedProxies($post),
             'log_retention_days'        => 90,
             'ca_bundle'                 => '',
             'openai_api_key'            => trim($post['openai_key'] ?? ''),
@@ -318,6 +342,7 @@ class WebInstaller
             'errors'       => $errors,
             'values'       => $values + ['openai_base_url' => self::DEFAULT_OPENAI_URL, 'openai_model' => 'gpt-4o-mini'],
             'requirements' => self::requirements(),
+            'proxy'        => self::proxyToTrust($values),
             'min_password' => self::MIN_PASSWORD_LENGTH,
         ], $errors === [] ? 200 : 422);
     }

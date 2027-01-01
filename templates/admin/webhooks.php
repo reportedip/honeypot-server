@@ -27,7 +27,7 @@ ob_start();
         <?= Html::empty('No webhooks yet', 'Add a target below. Without one, detections are only reported to reportedip.com.') ?>
     <?php else: ?>
         <div class="rip-scroll" role="region" aria-label="Webhook targets" tabindex="0">
-            <table class="rip-table">
+            <table class="rip-table rip-table--stack">
                 <caption class="rip-sr">Webhook targets, times in UTC</caption>
                 <thead><tr><th scope="col">Target</th><th scope="col">Receives</th><th scope="col">State</th><th scope="col">Last delivery (UTC)</th><th scope="col">Actions</th></tr></thead>
                 <tbody>
@@ -39,15 +39,15 @@ ob_start();
                     $name = '<span class="rip-sr"> ' . Html::e($webhook['name']) . '</span>';
                     ?>
                     <tr>
-                        <th scope="row"><?= Html::e($webhook['name']) ?><span class="rip-sub rip-clip rip-mono"><?= Html::e(($webhook['method'] ?? 'POST') . ' ' . $webhook['url']) ?></span></th>
-                        <td><?php if (trim($webhook['categories'] . $webhook['analyzers']) === ''): ?>All detections<?php else: ?>
+                        <th scope="row" class="rip-line"><span class="rip-break"><?= Html::e($webhook['name']) ?></span><span class="rip-sub rip-clip rip-mono"><?= Html::e(($webhook['method'] ?? 'POST') . ' ' . $webhook['url']) ?></span></th>
+                        <td data-label="Receives"><?php if (trim($webhook['categories'] . $webhook['analyzers']) === ''): ?>All detections<?php else: ?>
                             <?php if ($webhook['categories'] !== ''): ?>Categories <?= Html::e(str_replace(',', ', ', $webhook['categories'])) ?><?php endif; ?>
                             <?php if ($webhook['analyzers'] !== ''): ?><span class="rip-sub">Analyzers <?= Html::e(str_replace(',', ', ', $webhook['analyzers'])) ?></span><?php endif; ?>
                         <?php endif; ?></td>
                         <td><?= $enabled ? Html::badge('Enabled', 'ok') : Html::badge('Disabled') ?></td>
-                        <td><?= Html::time($webhook['last_triggered_at'] ?? null) ?>
+                        <td data-label="Last delivery (UTC)"><?= Html::time($webhook['last_triggered_at'] ?? null) ?>
                             <?php if (($webhook['last_triggered_at'] ?? null) !== null): ?><span class="rip-sub rip-break"><?= Html::e($webhook['last_status']) ?><?= $failures > 0 ? ', failed ' . ($failures === 1 ? 'once' : $failures . ' times in a row') : '' ?></span><?php endif; ?></td>
-                        <td><div class="rip-actions rip-actions--row">
+                        <td class="rip-line"><div class="rip-actions rip-actions--row">
                             <form method="post" action="<?= Html::e($admin_path) ?>/webhooks/test/<?= $id ?>"><?= Html::token($csrf_token) ?><button type="submit" class="rip-btn rip-btn--sm">Send test<?= $name ?></button></form>
                             <a class="rip-btn rip-btn--sm" href="<?= Html::e($admin_path) ?>/webhooks/edit/<?= $id ?>">Edit<?= $name ?></a>
                             <form method="post" action="<?= Html::e($admin_path) ?>/webhooks/toggle/<?= $id ?>"><?= Html::token($csrf_token) ?><button type="submit" class="rip-btn rip-btn--sm"><?= $enabled ? 'Disable' : 'Enable' ?><?= $name ?></button></form>

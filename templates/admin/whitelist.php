@@ -37,16 +37,16 @@ ob_start();
         <?= Html::empty('The whitelist is empty', 'Every address is watched, including your own.') ?>
     <?php else: ?>
         <div class="rip-scroll" role="region" aria-label="Whitelisted addresses" tabindex="0">
-            <table class="rip-table">
+            <table class="rip-table rip-table--stack">
                 <caption class="rip-sr">Whitelisted addresses</caption>
                 <thead><tr><th scope="col">Address</th><th scope="col">Note</th><th scope="col">Added (UTC)</th><th scope="col">Expires (server time)</th><th scope="col"><span class="rip-sr">Actions</span></th></tr></thead>
                 <tbody>
                 <?php foreach ($whitelist as $entry): ?>
                     <tr>
-                        <th scope="row" class="rip-mono rip-nowrap"><?= Html::e($entry['ip_address']) ?></th>
-                        <td><?= Html::e($entry['description'] ?? '') ?></td>
-                        <td><?= Html::time($entry['added_date']) ?></td>
-                        <td class="rip-nowrap"><?= Html::e($entry['expires_at'] ?? 'never') ?></td>
+                        <th scope="row" class="rip-mono"><?= str_replace(':', ':<wbr>', Html::e($entry['ip_address'])) ?></th>
+                        <td class="rip-line rip-break"><?= Html::e($entry['description'] ?? '') ?></td>
+                        <td data-label="Added (UTC)"><?= Html::time($entry['added_date']) ?></td>
+                        <td class="rip-nowrap" data-label="Expires (server time)"><?= Html::e($entry['expires_at'] ?? 'never') ?></td>
                         <td>
                             <form method="post" action="<?= Html::e($admin_path) ?>/whitelist" data-confirm="Remove <?= Html::e($entry['ip_address']) ?> from the whitelist?">
                                 <?= Html::token($csrf_token) ?>

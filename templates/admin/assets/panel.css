@@ -106,6 +106,9 @@ code, pre, .rip-mono { font-family: var(--rip-mono); font-size: .925em; }
 .rip-box__body > p + p, .rip-box__body > p + pre { margin-top: .75rem; }
 .rip-box__foot { padding: 1.25rem 1.5rem 1.5rem; border-top: 1px solid var(--rip-border); }
 .rip-box__body--text { max-width: 50rem; color: var(--rip-text-2); }
+.rip-step > .rip-note, .rip-pre + .rip-note { margin: 1rem 0 0; }
+.rip-box__head > a { font-size: .875rem; }
+
 .rip-ledger { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1px; margin-bottom: 1.5rem; background: var(--rip-border); border: 1px solid var(--rip-border); }
 .rip-ledger > .rip-box { margin: 0; border: 0; }
 
@@ -113,6 +116,7 @@ code, pre, .rip-mono { font-family: var(--rip-mono); font-size: .925em; }
 .rip-note .rip-icon { margin-top: .1rem; }
 .rip-note--success { background: var(--rip-ok-bg); border-color: var(--rip-ok); color: var(--rip-ok-text); }
 .rip-note--error { background: var(--rip-danger-bg); border-color: var(--rip-danger); color: var(--rip-danger-text); }
+.rip-note--warn { background: var(--rip-warn-bg); border-color: var(--rip-warn); color: var(--rip-warn-text); }
 .rip-note--info { background: var(--rip-info-bg); border-color: var(--rip-info); color: var(--rip-info-text); }
 .rip-note a { color: inherit; font-weight: 600; }
 .rip-note ul { list-style: disc; padding-left: 1.1rem; }
@@ -175,11 +179,19 @@ code, pre, .rip-mono { font-family: var(--rip-mono); font-size: .925em; }
 .rip-table time, .rip-nowrap { white-space: nowrap; }
 .rip-table time { font-feature-settings: "tnum"; }
 .rip-num { text-align: right !important; font-feature-settings: "tnum"; }
+/* IPv4 on one line, IPv6 on two */
+.rip-ip { display: inline-block; min-width: 15ch; max-width: 21ch; overflow-wrap: anywhere; }
+/* Takes the space that the other columns leave, so that a long address never widens the table */
+.rip-fill { width: 100%; max-width: 0; }
+.rip-fill .rip-clip { max-width: none; }
+.rip-long { max-height: 16rem; overflow-y: auto; }
 .rip-clip { display: block; max-width: 26rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.rip-clip--wide { max-width: 34rem; }
-.rip-clip--narrow { max-width: 22rem; }
 .rip-sub { display: block; font-size: .875rem; font-weight: 400; color: var(--rip-text-2); }
+.rip-sub .rip-badge { margin-top: .2rem; }
 .rip-break { overflow-wrap: anywhere; }
+.rip-table th[aria-sort] a { color: var(--rip-text); font-weight: 600; }
+.rip-table th[aria-sort] a::after { content: " \2193"; }
+.rip-table th[aria-sort="ascending"] a::after { content: " \2191"; }
 .rip-table--kv th { width: 12rem; color: var(--rip-text-2); font-weight: 400; }
 .rip-table--kv td { overflow-wrap: anywhere; }
 .rip-rank__bar { width: 30%; min-width: 5rem; }
@@ -187,6 +199,26 @@ code, pre, .rip-mono { font-family: var(--rip-mono); font-size: .925em; }
 .rip-rank__bar rect { fill: var(--rip-primary); }
 .rip-rank .rip-clip { max-width: 17rem; }
 .rip-rank a.rip-nowrap { white-space: normal; overflow-wrap: anywhere; }
+
+/* Lists without enough room for their columns: every row becomes a small card */
+.rip-scroll { container-type: inline-size; }
+@container (max-width: 56rem) {
+    .rip-table--stack, .rip-table--stack tbody { display: block; }
+    .rip-table--stack tr { display: flex; flex-wrap: wrap; align-items: baseline; gap: .4rem 1rem; padding: .85rem 1.5rem; border-top: 1px solid var(--rip-border); }
+    .rip-table--stack tr > * { flex: none; max-width: 100%; padding: 0 !important; border: 0; text-align: left !important; }
+    .rip-table--stack tr > .rip-fill, .rip-table--stack tr > .rip-line { flex: 0 0 100%; width: auto; min-width: 0; }
+    .rip-table--stack tr > td:last-child:not([data-label], .rip-line, .rip-fill) { margin-left: auto; }
+    .rip-table--stack td[data-label]::before { content: attr(data-label) " "; font-size: .875rem; color: var(--rip-text-2); }
+    .rip-table--stack td:empty { display: none; }
+    .rip-table--stack .rip-clip, .rip-table--stack .rip-ip { max-width: 100%; }
+    .rip-table--stack th .rip-sub:has(.rip-badge) { display: inline-block; margin-left: .5rem; }
+    .rip-table--stack .rip-actions--row { flex-wrap: wrap; }
+    /* Headings are only needed for sorting, the cells carry their own labels */
+    .rip-table--stack thead { display: block; }
+    .rip-table--stack thead:has(a) tr::before { content: "Sort by"; font-size: .875rem; color: var(--rip-text-2); }
+    .rip-table--stack thead th:not(:has(a)) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+    .rip-table--stack thead:not(:has(a)) tr { padding-block: 0; border: 0; }
+}
 
 .rip-badge {
     display: inline-flex; align-items: center; gap: .4rem; padding: .05rem .6rem; border: 1px solid var(--rip-border);
@@ -298,9 +330,15 @@ progress.rip-progress { display: block; width: 100%; height: .5rem; accent-color
     .rip-tasks__action { margin-left: 2rem; }
     .rip-table--kv th { width: 8rem; }
     .rip-clip { max-width: 16rem; }
+    .rip-table--stack tr { padding-left: 1rem; padding-right: 1rem; }
+    .rip-chart svg { width: calc(100% - 1.5rem); margin-left: 1.5rem; }
     .rip-rank .rip-clip { max-width: 9rem; }
     .rip-rank__bar { min-width: 3.5rem; }
     .rip-chart__tick--minor { display: none; }
+}
+@media (max-width: 30rem) {
+    .rip-filter { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .rip-filter__actions { grid-column: 1 / -1; }
 }
 @media (prefers-reduced-motion: no-preference) {
     .rip-btn, .rip-nav__link, .rip-switch a { transition: background-color .15s, color .15s; }
