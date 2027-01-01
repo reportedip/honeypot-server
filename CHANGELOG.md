@@ -4,6 +4,11 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [1.4.5] - 2027-01-01
+
+### Fixed
+- **Login attacks with a forged `Sec-Fetch-Site: cross-site` header are reported again.** 1.4.4 took them for requests that another website had triggered in a visitor's browser. Such a request can never carry a Referer of the honeypot itself, so one that does now counts as an attack.
+
 ## [1.4.4] - 2027-01-01
 
 The largest release so far: reporting, detection, admin panel and the emulated websites have been reworked. Settings and data of existing installations stay as they are.

