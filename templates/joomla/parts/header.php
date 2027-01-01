@@ -25,6 +25,8 @@ if ($isFront) {
 <?php endif; ?>
 	<meta name="generator" content="Joomla! - Open Source Content Management">
 	<title><?php echo $pageTitle; ?></title>
+	<link href="/media/system/images/joomla-favicon.svg" rel="icon" type="image/svg+xml">
+	<link href="/media/system/images/favicon.ico" rel="alternate icon" type="image/vnd.microsoft.icon">
 <?php if ($isFront): ?>
 	<link href="/index.php?format=feed&amp;type=rss" rel="alternate" type="application/rss+xml" title="<?php echo $pageTitle; ?>">
 <?php endif; ?>

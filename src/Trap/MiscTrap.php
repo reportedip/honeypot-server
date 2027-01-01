@@ -4,32 +4,41 @@ declare(strict_types=1);
 
 namespace ReportedIp\Honeypot\Trap;
 
-use ReportedIp\Honeypot\Content\ContentRepository;
-use ReportedIp\Honeypot\Content\ContentUrlGenerator;
 use ReportedIp\Honeypot\Core\Request;
 use ReportedIp\Honeypot\Core\Response;
 use ReportedIp\Honeypot\Detection\SpiderTrap;
-use ReportedIp\Honeypot\Persistence\Database;
 use ReportedIp\Honeypot\Profile\CmsProfile;
 
 /**
  * Miscellaneous static-file trap.
  *
- * Serves robots.txt, RSS feed, wp-cron.php, sitemap.xml, and other
- * standard CMS files that scanners and crawlers expect to find.
+ * Serves robots.txt, feeds, sitemaps, wp-cron.php, the site icon and the core
+ * files that browsers, scanners and crawlers expect to find.
  */
-class MiscTrap implements TrapInterface, DatabaseAwareInterface
+class MiscTrap implements TrapInterface
 {
-    private ?Database $db = null;
+    /** Own neutral icon (PNG, 32x32); the logos of the real systems are trademarks. */
+    private const ICON = 'iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAYAAABzenr0AAAAX0lEQVR42mNgwAGs3EL+UxMzEAOobSlJjqGX5VgdQW/LMRwxsh0wUJbDHTHqgCHhgE9fvpGFRx0wfBwwmgtGHUCtBDfqgKHrgNFcMLwdMNoqHhQOGPCu2aDonA5U9xwAJlChIv//6k4AAAAASUVORK5CYII=';
+
+    private const ICON_SVG = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="6" fill="#3a4654"/>'
+        . '<path fill="#f2f4f6" d="M9 10h14v4H9zM9 18h9v4H9z"/></svg>';
+
+    /** Scripts and styles that the pages of a real installation load. */
+    private const ASSETS = '#^(?:'
+        . '/wp-includes/js/(?:dist/[\w/-]+|jquery/jquery(?:-migrate)?|wp-embed|wp-emoji-release|wp-util|comment-reply|admin-bar|underscore|backbone|hoverIntent)(?:\.min)?\.js'
+        . '|/wp-includes/css/(?:dist/[\w/-]+|dashicons|buttons|admin-bar|editor)(?:-rtl)?(?:\.min)?\.css'
+        . '|/wp-admin/css/(?:login|common|forms|admin-menu|dashboard|list-tables|edit|install|l10n|wp-admin)(?:-rtl)?(?:\.min)?\.css'
+        . '|/wp-admin/js/(?:common|password-strength-meter|user-profile|password-toggle)(?:\.min)?\.js'
+        . '|/wp-admin/load-(?:scripts|styles)\.php'
+        . '|/core/misc/(?:drupal|drupal\.init|ajax|form|states)\.js|/core/assets/vendor/(?:jquery/jquery|once/once)\.min\.js'
+        . '|/core/themes/olivero/css/base/base\.css'
+        . '|/media/system/js/(?:core|messages|joomla-core-loader)(?:\.min)?\.js|/media/vendor/jquery/js/jquery(?:\.min)?\.js'
+        . '|/media/templates/(?:site/cassiopeia|administrator/atum)/(?:css/template|js/template)(?:\.min)?\.(?:css|js)'
+        . ')$#';
 
     public function getName(): string
     {
         return 'misc';
-    }
-
-    public function setDatabase(Database $db): void
-    {
-        $this->db = $db;
     }
 
     public function handle(Request $request, Response $response, CmsProfile $profile): Response
@@ -39,26 +48,48 @@ class MiscTrap implements TrapInterface, DatabaseAwareInterface
         }
 
         $path = $request->getPath();
+        $isWordPress = $profile->getName() === 'wordpress';
 
         if ($path === '/robots.txt') {
             return $this->serveRobotsTxt($response, $profile);
         }
 
         if (preg_match('#/feed/?$|^/rss\.xml$#', $path) || $request->getQueryParam('format') === 'feed') {
-            return $this->serveRssFeed($response, $profile);
+            return match ($profile->getName()) {
+                'drupal' => $this->serveDrupalFeed($response, $profile),
+                'joomla' => $this->serveJoomlaFeed($request, $response, $profile),
+                default  => $this->serveWordPressFeed($request, $response, $profile),
+            };
         }
 
         if ($path === '/wp-cron.php') {
-            return $this->serveWpCron($response);
+            return $response->setContentType('text/html; charset=UTF-8')->setBody('');
         }
 
-        if ($path === '/sitemap.xml' || $path === '/wp-sitemap.xml') {
-            return $this->serveSitemap($response, $profile);
+        // A WordPress site without its own icon sends the browser to this file
+        if ($isWordPress && $path === '/favicon.ico') {
+            return $response->redirect('/wp-includes/images/w-logo-gray-white-bg.png');
+        }
+        if (preg_match('#^/(?:favicon\.ico|wp-includes/images/w-logo-[\w-]+\.png|core/(?:misc|themes/olivero)/favicon\.ico|media/system/images/favicon\.ico)$#', $path)) {
+            return $response->setContentType($isWordPress ? 'image/png' : 'image/vnd.microsoft.icon')
+                ->setBody((string) base64_decode(self::ICON));
+        }
+        if ($path === '/media/system/images/joomla-favicon.svg') {
+            return $response->setContentType('image/svg+xml')->setBody(self::ICON_SVG);
         }
 
-        // wp-includes JS/CSS assets - serve minimal content with correct Content-Type
-        if (preg_match('#^/wp-includes/(js|css)/.+\.(js|css)$#', $path, $m)) {
-            return $this->serveMinimalAsset($response, strtolower($m[2]));
+        if ($isWordPress && $path === '/sitemap.xml') {
+            return $response->redirect('/wp-sitemap.xml', 301);
+        }
+        if (preg_match('#^/wp-sitemap(?:-index)?\.xsl$#', $path)) {
+            return $this->serveSitemapStylesheet($response);
+        }
+        if (preg_match('#^/(?:wp-)?sitemap(?:-posts-(post|page)-1)?\.xml$#', $path, $match)) {
+            return $this->serveSitemap($response, $profile, $match[1] ?? null);
+        }
+
+        if (preg_match(self::ASSETS, $path)) {
+            return $this->serveMinimalAsset($response, $path);
         }
 
         // Plugin and theme files of the advertised plugins and themes
@@ -66,241 +97,305 @@ class MiscTrap implements TrapInterface, DatabaseAwareInterface
             return (new FakeVulnTrap())->handle($request, $response, $profile);
         }
 
-        // Fallback: 404
-        $notFound = new NotFoundTrap();
-        return $notFound->handle($request, $response, $profile);
+        return (new NotFoundTrap())->handle($request, $response, $profile);
     }
 
     /**
-     * Serve a minimal empty asset with the correct Content-Type.
+     * Serve an empty core file with the correct Content-Type.
      */
-    private function serveMinimalAsset(Response $response, string $extension): Response
+    private function serveMinimalAsset(Response $response, string $path): Response
     {
-        $response->setStatusCode(200);
-        if ($extension === 'css') {
-            $response->setContentType('text/css; charset=UTF-8');
-            $response->setBody("/* WordPress core stylesheet */\n");
-        } else {
-            $response->setContentType('application/javascript; charset=UTF-8');
-            $response->setBody("/* WordPress core script */\n");
-        }
-        return $response;
+        $isStyle = str_ends_with($path, '.css') || str_ends_with($path, '/load-styles.php');
+        $response->setContentType($isStyle ? 'text/css; charset=UTF-8' : 'application/javascript; charset=UTF-8');
+
+        return $response->setBody(match (true) {
+            str_starts_with($path, '/wp-') => "/*! This file is auto-generated */\n",
+            $isStyle                       => "@charset \"UTF-8\";\n",
+            default                        => "(function () { 'use strict'; })();\n",
+        });
     }
 
     private function serveRobotsTxt(Response $response, CmsProfile $profile): Response
     {
-        $response->setStatusCode(200);
-        $response->setContentType('text/plain; charset=UTF-8');
+        $name = $profile->getName();
+        $lines = ['User-agent: *'];
 
-        $profileName = $profile->getName();
-        $body = "User-agent: *\n";
-
-        switch ($profileName) {
+        switch ($name) {
             case 'drupal':
-                $body .= "Disallow: /admin/\n"
-                    . "Disallow: /user/login\n"
-                    . "Disallow: /user/register\n"
-                    . "Disallow: /core/\n"
-                    . "Disallow: /sites/\n";
+                $lines[] = '# CSS, JS, Images';
+                foreach (['core', 'profiles'] as $directory) {
+                    foreach (['css$', 'css?', 'js$', 'js?', 'gif', 'jpg', 'jpeg', 'png', 'svg'] as $type) {
+                        $lines[] = "Allow: /{$directory}/*.{$type}";
+                    }
+                }
+                array_push($lines, '# Directories', 'Disallow: /core/', 'Disallow: /profiles/', '# Files', 'Disallow: /README.md');
+                foreach (['' => 'clean URLs', '/index.php' => 'no clean URLs'] as $prefix => $label) {
+                    $lines[] = "# Paths ({$label})";
+                    foreach (['admin/', 'comment/reply/', 'filter/tips', 'node/add/', 'search/', 'user/register', 'user/password', 'user/login', 'user/logout'] as $path) {
+                        $lines[] = "Disallow: {$prefix}/{$path}";
+                    }
+                }
                 break;
 
             case 'joomla':
-                $body .= "Disallow: /administrator/\n"
-                    . "Disallow: /cache/\n"
-                    . "Disallow: /tmp/\n"
-                    . "Disallow: /libraries/\n";
+                foreach (['administrator', 'api', 'bin', 'cache', 'cli', 'components', 'includes', 'installation', 'language',
+                    'layouts', 'libraries', 'logs', 'modules', 'plugins', 'tmp'] as $directory) {
+                    $lines[] = "Disallow: /{$directory}/";
+                }
                 break;
 
-            case 'wordpress':
             default:
-                $body .= "Disallow: /wp-admin/\n"
-                    . "Allow: /wp-admin/admin-ajax.php\n";
-                break;
+                array_push($lines, 'Disallow: /wp-admin/', 'Allow: /wp-admin/admin-ajax.php');
         }
 
         // Spider-trap bait, flagged by SpiderTrapAnalyzer. All of it is disallowed,
         // also what the sitemap and the home page link to, so that crawlers that
         // follow the rules never get reported.
         foreach (SpiderTrap::all() as $bait) {
-            $body .= "Disallow: {$bait}\n";
+            $lines[] = "Disallow: {$bait}";
         }
 
-        $sitemapPath = $profileName === 'wordpress' ? '/wp-sitemap.xml' : '/sitemap.xml';
-        $body .= "\nSitemap: {$sitemapPath}\n";
-        $response->setBody($body);
-        return $response;
+        $sitemap = $profile->getSiteUrl() . ($name === 'wordpress' ? '/wp-sitemap.xml' : '/sitemap.xml');
+
+        return $response->setContentType('text/plain; charset=utf-8')
+            ->setBody(implode("\n", $lines) . "\n\nSitemap: {$sitemap}\n");
     }
 
-    private function serveRssFeed(Response $response, CmsProfile $profile): Response
+    /**
+     * The newest posts, with all values escaped for XML.
+     *
+     * @return list<array{id: int, url: string, title: string, author: string, category: string, excerpt: string, content: string, date: string}>
+     */
+    private function feedItems(CmsProfile $profile): array
+    {
+        $posts = array_filter($profile->getSiteContent(), static fn (array $entry): bool => $entry['content_type'] === 'post');
+
+        return array_map(static fn (array $post): array => [
+            'id'       => (int) $post['id'],
+            'url'      => self::xml($profile->getSiteUrl() . $post['url']),
+            'title'    => self::xml($post['title']),
+            'author'   => self::xml($post['author'] ?: 'admin'),
+            'category' => self::xml($post['category'] ?: 'Uncategorized'),
+            'excerpt'  => self::xml($post['excerpt']),
+            'content'  => str_replace(']]>', ']]&gt;', preg_replace('/<!-- .*? -->\s*/s', '', $post['content']) ?? ''),
+            'date'     => gmdate('D, d M Y H:i:s', strtotime($post['published_date']) ?: 0) . ' +0000',
+        ], array_slice(array_values($posts), 0, 10));
+    }
+
+    private static function xml(mixed $value): string
+    {
+        return htmlspecialchars((string) $value, ENT_XML1 | ENT_QUOTES, 'UTF-8');
+    }
+
+    private function serveWordPressFeed(Request $request, Response $response, CmsProfile $profile): Response
     {
         $data = $profile->getTemplateData();
-        $siteName = htmlspecialchars($data['site_name'] ?? 'My Site', ENT_XML1, 'UTF-8');
-        $tagline = htmlspecialchars($data['tagline'] ?? $data['site_name'] ?? 'A website', ENT_XML1, 'UTF-8');
-        $now = gmdate('D, d M Y H:i:s') . ' +0000';
-        $profileName = $profile->getName();
+        $site = self::xml($profile->getSiteUrl());
+        $title = self::xml($data['site_name']);
+        $tagline = self::xml($data['tagline']);
+        $self = self::xml($profile->getSiteUrl() . $request->getPath());
+        $posts = $this->feedItems($profile);
+        $changed = $posts[0]['date'] ?? gmdate('D, d M Y H:i:s') . ' +0000';
 
-        $siteUrl = htmlspecialchars($profile->getSiteUrl(), ENT_XML1, 'UTF-8');
-
+        // Everything but the site, its categories and authors is a comment feed
         $items = '';
-        if ($this->db !== null) {
-            try {
-                $repo = new ContentRepository($this->db);
-                $posts = $repo->getPublishedByType($profileName, 'post', 10);
-                foreach ($posts as $post) {
-                    $url = $siteUrl . ContentUrlGenerator::getPostUrl($post);
-                    $title = htmlspecialchars($post['title'] ?? '', ENT_XML1, 'UTF-8');
-                    $author = htmlspecialchars($post['author'] ?? 'admin', ENT_XML1, 'UTF-8');
-                    $pubDate = gmdate('D, d M Y H:i:s', strtotime($post['published_date'])) . ' +0000';
-                    $excerpt = htmlspecialchars($post['excerpt'] ?? '', ENT_XML1, 'UTF-8');
-                    $category = htmlspecialchars($post['category'] ?? 'Uncategorized', ENT_XML1, 'UTF-8');
-                    $content = '<![CDATA[' . preg_replace('/<!-- .*? -->\s*/s', '', $post['content'] ?? '') . ']]>';
-                    $items .= <<<XML
+        $language = '';
+        if (preg_match('#^/(?:(?:category|tag|author)/[^/]+/)?feed/?$#', $request->getPath()) === 1) {
+            $language = "\n\t<language>{$data['language']}</language>";
+            foreach ($posts as $post) {
+                $items .= <<<XML
 
-    <item>
-        <title>{$title}</title>
-        <link>{$url}</link>
-        <dc:creator><![CDATA[{$author}]]></dc:creator>
-        <pubDate>{$pubDate}</pubDate>
-        <category><![CDATA[{$category}]]></category>
-        <guid isPermaLink="false">{$url}</guid>
-        <description><![CDATA[{$excerpt}]]></description>
-        <content:encoded>{$content}</content:encoded>
-    </item>
+	<item>
+		<title>{$post['title']}</title>
+		<link>{$post['url']}</link>
+					<comments>{$post['url']}#respond</comments>
+		
+		<dc:creator><![CDATA[{$post['author']}]]></dc:creator>
+		<pubDate>{$post['date']}</pubDate>
+				<category><![CDATA[{$post['category']}]]></category>
+		<guid isPermaLink="false">{$site}/?p={$post['id']}</guid>
+
+					<description><![CDATA[{$post['excerpt']}]]></description>
+										<content:encoded><![CDATA[
+{$post['content']}
+]]></content:encoded>
+					
+					<wfw:commentRss>{$post['url']}feed/</wfw:commentRss>
+			<slash:comments>0</slash:comments>
+		
+		
+			</item>
 XML;
-                }
-            } catch (\Throwable $e) {
-                // An empty feed is still a valid one
             }
+        } else {
+            $title = ($data['content_language'] === 'de' ? 'Kommentare für ' : 'Comments for ') . $title;
         }
 
-        // Drupal prints no generator, Joomla no version
-        $generator = match ($profileName) {
-            'drupal' => '',
-            'joomla' => '<generator>Joomla! - Open Source Content Management</generator>',
-            default  => '<generator>https://wordpress.org/?v=' . $profile->getVersion() . '</generator>',
-        };
+        return $response->setContentType('application/rss+xml; charset=UTF-8')->setBody(<<<XML
+<?xml version="1.0" encoding="UTF-8"?><rss version="2.0"
+	xmlns:content="http://purl.org/rss/1.0/modules/content/"
+	xmlns:wfw="http://wellformedweb.org/CommentAPI/"
+	xmlns:dc="http://purl.org/dc/elements/1.1/"
+	xmlns:atom="http://www.w3.org/2005/Atom"
+	xmlns:sy="http://purl.org/rss/1.0/modules/syndication/"
+	xmlns:slash="http://purl.org/rss/1.0/modules/slash/"
+	>
 
-        $response->setStatusCode(200);
-        $response->setContentType('application/rss+xml; charset=UTF-8');
-        $response->setBody(<<<XML
-<?xml version="1.0" encoding="UTF-8"?>
-<rss version="2.0"
-    xmlns:content="http://purl.org/rss/1.0/modules/content/"
-    xmlns:dc="http://purl.org/dc/elements/1.1/"
-    xmlns:atom="http://www.w3.org/2005/Atom"
-    xmlns:sy="http://purl.org/rss/1.0/modules/syndication/">
 <channel>
-    <title>{$siteName}</title>
-    <link>{$siteUrl}/</link>
-    <description>{$tagline}</description>
-    <lastBuildDate>{$now}</lastBuildDate>
-    <language>{$data['language']}</language>
-    <sy:updatePeriod>hourly</sy:updatePeriod>
-    <sy:updateFrequency>1</sy:updateFrequency>
-    {$generator}{$items}
-</channel>
+	<title>{$title}</title>
+	<atom:link href="{$self}" rel="self" type="application/rss+xml" />
+	<link>{$site}</link>
+	<description>{$tagline}</description>
+	<lastBuildDate>{$changed}</lastBuildDate>{$language}
+	<sy:updatePeriod>
+	hourly	</sy:updatePeriod>
+	<sy:updateFrequency>
+	1	</sy:updateFrequency>
+	<generator>https://wordpress.org/?v={$profile->getVersion()}</generator>{$items}
+	</channel>
 </rss>
+
 XML);
-        return $response;
     }
 
-    private function serveWpCron(Response $response): Response
+    private function serveDrupalFeed(Response $response, CmsProfile $profile): Response
     {
-        $response->setStatusCode(200);
-        $response->setContentType('text/html; charset=UTF-8');
-        $response->setBody('');
-        return $response;
+        $data = $profile->getTemplateData();
+        $site = self::xml($profile->getSiteUrl());
+        $title = self::xml($data['site_name']);
+        $items = '';
+        foreach ($this->feedItems($profile) as $post) {
+            $description = self::xml('<p>' . $post['excerpt'] . '</p>');
+            $items .= <<<XML
+    <item>
+  <title>{$post['title']}</title>
+  <link>{$post['url']}</link>
+  <description>{$description}</description>
+  <pubDate>{$post['date']}</pubDate>
+    <dc:creator>{$post['author']}</dc:creator>
+    <guid isPermaLink="false">{$post['id']} at {$site}</guid>
+    </item>
+
+XML;
+        }
+
+        return $response->setContentType('application/rss+xml; charset=utf-8')->setBody(<<<XML
+<?xml version="1.0" encoding="utf-8"?>
+<rss xmlns:dc="http://purl.org/dc/elements/1.1/" version="2.0" xml:base="{$site}/">
+  <channel>
+    <title>{$title}</title>
+    <link>{$site}/</link>
+    <description/>
+    <language>{$data['language']}</language>
+    
+{$items}
+  </channel>
+</rss>
+
+XML);
     }
 
-    private function serveSitemap(Response $response, CmsProfile $profile): Response
+    private function serveJoomlaFeed(Request $request, Response $response, CmsProfile $profile): Response
     {
-        $now = gmdate('Y-m-d\TH:i:s+00:00');
-        $profileName = $profile->getName();
+        $data = $profile->getTemplateData();
+        $site = self::xml($profile->getSiteUrl());
+        $self = self::xml($profile->getSiteUrl() . $request->getUri());
+        $title = self::xml($data['site_name']);
+        $now = gmdate('D, d M Y H:i:s') . ' +0000';
+        $language = strtolower($data['language']);
+        $items = '';
+        foreach ($this->feedItems($profile) as $post) {
+            $items .= <<<XML
 
-        $baitLoc = SpiderTrap::sitemapPath();
-        $urls = <<<XML
-
-    <url>
-        <loc>/</loc>
-        <lastmod>{$now}</lastmod>
-        <changefreq>daily</changefreq>
-        <priority>1.0</priority>
-    </url>
-    <url>
-        <loc>{$baitLoc}</loc>
-        <lastmod>{$now}</lastmod>
-        <changefreq>never</changefreq>
-        <priority>0.1</priority>
-    </url>
+		<item>
+			<title>{$post['title']}</title>
+			<link>{$post['url']}</link>
+			<guid isPermaLink="true">{$post['url']}</guid>
+			<description><![CDATA[{$post['content']}]]></description>
+			<category>{$post['category']}</category>
+			<pubDate>{$post['date']}</pubDate>
+		</item>
 XML;
+        }
 
-        // Add generated content URLs
-        if ($this->db !== null) {
-            try {
-                $repo = new ContentRepository($this->db);
-                $entries = $repo->getForSitemap($profileName);
-                foreach ($entries as $entry) {
-                    $entry['cms_profile'] = $profileName;
-                    $url = htmlspecialchars(ContentUrlGenerator::getPostUrl($entry), ENT_XML1, 'UTF-8');
-                    $lastmod = gmdate('Y-m-d\TH:i:s+00:00', strtotime($entry['published_date']));
-                    $urls .= <<<XML
+        return $response->setContentType('application/rss+xml; charset=utf-8')->setBody(<<<XML
+<?xml version="1.0" encoding="utf-8"?>
+<!-- generator="Joomla! - Open Source Content Management" -->
+<rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom">
+	<channel>
+		<title>{$title}</title>
+		<description></description>
+		<link>{$site}/</link>
+		<lastBuildDate>{$now}</lastBuildDate>
+		<generator>Joomla! - Open Source Content Management</generator>
+		<atom:link rel="self" type="application/rss+xml" href="{$self}"/>
+		<language>{$language}</language>{$items}
+	</channel>
+</rss>
 
-    <url>
-        <loc>{$url}</loc>
-        <lastmod>{$lastmod}</lastmod>
-        <changefreq>monthly</changefreq>
-        <priority>0.6</priority>
-    </url>
-XML;
+XML);
+    }
+
+    /**
+     * WordPress splits its sitemap: an index, one file for posts, one for pages.
+     * The sitemaps of the other systems hold everything in one file.
+     */
+    private function serveSitemap(Response $response, CmsProfile $profile, ?string $type): Response
+    {
+        $site = $profile->getSiteUrl();
+        $isWordPress = $profile->getName() === 'wordpress';
+        $root = $isWordPress && $type === null ? 'sitemapindex' : 'urlset';
+        $entries = '';
+
+        if ($root === 'sitemapindex') {
+            foreach (['post', 'page'] as $part) {
+                $entries .= '<sitemap><loc>' . self::xml("{$site}/wp-sitemap-posts-{$part}-1.xml") . '</loc></sitemap>';
+            }
+        } else {
+            $locations = $type === 'post' ? [] : [$site . '/' => null];
+            foreach ($profile->getSiteContent() as $entry) {
+                if ($type === null || $entry['content_type'] === $type) {
+                    $locations[$site . $entry['url']] = gmdate('Y-m-d\TH:i:s+00:00', strtotime($entry['published_date']) ?: 0);
                 }
-            } catch (\Throwable $e) {
-                // Fall through with just the homepage
+            }
+            if ($type !== 'post') {
+                $locations[$site . SpiderTrap::sitemapPath()] = null;
+            }
+            foreach ($locations as $location => $changed) {
+                $entries .= '<url><loc>' . self::xml($location) . '</loc>' . ($changed !== null ? "<lastmod>{$changed}</lastmod>" : '') . '</url>';
             }
         }
 
-        // Add static fallback entries if no generated content
-        if ($this->db === null) {
-            $data = $profile->getTemplateData();
-            $lang = $data['content_language'] ?? 'en';
-            $fallbackSlugs = ($lang === 'de')
-                ? [
-                    ['y' => '2024', 'm' => '09', 's' => 'responsives-webdesign-2024', 'd' => '2024-09-12'],
-                    ['y' => '2024', 'm' => '08', 's' => 'wordpress-sicherheitstipps', 'd' => '2024-08-23'],
-                    ['y' => '2024', 'm' => '07', 's' => 'partnerschaft-cloudsecure', 'd' => '2024-07-05'],
-                    ['y' => '2024', 'm' => '06', 's' => 'seo-grundlagen-meta-tags', 'd' => '2024-06-18'],
-                    ['y' => '2024', 'm' => '05', 's' => 'sommeraktion-website-analyse', 'd' => '2024-05-02'],
-                ]
-                : [
-                    ['y' => '2024', 'm' => '09', 's' => 'responsive-web-design-2024', 'd' => '2024-09-12'],
-                    ['y' => '2024', 'm' => '08', 's' => 'wordpress-security-tips', 'd' => '2024-08-23'],
-                    ['y' => '2024', 'm' => '07', 's' => 'partnership-cloudsecure', 'd' => '2024-07-05'],
-                    ['y' => '2024', 'm' => '06', 's' => 'seo-basics-meta-tags', 'd' => '2024-06-18'],
-                    ['y' => '2024', 'm' => '05', 's' => 'summer-special-website-audit', 'd' => '2024-05-02'],
-                ];
-            foreach ($fallbackSlugs as $fs) {
-                $fLoc = "/{$fs['y']}/{$fs['m']}/{$fs['s']}/";
-                $fMod = gmdate('Y-m-d\TH:i:s+00:00', strtotime($fs['d']));
-                $urls .= <<<XML
+        $stylesheet = self::xml($site . '/wp-sitemap' . ($root === 'sitemapindex' ? '-index' : '') . '.xsl');
 
-    <url>
-        <loc>{$fLoc}</loc>
-        <lastmod>{$fMod}</lastmod>
-        <changefreq>monthly</changefreq>
-        <priority>0.6</priority>
-    </url>
-XML;
-            }
-        }
-
-        $response->setStatusCode(200);
-        $response->setContentType('application/xml; charset=UTF-8');
-        $response->setBody(<<<XML
-<?xml version="1.0" encoding="UTF-8"?>
-<?xml-stylesheet type="text/xsl" href="/wp-sitemap.xsl" ?>
-<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">{$urls}
-</urlset>
-XML);
-        return $response;
+        return $response->setContentType('application/xml; charset=UTF-8')->setBody(
+            '<?xml version="1.0" encoding="UTF-8"?>' . "\n"
+            . ($isWordPress ? '<?xml-stylesheet type="text/xsl" href="' . $stylesheet . '" ?>' . "\n" : '')
+            . '<' . $root . ' xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">' . $entries . '</' . $root . ">\n"
+        );
     }
 
+    private function serveSitemapStylesheet(Response $response): Response
+    {
+        return $response->setContentType('application/xml; charset=UTF-8')->setBody(<<<'XML'
+<?xml version="1.0" encoding="UTF-8"?>
+<xsl:stylesheet version="1.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform" xmlns:sitemap="http://www.sitemaps.org/schemas/sitemap/0.9" exclude-result-prefixes="sitemap">
+	<xsl:output method="html" encoding="UTF-8" indent="yes" />
+	<xsl:template match="/">
+		<html>
+			<head><title>XML Sitemap</title></head>
+			<body>
+				<h1>XML Sitemap</h1>
+				<table>
+					<tr><th>URL</th></tr>
+					<xsl:for-each select="//sitemap:loc">
+						<tr><td><a href="{.}"><xsl:value-of select="." /></a></td></tr>
+					</xsl:for-each>
+				</table>
+			</body>
+		</html>
+	</xsl:template>
+</xsl:stylesheet>
+XML);
+    }
 }

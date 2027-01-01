@@ -51,6 +51,8 @@ $list = match ($option) {
 	<meta name="viewport" content="width=device-width, initial-scale=1">
 	<meta name="generator" content="Joomla! - Open Source Content Management">
 	<title><?php echo $title, ' - ', $siteName; ?> - Administration</title>
+	<link href="/media/system/images/joomla-favicon.svg" rel="icon" type="image/svg+xml">
+	<link href="/media/system/images/favicon.ico" rel="alternate icon" type="image/vnd.microsoft.icon">
 	<?php require __DIR__ . '/parts/admin-styles.php'; ?>
 
 	<script type="application/json" class="joomla-script-options new"><?php echo $scriptOptions('/administrator'); ?></script>

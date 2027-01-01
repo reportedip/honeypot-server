@@ -24,6 +24,7 @@ $searchForm = static fn (string $suffix): string => '<form action="/search/node"
 <meta name="MobileOptimized" content="width" />
 <meta name="HandheldFriendly" content="true" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<link rel="icon" href="/core/themes/olivero/favicon.ico" type="image/vnd.microsoft.icon" />
 <?php if (!empty($canonical)): ?>
 <link rel="canonical" href="<?php echo $e($canonical); ?>" />
 <link rel="shortlink" href="<?php echo $e($canonical); ?>" />
