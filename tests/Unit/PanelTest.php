@@ -8,9 +8,14 @@ use ReportedIp\Honeypot\Admin\Dashboard;
 use ReportedIp\Honeypot\Admin\Html;
 use ReportedIp\Honeypot\Admin\LogViewer;
 use ReportedIp\Honeypot\Admin\Panel;
+use ReportedIp\Honeypot\Admin\ProxyCheck;
 use ReportedIp\Honeypot\Admin\Severity;
+use ReportedIp\Honeypot\Admin\UpdateController;
 use ReportedIp\Honeypot\Core\Config;
+use ReportedIp\Honeypot\Core\Request;
 use ReportedIp\Honeypot\Core\Response;
+use ReportedIp\Honeypot\Detection\VulnerabilityCatalog;
+use ReportedIp\Honeypot\Network\IpResolver;
 use ReportedIp\Honeypot\Persistence\Database;
 use ReportedIp\Honeypot\Tests\TestCase;
 
@@ -60,6 +65,15 @@ final class PanelTest extends TestCase
     private function runStatus(array $status): void
     {
         file_put_contents($this->dir . '/cron_status.json', json_encode($status));
+    }
+
+    /** @param array<string, mixed> $vars */
+    private function page(string $template, array $vars): string
+    {
+        return (new Response())->renderTemplate(self::TEMPLATES . $template . '.php', $vars + [
+            'admin_path' => '/panel', 'csrf_token' => 't', 'nonce' => 'n', 'message' => '', 'message_type' => 'success',
+            'retention_days' => 90, 'update_available' => false,
+        ])->getBody();
     }
 
     public function testDashboardCountsThePeriod(): void
@@ -130,10 +144,6 @@ final class PanelTest extends TestCase
             'post_data' => json_encode(['x' => $tag]), 'cve' => $tag, 'categories' => '44', 'analyzers' => $tag,
             'last_failure_at' => gmdate('Y-m-d H:i:s'), 'last_failure_reason' => $tag, 'request_method' => 'GET',
         ]);
-        $frame = [
-            'admin_path' => '/panel', 'csrf_token' => 't', 'nonce' => 'n', 'message' => $tag, 'message_type' => 'success',
-            'retention_days' => 90, 'update_available' => false,
-        ];
         $viewer = new LogViewer($this->db);
         $filters = array_fill_keys(['period', 'severity', 'category', 'cve', 'sent', 'method', 'ip', 'search'], '');
         $pages = [
@@ -142,11 +152,131 @@ final class PanelTest extends TestCase
             'dashboard'  => $this->dashboard()->getData('24h'),
         ];
         foreach ($pages as $template => $vars) {
-            $html = (new Response())->renderTemplate(self::TEMPLATES . $template . '.php', $vars + $frame)->getBody();
+            $html = $this->page($template, $vars + ['message' => $tag]);
             $this->t->assertNotContains($tag, $html, $template);
             $this->t->assertContains('&lt;' . 'script&gt;alert(1)', $html, $template . ' shows the text');
         }
         $this->t->assertEquals("\u{FFFD}x", Html::e("\xffx"), 'broken bytes do not hide the value');
+        $this->t->assertEquals('/[U+202E]gpj.exe', Html::raw("/\u{202E}gpj.exe"), 'text direction cannot hide the file type');
+    }
+
+    public function testEveryReportStatusHasItsLabel(): void
+    {
+        $labels = ['Waiting', 'Reported', 'Rejected', 'Private address', 'Cross-site', 'Whitelisted', 'Expired'];
+        $viewer = new LogViewer($this->db);
+        $filters = array_fill_keys(['period', 'severity', 'category', 'cve', 'sent', 'method', 'ip', 'search'], '');
+        $list = $this->page('logs', $viewer->getPage(1, $filters) + ['filters' => $filters]);
+        foreach ($labels as $sent => $label) {
+            $this->log(['sent' => $sent]);
+            $this->t->assertContains('<option value="' . $sent . '">' . $label . '</option>', $list, 'filter');
+            $this->t->assertContains('>' . $label . '</span>', $this->page('log_detail', ['entry' => $viewer->getEntry($sent + 1)]), 'detail page');
+            $this->t->assertEquals(1, $viewer->getPage(1, ['sent' => (string) $sent] + $filters)['total']);
+        }
+        $this->t->assertEquals('Not reported', Html::statusOf(['sent' => 2, 'analyzers' => 'AdminLogin'])[0], 'never offered to the API');
+        $this->t->assertContains('Not reported', Html::status(['sent' => 9]), 'a value of a newer version');
+    }
+
+    public function testFindingsOfBothCommentFormats(): void
+    {
+        $this->log(['comment' => '[Xss] old one | [SqlInjection] old two', 'analyzers' => '']);
+        $this->log(['comment' => 'new one | new two', 'analyzers' => 'Xss,SqlInjection']);
+        $this->log(['comment' => 'a | b | c', 'analyzers' => 'Xss,SqlInjection']);
+        foreach ([1 => ['Xss', 'old one', 'SqlInjection', 'old two'], ['Xss', 'new one', 'SqlInjection', 'new two'], ['Detection', 'a', 'Detection', 'c']] as $id => $texts) {
+            $html = $this->page('log_detail', ['entry' => (new LogViewer($this->db))->getEntry($id)]);
+            foreach ($texts as $text) {
+                $this->t->assertContains('>' . $text . '<', $html, 'entry ' . $id);
+            }
+        }
+    }
+
+    public function testRefusedKeyIsShown(): void
+    {
+        $config = new Config(['api_key' => str_repeat('a', 64), 'db_path' => $this->dir . '/honeypot.sqlite']);
+        $this->log(['sent' => 0, 'last_failure_at' => gmdate('Y-m-d H:i:s'), 'last_failure_reason' => 'HTTP 403']);
+
+        $html = $this->page('dashboard', (new Dashboard($this->db, $config, RefusedKey::class))->getData('24h'));
+        $this->t->assertContains('reportedIP refuses your Community Access Key', $html);
+        $this->t->assertContains('2 January 2026, 03:04 UTC', $html);
+        $this->t->assertContains('HTTP 403: Key &lt;suspended&gt;. Correct', $html);
+        $this->t->assertNotContains('A report failed', $html, 'the same problem is listed once');
+
+        // A client without getKeyProblem(), as in the middle of an update.
+        $html = $this->page('dashboard', (new Dashboard($this->db, $config, \stdClass::class))->getData('24h'));
+        $this->t->assertNotContains('refuses your', $html);
+        $this->t->assertContains('A report failed', $html);
+    }
+
+    public function testMissingProxyIsNamed(): void
+    {
+        $missing = static function (string $remote, array $headers, array $trusted = [], ?string $resolved = null): ?string {
+            $request = new Request(['REMOTE_ADDR' => $remote] + $headers);
+            $request->setIp($resolved ?? $remote);
+
+            return ProxyCheck::missingProxy($request, $trusted);
+        };
+        $forwarded = ['HTTP_X_FORWARDED_FOR' => '203.0.113.9'];
+        $cloudflare = ['HTTP_CF_CONNECTING_IP' => '203.0.113.9'];
+
+        $this->t->assertEquals('10.0.0.2', $missing('10.0.0.2', $forwarded));
+        $this->t->assertEquals('127.0.0.1', $missing('127.0.0.1', ['HTTP_X_REAL_IP' => '203.0.113.9'], IpResolver::CLOUDFLARE_RANGES));
+        $this->t->assertEquals('fd00::1', $missing('fd00::1', $forwarded));
+        $this->t->assertNull($missing('10.0.0.2', $forwarded, ['10.0.0.0/8'], '203.0.113.9'), 'already trusted');
+        $this->t->assertNull($missing('10.0.0.2', []), 'a visitor from the own network');
+        $this->t->assertNull($missing('8.8.8.8', $forwarded), 'anyone can send the header');
+        $this->t->assertEquals(ProxyCheck::CLOUDFLARE, $missing('104.16.0.1', $cloudflare));
+        $this->t->assertNull($missing('104.16.0.1', $cloudflare, IpResolver::CLOUDFLARE_RANGES, '203.0.113.9'));
+
+        $request = new Request(['REMOTE_ADDR' => '10.0.0.2'] + $forwarded);
+        $request->setIp('10.0.0.2');
+        $html = $this->page('dashboard', $this->dashboard(['trusted_proxies' => []])->getData('24h', $request));
+        $this->t->assertContains('Add the proxy 10.0.0.2 to trusted_proxies', $html);
+        $html = $this->page('dashboard', $this->dashboard(['trusted_proxies' => ['10.0.0.2']])->getData('24h', $request));
+        $this->t->assertNotContains('to trusted_proxies', $html);
+    }
+
+    public function testDamagedStatusFilesBreakNoPage(): void
+    {
+        $config = new Config(['admin_path' => '/panel', 'auto_update' => false, 'db_path' => $this->dir . '/honeypot.sqlite']);
+        $updates = new UpdateController($config, new Panel($config));
+        $status = new \ReflectionMethod(UpdateController::class, 'status');
+        $files = [
+            '', 'null', '"text"', '{', '{"last_run":null,"history":null,"last_result":null,"errors":null}',
+            '{"last_run":["x"],"total_sent":"7","history":"x","last_result":"x","errors":"x","latest_version":["x"],"release_notes":{"a":1}}',
+            '{"history":["x",null,{},{"time":["x"],"sent":"2","date":["x"],"message":["x"]}],"errors":[1,{"message":["x"]}],"last_check_ts":"x"}',
+        ];
+        foreach ($files as $content) {
+            file_put_contents($this->dir . '/cron_status.json', $content);
+            file_put_contents($this->dir . '/update_status.json', $content);
+            set_error_handler(static function (int $level, string $text) use ($content): bool {
+                throw new \ErrorException($text . ' with ' . $content);
+            });
+            try {
+                $this->t->assertContains('</html>', $this->page('dashboard', $this->dashboard()->getData('24h')));
+                $this->t->assertContains('</html>', $this->page('updates', [
+                    'status' => $status->invoke($updates), 'auto_update' => false, 'current_version' => '1.0.0', 'preflight' => ['ok' => true, 'checks' => []], 'backups' => [],
+                ]));
+            } finally {
+                restore_error_handler();
+            }
+        }
+    }
+
+    public function testCatalogueShowsEveryEntry(): void
+    {
+        $entries = VulnerabilityCatalog::all();
+        $vars = [
+            'entries' => $entries, 'total' => count($entries), 'types' => array_count_values(array_column($entries, 'type')),
+            'hits' => [$entries[0]['cve'] => 1234], 'filters' => ['search' => '', 'type' => '', 'sort' => 'cve'],
+        ];
+        $html = $this->page('vulnerabilities', $vars);
+        foreach ($entries as $entry) {
+            $this->t->assertContains('>' . $entry['cve'] . '<', $html);
+        }
+        $listedOnly = count(array_filter($entries, static fn (array $entry): bool => $entry['signals'] === []));
+        $this->t->assertEquals($listedOnly, substr_count($html, 'Listed only:'));
+        $this->t->assertEquals(count(array_filter(array_column($entries, 'exploited'))), substr_count($html, '>In CISA KEV<'));
+        $this->t->assertContains('1,234', $html);
+        $this->t->assertEquals(1, substr_count($html, ' aria-sort='));
     }
 
     public function testTemplatesWorkWithTheContentSecurityPolicy(): void
@@ -164,5 +294,15 @@ final class PanelTest extends TestCase
             $this->t->assertEquals(0, preg_match('/(<script[^>]+src|<img|<link rel="stylesheet|@import|url\(\s*["\']?https?:)/i', $code), $name . ': external file');
             $this->t->assertNotContains('border-left', $code, $name);
         }
+    }
+}
+
+/** Stands for a ReportClient whose key the API refuses. */
+final class RefusedKey
+{
+    /** @return array{since: int, http_code: int, message: string} */
+    public static function getKeyProblem(Config $config): array
+    {
+        return ['since' => (int) gmmktime(3, 4, 5, 1, 2, 2026), 'http_code' => 403, 'message' => 'Key <suspended>.'];
     }
 }
