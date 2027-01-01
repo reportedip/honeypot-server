@@ -30,6 +30,13 @@ class XmlRpcTrap implements TrapInterface
         $response->setContentType('text/xml; charset=UTF-8');
         $response->setHeader('Server', 'Apache/2.4.58');
 
+        // Really Simple Discovery, linked from the head of every page
+        if ($request->isGet() && array_key_exists('rsd', $request->getQueryParams())) {
+            $response->setStatusCode(200);
+            $response->setBody($this->getDiscovery($profile->getSiteUrl()));
+            return $response;
+        }
+
         if ($request->isGet()) {
             $response->setStatusCode(200);
             $response->setBody($this->getServerInfo());
@@ -69,6 +76,31 @@ class XmlRpcTrap implements TrapInterface
         }
 
         return '';
+    }
+
+    /**
+     * GET ?rsd response: list of the publishing interfaces.
+     */
+    private function getDiscovery(string $siteUrl): string
+    {
+        $url = htmlspecialchars($siteUrl, ENT_XML1 | ENT_QUOTES, 'UTF-8');
+        $apis = '';
+        foreach (['WordPress', 'Movable Type', 'MetaWeblog', 'Blogger', 'WP-API'] as $name) {
+            $apis .= "\t\t\t" . '<api name="' . $name . '" blogID="1" preferred="' . ($name === 'WordPress' ? 'true' : 'false')
+                . '" apiLink="' . $url . ($name === 'WP-API' ? '/wp-json/' : '/xmlrpc.php') . "\" />\n";
+        }
+
+        return '<?xml version="1.0" encoding="UTF-8"?><rsd version="1.0" xmlns="http://archipelago.phrasewise.com/rsd">' . <<<XML
+
+	<service>
+		<engineName>WordPress</engineName>
+		<engineLink>https://wordpress.org/</engineLink>
+		<homePageLink>{$url}</homePageLink>
+		<apis>
+{$apis}		</apis>
+	</service>
+</rsd>
+XML;
     }
 
     /**

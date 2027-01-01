@@ -44,7 +44,7 @@ class MiscTrap implements TrapInterface, DatabaseAwareInterface
             return $this->serveRobotsTxt($response, $profile);
         }
 
-        if ($path === '/feed/' || $path === '/feed' || $path === '/rss.xml') {
+        if (preg_match('#/feed/?$|^/rss\.xml$#', $path) || $request->getQueryParam('format') === 'feed') {
             return $this->serveRssFeed($response, $profile);
         }
 
@@ -59,6 +59,11 @@ class MiscTrap implements TrapInterface, DatabaseAwareInterface
         // wp-includes JS/CSS assets - serve minimal content with correct Content-Type
         if (preg_match('#^/wp-includes/(js|css)/.+\.(js|css)$#', $path, $m)) {
             return $this->serveMinimalAsset($response, strtolower($m[2]));
+        }
+
+        // Plugin and theme files of the advertised plugins and themes
+        if (preg_match('#^/wp-content/(plugins|themes)/#', $path)) {
+            return (new FakeVulnTrap())->handle($request, $response, $profile);
         }
 
         // Fallback: 404
@@ -131,20 +136,21 @@ class MiscTrap implements TrapInterface, DatabaseAwareInterface
         $now = gmdate('D, d M Y H:i:s') . ' +0000';
         $profileName = $profile->getName();
 
-        // Build items from generated content or fallback
+        $siteUrl = htmlspecialchars($profile->getSiteUrl(), ENT_XML1, 'UTF-8');
+
         $items = '';
         if ($this->db !== null) {
             try {
                 $repo = new ContentRepository($this->db);
-                $posts = $repo->getPublished($profileName, 10);
+                $posts = $repo->getPublishedByType($profileName, 'post', 10);
                 foreach ($posts as $post) {
-                    $url = ContentUrlGenerator::getPostUrl($post);
+                    $url = $siteUrl . ContentUrlGenerator::getPostUrl($post);
                     $title = htmlspecialchars($post['title'] ?? '', ENT_XML1, 'UTF-8');
                     $author = htmlspecialchars($post['author'] ?? 'admin', ENT_XML1, 'UTF-8');
                     $pubDate = gmdate('D, d M Y H:i:s', strtotime($post['published_date'])) . ' +0000';
                     $excerpt = htmlspecialchars($post['excerpt'] ?? '', ENT_XML1, 'UTF-8');
                     $category = htmlspecialchars($post['category'] ?? 'Uncategorized', ENT_XML1, 'UTF-8');
-                    $content = '<![CDATA[' . ($post['content'] ?? '') . ']]>';
+                    $content = '<![CDATA[' . preg_replace('/<!-- .*? -->\s*/s', '', $post['content'] ?? '') . ']]>';
                     $items .= <<<XML
 
     <item>
@@ -160,61 +166,16 @@ class MiscTrap implements TrapInterface, DatabaseAwareInterface
 XML;
                 }
             } catch (\Throwable $e) {
-                // Fall through to default item
+                // An empty feed is still a valid one
             }
         }
 
-        if ($items === '') {
-            $lang = $data['content_language'] ?? 'en';
-            $fallbackItems = ($lang === 'de') ? [
-                ['title' => 'Warum responsives Webdesign 2024 wichtiger denn je ist', 'slug' => 'responsives-webdesign-2024', 'date' => '2024-09-12', 'author' => 'admin', 'cat' => 'Webdesign', 'desc' => 'Mobile Endgeraete machen mittlerweile ueber 60% des weltweiten Web-Traffics aus.'],
-                ['title' => '5 haeufige Sicherheitsluecken in WordPress und wie Sie sich schuetzen', 'slug' => 'wordpress-sicherheitstipps', 'date' => '2024-08-23', 'author' => 'admin', 'cat' => 'Sicherheit', 'desc' => 'WordPress betreibt ueber 40% aller Websites weltweit und ist damit ein beliebtes Ziel fuer Angreifer.'],
-                ['title' => 'Neue Partnerschaft mit CloudSecure fuer erweiterten DDoS-Schutz', 'slug' => 'partnerschaft-cloudsecure', 'date' => '2024-07-05', 'author' => 'editor', 'cat' => 'Unternehmen', 'desc' => 'Wir freuen uns, unsere neue Partnerschaft mit CloudSecure bekannt zu geben.'],
-                ['title' => 'SEO-Grundlagen: Meta-Tags und strukturierte Daten richtig einsetzen', 'slug' => 'seo-grundlagen-meta-tags', 'date' => '2024-06-18', 'author' => 'admin', 'cat' => 'SEO', 'desc' => 'Suchmaschinenoptimierung beginnt bei den Grundlagen.'],
-                ['title' => 'Sommeraktion: Kostenlose Website-Analyse fuer Neukunden', 'slug' => 'sommeraktion-website-analyse', 'date' => '2024-05-02', 'author' => 'editor', 'cat' => 'Angebote', 'desc' => 'Nutzen Sie unsere kostenlose Website-Analyse und erfahren Sie, wie Sie Ihre Website verbessern koennen.'],
-            ] : [
-                ['title' => 'Why Responsive Web Design Matters More Than Ever in 2024', 'slug' => 'responsive-web-design-2024', 'date' => '2024-09-12', 'author' => 'admin', 'cat' => 'Web Design', 'desc' => 'Mobile devices now account for over 60% of global web traffic.'],
-                ['title' => '5 Common WordPress Security Vulnerabilities and How to Protect Your Site', 'slug' => 'wordpress-security-tips', 'date' => '2024-08-23', 'author' => 'admin', 'cat' => 'Security', 'desc' => 'WordPress powers over 40% of all websites worldwide, making it a prime target for attackers.'],
-                ['title' => 'New Partnership with CloudSecure for Enhanced DDoS Protection', 'slug' => 'partnership-cloudsecure', 'date' => '2024-07-05', 'author' => 'editor', 'cat' => 'Company News', 'desc' => 'We are excited to announce our new partnership with CloudSecure.'],
-                ['title' => 'SEO Basics: How to Properly Implement Meta Tags and Structured Data', 'slug' => 'seo-basics-meta-tags', 'date' => '2024-06-18', 'author' => 'admin', 'cat' => 'SEO', 'desc' => 'Search engine optimization starts with the fundamentals.'],
-                ['title' => 'Summer Special: Free Website Audit for New Clients', 'slug' => 'summer-special-website-audit', 'date' => '2024-05-02', 'author' => 'editor', 'cat' => 'Offers', 'desc' => 'Take advantage of our free website audit and discover how to improve your website.'],
-            ];
-            foreach ($fallbackItems as $fi) {
-                $fiTitle = htmlspecialchars($fi['title'], ENT_XML1, 'UTF-8');
-                $fiDate = substr($fi['date'], 0, 4);
-                $fiMonth = substr($fi['date'], 5, 2);
-                $fiLink = "/{$fiDate}/{$fiMonth}/{$fi['slug']}/";
-                $fiPubDate = gmdate('D, d M Y H:i:s', strtotime($fi['date'])) . ' +0000';
-                $fiCat = htmlspecialchars($fi['cat'], ENT_XML1, 'UTF-8');
-                $fiDesc = htmlspecialchars($fi['desc'], ENT_XML1, 'UTF-8');
-                $items .= <<<XML
-
-    <item>
-        <title>{$fiTitle}</title>
-        <link>{$fiLink}</link>
-        <dc:creator><![CDATA[{$fi['author']}]]></dc:creator>
-        <pubDate>{$fiPubDate}</pubDate>
-        <category><![CDATA[{$fiCat}]]></category>
-        <guid isPermaLink="false">{$fiLink}</guid>
-        <description><![CDATA[{$fiDesc}]]></description>
-        <content:encoded><![CDATA[<p>{$fiDesc}</p>]]></content:encoded>
-    </item>
-XML;
-            }
-        }
-
-        // CMS-specific generator
-        switch ($profileName) {
-            case 'drupal':
-                $generator = 'Drupal ' . $profile->getVersion() . ' (https://www.drupal.org)';
-                break;
-            case 'joomla':
-                $generator = 'Joomla! ' . $profile->getVersion();
-                break;
-            default:
-                $generator = 'https://wordpress.org/?v=' . $profile->getVersion();
-                break;
-        }
+        // Drupal prints no generator, Joomla no version
+        $generator = match ($profileName) {
+            'drupal' => '',
+            'joomla' => '<generator>Joomla! - Open Source Content Management</generator>',
+            default  => '<generator>https://wordpress.org/?v=' . $profile->getVersion() . '</generator>',
+        };
 
         $response->setStatusCode(200);
         $response->setContentType('application/rss+xml; charset=UTF-8');
@@ -227,13 +188,13 @@ XML;
     xmlns:sy="http://purl.org/rss/1.0/modules/syndication/">
 <channel>
     <title>{$siteName}</title>
-    <link>/</link>
+    <link>{$siteUrl}/</link>
     <description>{$tagline}</description>
     <lastBuildDate>{$now}</lastBuildDate>
     <language>{$data['language']}</language>
     <sy:updatePeriod>hourly</sy:updatePeriod>
     <sy:updateFrequency>1</sy:updateFrequency>
-    <generator>{$generator}</generator>{$items}
+    {$generator}{$items}
 </channel>
 </rss>
 XML);
