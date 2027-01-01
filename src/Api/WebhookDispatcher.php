@@ -25,6 +25,10 @@ final class WebhookDispatcher
     private const TIMEOUT_SECONDS = 5;
     private const CONNECT_TIMEOUT_SECONDS = 3;
 
+    /** After this many failures in a row a target is left alone for a while. */
+    private const PAUSE_AFTER_FAILURES = 3;
+    private const PAUSE_SECONDS = 900;
+
     private const ALLOWED_METHODS = ['POST', 'PUT', 'PATCH', 'GET'];
 
     /**
@@ -107,7 +111,7 @@ final class WebhookDispatcher
                 static fn (DetectionResult $r): bool => self::shouldTrigger($webhook, $r)
             ));
 
-            if (empty($matching)) {
+            if (empty($matching) || self::isPaused($webhook)) {
                 continue;
             }
 
@@ -123,6 +127,22 @@ final class WebhookDispatcher
         }
 
         return $delivered;
+    }
+
+    /**
+     * Whether a target gets no detections at the moment because it kept failing.
+     *
+     * A dead target would hold a PHP worker for seconds on every detection.
+     * After the pause one failure is enough for the next one. A target that
+     * answers 4xx is alive: AbuseIPDB does so for every repeated IP.
+     *
+     * @param array<string, mixed> $webhook Row from honeypot_webhooks.
+     */
+    public static function isPaused(array $webhook): bool
+    {
+        return (int) ($webhook['failure_count'] ?? 0) >= self::PAUSE_AFTER_FAILURES
+            && !str_starts_with((string) ($webhook['last_status'] ?? ''), 'HTTP 4')
+            && strtotime(($webhook['last_triggered_at'] ?? '1970-01-01') . ' UTC') > time() - self::PAUSE_SECONDS;
     }
 
     /**

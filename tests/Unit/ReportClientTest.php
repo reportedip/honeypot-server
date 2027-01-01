@@ -49,41 +49,34 @@ final class ReportClientTest extends TestCase
         $this->t->assertFalse($client->isRateLimited());
     }
 
-    public function testPermanentRejectionCodes(): void
+    public function testOnlyAnswersAboutTheSingleReportAreFinal(): void
     {
-        // 4xx (außer 429/408/499) = permanente Ablehnung, kein Retry sinnvoll
-        $this->t->assertTrue(ReportClient::isPermanentRejectionCode(400));
-        $this->t->assertTrue(ReportClient::isPermanentRejectionCode(403));
-        $this->t->assertTrue(ReportClient::isPermanentRejectionCode(422));
-        // 429 = Rate Limit, temporär
-        $this->t->assertFalse(ReportClient::isPermanentRejectionCode(429));
-        // 408 Request Timeout / 499 Client Closed (Überlast) = temporär, kein permanenter Reject
-        $this->t->assertFalse(ReportClient::isPermanentRejectionCode(408));
-        $this->t->assertFalse(ReportClient::isPermanentRejectionCode(499));
-        // 5xx = Serverfehler, temporär
-        $this->t->assertFalse(ReportClient::isPermanentRejectionCode(500));
-        $this->t->assertFalse(ReportClient::isPermanentRejectionCode(503));
-        // Erfolg / Verbindungsfehler
-        $this->t->assertFalse(ReportClient::isPermanentRejectionCode(200));
-        $this->t->assertFalse(ReportClient::isPermanentRejectionCode(0));
-    }
+        $invalid = static fn (string $param): string => json_encode([
+            'code'    => 'rest_invalid_param',
+            'message' => 'Invalid parameter(s): ' . $param,
+            'data'    => ['status' => 400, 'params' => [$param => 'Invalid parameter.']],
+        ]);
 
-    public function testTransientFailureCodes(): void
-    {
-        // Überlast-/Backoff-würdige Codes (exakt die aus dem Retry-Sturm)
-        $this->t->assertTrue(ReportClient::isTransientFailureCode(429));
-        $this->t->assertTrue(ReportClient::isTransientFailureCode(408));
-        $this->t->assertTrue(ReportClient::isTransientFailureCode(499));
-        $this->t->assertTrue(ReportClient::isTransientFailureCode(500));
-        $this->t->assertTrue(ReportClient::isTransientFailureCode(502));
-        $this->t->assertTrue(ReportClient::isTransientFailureCode(503));
-        $this->t->assertTrue(ReportClient::isTransientFailureCode(504));
-        // cURL-/Verbindungsfehler (Timeout, Connection refused)
-        $this->t->assertTrue(ReportClient::isTransientFailureCode(0));
-        // Erfolg und permanente Ablehnungen sind NICHT transient
-        $this->t->assertFalse(ReportClient::isTransientFailureCode(200));
-        $this->t->assertFalse(ReportClient::isTransientFailureCode(400));
-        $this->t->assertFalse(ReportClient::isTransientFailureCode(403));
+        foreach ([
+            [400, '{"code":"ip_whitelisted","message":"This IP address is whitelisted"}'],
+            [400, $invalid('ip')],
+            [400, '{"code":"rest_invalid_param","message":"Invalid parameter(s): categories, ip"}'],
+            [413, '<html>Request Entity Too Large</html>'],
+            [422, ''],
+        ] as [$code, $body]) {
+            $this->t->assertTrue(ReportClient::isPermanentRejection($code, $body), $code . ' ' . $body);
+        }
+
+        foreach ([
+            [400, $invalid('categories')],
+            [400, $invalid('description')],
+            [400, '<html>Bad Request</html>'],
+            [404, '{"code":"rest_no_route","message":"No route was found"}'],
+            [401, ''], [402, ''], [403, ''], [405, ''], [408, ''], [418, ''], [429, ''], [499, ''],
+            [301, ''], [302, ''], [500, ''], [503, ''], [0, ''], [200, ''],
+        ] as [$code, $body]) {
+            $this->t->assertFalse(ReportClient::isPermanentRejection($code, $body), $code . ' ' . $body);
+        }
     }
 
     public function testPersistedBackoffIsLoadedAndBlocksReports(): void

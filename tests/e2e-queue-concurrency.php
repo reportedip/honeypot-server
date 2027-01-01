@@ -59,7 +59,6 @@ if (($argv[1] ?? '') === 'worker') {
 }
 
 $runs = (int) ($argv[1] ?? 3);
-$port = random_int(20000, 40000);
 $failures = 0;
 
 foreach (['parallel', 'killed sender'] as $scenario) {
@@ -81,7 +80,10 @@ foreach (['parallel', 'killed sender'] as $scenario) {
             ]);
         }
 
-        $port++;
+        // Ask the system: Windows reserves whole port ranges
+        $probe = stream_socket_server('tcp://127.0.0.1:0');
+        $port = (int) substr(strrchr((string) stream_socket_get_name($probe, false), ':'), 1);
+        fclose($probe);
         $null = ['file', PHP_OS_FAMILY === 'Windows' ? 'NUL' : '/dev/null', 'w'];
         $server = proc_open(
             [PHP_BINARY, '-S', "127.0.0.1:{$port}", __FILE__],

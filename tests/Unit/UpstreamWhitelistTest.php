@@ -41,13 +41,11 @@ final class UpstreamWhitelistTest extends TestCase
     }
 
     /**
-     * A whitelist rejection is a 4xx, so the queue must still treat it as
-     * permanent and stop retrying it.
+     * The queue must treat the verdict as final and stop retrying it.
      */
-    public function testWhitelistRejectionStaysAPermanentRejection(): void
+    public function testWhitelistRejectionIsFinal(): void
     {
-        $this->t->assertTrue(ReportClient::isPermanentRejectionCode(400));
-        $this->t->assertFalse(ReportClient::isTransientFailureCode(400));
+        $this->t->assertTrue(ReportClient::isPermanentRejection(400, self::REJECTION));
     }
 
     public function testReasonIsBuiltFromCategoryAndReason(): void
@@ -120,11 +118,9 @@ final class UpstreamWhitelistTest extends TestCase
         $reflection = new \ReflectionObject($client);
 
         $code = $reflection->getProperty('lastHttpCode');
-        $code->setAccessible(true);
         $code->setValue($client, $httpCode);
 
         $response = $reflection->getProperty('lastResponseBody');
-        $response->setAccessible(true);
         $response->setValue($client, $body);
 
         return $client;

@@ -10,6 +10,7 @@ Besides reporting to reportedIP, the honeypot can forward every detection to you
 - **Filters**: restrict a webhook to specific category IDs and/or analyzer names. Empty filters = all detections. When both filters are set, the webhook triggers when *either* one matches
 - **Test button**: every webhook can be verified from the admin panel with a test delivery (`X-ReportedIP-Event: test`). Test deliveries use the loopback IP `127.0.0.1`, so abuse databases reject them instead of storing a real report
 - Delivery status, timestamp, and consecutive failure count are shown per webhook
+- A target that cannot be reached or answers with a server error three times in a row gets nothing for 15 minutes, then one new attempt. Detections in between are not sent to it later
 - **Quick presets** in the admin form fill in URL, method, headers, and body template for AbuseIPDB, Slack, Discord, and generic JSON; just add your API key afterwards
 
 ## Body Formats

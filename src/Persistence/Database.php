@@ -227,6 +227,27 @@ final class Database
     }
 
     /**
+     * Run reads and writes that belong together while no other process can write.
+     */
+    public function exclusive(callable $work): void
+    {
+        $pdo = $this->getConnection();
+        $pdo->exec('BEGIN IMMEDIATE');
+
+        try {
+            $work();
+            $pdo->exec('COMMIT');
+        } catch (\Throwable $e) {
+            try {
+                $pdo->exec('ROLLBACK');
+            } catch (\PDOException) {
+                // SQLite has already rolled back itself, e.g. on a full disk
+            }
+            throw $e;
+        }
+    }
+
+    /**
      * Insert a row into a table and return the last insert ID.
      *
      * @param array<string, mixed> $data Column => value pairs.

@@ -38,7 +38,7 @@ final class WebhookRepository
     }
 
     /**
-     * Update an existing webhook.
+     * Update an existing webhook. Resets the failure counter, which ends a pause.
      *
      * @param array<string, mixed> $data Keys: name, url, secret, categories, analyzers
      */
@@ -47,7 +47,8 @@ final class WebhookRepository
         $this->db->query(
             'UPDATE honeypot_webhooks
                 SET name = ?, url = ?, secret = ?, categories = ?, analyzers = ?,
-                    method = ?, headers = ?, body_format = ?, body_template = ?
+                    method = ?, headers = ?, body_format = ?, body_template = ?,
+                    failure_count = 0
               WHERE id = ?',
             [
                 (string) ($data['name'] ?? ''),

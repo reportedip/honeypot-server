@@ -170,4 +170,80 @@ final class LoggerTest extends TestCase
         $this->t->assertTrue(strlen($stored) < 200000, strlen($stored) . ' bytes');
         $this->t->assertArrayHasKey('truncated', json_decode($stored, true));
     }
+
+    public function testNewCveBypassesTheCooldownOnce(): void
+    {
+        $exploit = fn (string $cve) => $this->logger->log(
+            $this->createRequest(['ip' => '8.8.8.4']),
+            [new DetectionResult([15, 21], 'exploit ' . $cve, 90, 'KnownVulnerability', [$cve])]
+        );
+        $exploit('CVE-2024-27956');
+        $exploit('CVE-2024-27956');
+        $exploit('CVE-2020-25213');
+        $exploit('CVE-2020-25213');
+        $exploit('CVE-2024-27956');
+        // Known categories without a CVE stay in the cooldown
+        $this->logger->log($this->createRequest(['ip' => '8.8.8.4']), [new DetectionResult([15], 'probe', 50, 'Probe')]);
+
+        $rows = $this->db->query("SELECT cve, categories FROM honeypot_logs WHERE ip = '8.8.8.4' ORDER BY id")->fetchAll();
+        $this->t->assertEquals(['CVE-2024-27956', 'CVE-2020-25213'], array_column($rows, 'cve'));
+        $this->t->assertEquals(['15,21', '15,21'], array_column($rows, 'categories'));
+    }
+
+    public function testOnlyNewCategoriesAreStoredWithinTheCooldown(): void
+    {
+        $this->logger->log($this->createRequest(['ip' => '8.8.8.5']), [new DetectionResult([15], 'first', 50, 'A')]);
+        $this->logger->log($this->createRequest(['ip' => '8.8.8.5']), [
+            new DetectionResult([15], 'first', 50, 'A'),
+            new DetectionResult([15, 18], 'second', 60, 'B'),
+        ]);
+
+        $row = $this->db->query("SELECT * FROM honeypot_logs WHERE ip = '8.8.8.5' ORDER BY id DESC LIMIT 1")->fetch();
+        $this->t->assertEquals(['18', 'second', 'B'], [$row['categories'], $row['comment'], $row['analyzers']]);
+    }
+
+    public function testLongValuesAreCut(): void
+    {
+        $this->logger->log(
+            $this->createRequest(['ip' => '8.8.8.6', 'uri' => '/' . str_repeat('ä', 5000), 'headers' => ['User-Agent' => str_repeat('b', 9000)]]),
+            [new DetectionResult([15], str_repeat('c', 9000), 50, 'Probe')]
+        );
+
+        $row = $this->logger->getLogsByIp('8.8.8.6')[0];
+        $this->t->assertEquals([4095, 1024, 4096], [strlen($row['request_uri']), strlen($row['user_agent']), strlen($row['comment'])]);
+        $this->t->assertTrue(mb_check_encoding($row['request_uri'], 'UTF-8'));
+    }
+
+    /**
+     * Twelve processes log the same attack at the same moment.
+     */
+    public function testParallelRequestsLeaveOneRow(): void
+    {
+        $script = $this->dbPath . '.php';
+        file_put_contents($script, '<?php
+            spl_autoload_register(static function (string $class): void {
+                require ' . var_export(dirname(__DIR__, 2) . '/src/', true) . ' . str_replace("\\\\", "/", substr($class, 20)) . ".php";
+            });
+            $request = new ReportedIp\Honeypot\Core\Request(["REQUEST_URI" => "/", "REQUEST_METHOD" => "GET"], [], [], [], "");
+            $db = new ReportedIp\Honeypot\Persistence\Database($argv[1]);
+            $logger = new ReportedIp\Honeypot\Persistence\Logger($db, new ReportedIp\Honeypot\Core\Config([]));
+            $result = new ReportedIp\Honeypot\Detection\DetectionResult([15], "probe", 50, "Probe");
+            time_sleep_until((float) $argv[2]);
+            for ($i = 1; $i <= 30; $i++) {
+                $request->setIp("8.8.9." . $i);
+                $logger->log($request, [$result]);
+            }');
+
+        $errors = ['file', $this->dbPath . '.err', 'a'];
+        $processes = [];
+        for ($i = 0, $start = microtime(true) + 1.5; $i < 12; $i++) {
+            $processes[] = proc_open([PHP_BINARY, $script, $this->dbPath, (string) $start], [1 => $errors, 2 => $errors], $pipes);
+        }
+        array_map('proc_close', $processes);
+        $output = (string) file_get_contents($this->dbPath . '.err');
+        array_map('unlink', [$script, $this->dbPath . '.err']);
+
+        $this->t->assertEquals('', $output);
+        $this->t->assertEquals([30, 30], array_values($this->db->query('SELECT COUNT(*) AS n, COUNT(DISTINCT ip) AS ips FROM honeypot_logs')->fetch()));
+    }
 }
