@@ -1,110 +1,50 @@
 <?php
 /**
- * Admin Content List Template
+ * Posts of the emulated website.
  *
- * Variables: $entries, $total, $page, $per_page, $total_pages,
- *            $admin_path, $csrf_token, $cms_profile
+ * Variables: $entries, $total, $page, $total_pages, $cms_profile
  */
+
+use ReportedIp\Honeypot\Admin\Html;
+use ReportedIp\Honeypot\Profile\CmsProfile;
 
 $page_title = 'Content';
 $active_tab = 'content';
-
-// Flash message
-if (session_status() === PHP_SESSION_NONE) {
-    session_start();
-}
-$message = $_SESSION['flash_message'] ?? '';
-$message_type = $_SESSION['flash_type'] ?? 'success';
-unset($_SESSION['flash_message'], $_SESSION['flash_type']);
+$head_actions = '<a class="rip-btn rip-btn--primary" href="' . Html::e($admin_path) . '/content/generate">Write posts with AI</a>';
 
 ob_start();
 ?>
+<p class="rip-lead">The posts of the emulated <?= Html::e(CmsProfile::displayName($cms_profile)) ?> site. A site with believable content holds attackers longer.</p>
 
-<div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:20px;">
-    <div>
-        <strong><?= number_format($total) ?></strong> content entries (<?= htmlspecialchars(\ReportedIp\Honeypot\Profile\CmsProfile::displayName($cms_profile), ENT_QUOTES, 'UTF-8') ?>)
-    </div>
-    <a href="<?= htmlspecialchars($admin_path, ENT_QUOTES, 'UTF-8') ?>/content/generate" class="rip-button rip-button--primary">Generate Content</a>
-</div>
-
-<?php if (empty($entries)): ?>
-<div class="rip-card">
-    <div class="rip-empty-state">
-        <div class="rip-empty-state__icon">&#9998;</div>
-        <p class="rip-empty-state__title">No content generated yet.</p>
-        <div class="rip-empty-state__actions">
-            <a href="<?= htmlspecialchars($admin_path, ENT_QUOTES, 'UTF-8') ?>/content/generate" class="rip-button rip-button--primary rip-button--lg">Generate Your First Content</a>
+<div class="rip-box">
+    <div class="rip-box__head"><h2><?= number_format($total) ?> <?= $total === 1 ? 'post' : 'posts' ?></h2></div>
+    <?php if ($entries === []): ?>
+        <?= Html::empty('No posts yet', 'Visitors see the built-in sample posts until you add your own.') ?>
+    <?php else: ?>
+        <div class="rip-scroll" role="region" aria-label="Posts" tabindex="0">
+            <table class="rip-table">
+                <caption class="rip-sr">Posts</caption>
+                <thead><tr><th scope="col">Title</th><th scope="col">Author</th><th scope="col">State</th><th scope="col">Date</th><th scope="col">Actions</th></tr></thead>
+                <tbody>
+                <?php foreach ($entries as $entry): ?>
+                    <?php $title = '<span class="rip-sr"> ' . Html::e($entry['title']) . '</span>'; ?>
+                    <tr>
+                        <th scope="row"><?= Html::e($entry['title']) ?><span class="rip-sub rip-clip rip-mono"><?= Html::e($entry['slug']) ?></span></th>
+                        <td><?= Html::e($entry['author']) ?></td>
+                        <td><?= $entry['status'] === 'published' ? Html::badge('Published', 'ok') : Html::badge('Draft') ?></td>
+                        <td class="rip-nowrap"><?= Html::e(substr((string) $entry['published_date'], 0, 10)) ?></td>
+                        <td><div class="rip-actions rip-actions--row">
+                            <a class="rip-btn rip-btn--sm" href="<?= Html::e($admin_path) ?>/content/edit/<?= (int) $entry['id'] ?>">Edit<?= $title ?></a>
+                            <form method="post" action="<?= Html::e($admin_path) ?>/content/delete/<?= (int) $entry['id'] ?>" data-confirm="Delete the post &quot;<?= Html::e($entry['title']) ?>&quot;?"><?= Html::token($csrf_token) ?><button type="submit" class="rip-btn rip-btn--sm rip-btn--danger">Delete<?= $title ?></button></form>
+                        </div></td>
+                    </tr>
+                <?php endforeach; ?>
+                </tbody>
+            </table>
         </div>
-    </div>
-</div>
-<?php else: ?>
-<div class="rip-card">
-    <div style="overflow-x:auto;">
-        <table class="rip-table">
-            <thead>
-                <tr>
-                    <th>ID</th>
-                    <th>Title</th>
-                    <th>Slug</th>
-                    <th>Author</th>
-                    <th>Status</th>
-                    <th>Published</th>
-                    <th>Actions</th>
-                </tr>
-            </thead>
-            <tbody>
-            <?php foreach ($entries as $entry): ?>
-                <tr>
-                    <td><?= (int) $entry['id'] ?></td>
-                    <td style="max-width:250px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">
-                        <?= htmlspecialchars($entry['title'], ENT_QUOTES, 'UTF-8') ?>
-                    </td>
-                    <td style="font-family:var(--rip-font-mono); font-size:var(--rip-font-size-sm); max-width:180px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">
-                        <?= htmlspecialchars($entry['slug'], ENT_QUOTES, 'UTF-8') ?>
-                    </td>
-                    <td><?= htmlspecialchars($entry['author'], ENT_QUOTES, 'UTF-8') ?></td>
-                    <td>
-                        <span class="rip-badge <?= $entry['status'] === 'published' ? 'rip-badge--sent' : 'rip-badge--pending' ?>">
-                            <?= htmlspecialchars($entry['status'], ENT_QUOTES, 'UTF-8') ?>
-                        </span>
-                    </td>
-                    <td style="white-space:nowrap; font-size:var(--rip-font-size-sm); color:var(--rip-gray-500);">
-                        <?= htmlspecialchars($entry['published_date'] ?? '', ENT_QUOTES, 'UTF-8') ?>
-                    </td>
-                    <td style="white-space:nowrap;">
-                        <a href="<?= htmlspecialchars($admin_path, ENT_QUOTES, 'UTF-8') ?>/content/edit/<?= (int) $entry['id'] ?>" class="rip-link" style="margin-right:8px;">Edit</a>
-                        <form method="post" action="<?= htmlspecialchars($admin_path, ENT_QUOTES, 'UTF-8') ?>/content/delete/<?= (int) $entry['id'] ?>" style="display:inline;" onsubmit="return confirm('Delete this content?');">
-                            <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf_token, ENT_QUOTES, 'UTF-8') ?>">
-                            <button type="submit" class="rip-button rip-button--danger">Delete</button>
-                        </form>
-                    </td>
-                </tr>
-            <?php endforeach; ?>
-            </tbody>
-        </table>
-    </div>
-</div>
-
-<?php if ($total_pages > 1): ?>
-<div class="rip-pagination">
-    <?php if ($page > 1): ?>
-        <a href="<?= htmlspecialchars($admin_path, ENT_QUOTES, 'UTF-8') ?>/content?page=<?= $page - 1 ?>">&laquo;</a>
-    <?php endif; ?>
-    <?php for ($i = 1; $i <= $total_pages; $i++): ?>
-        <?php if ($i === $page): ?>
-            <span class="current"><?= $i ?></span>
-        <?php else: ?>
-            <a href="<?= htmlspecialchars($admin_path, ENT_QUOTES, 'UTF-8') ?>/content?page=<?= $i ?>"><?= $i ?></a>
-        <?php endif; ?>
-    <?php endfor; ?>
-    <?php if ($page < $total_pages): ?>
-        <a href="<?= htmlspecialchars($admin_path, ENT_QUOTES, 'UTF-8') ?>/content?page=<?= $page + 1 ?>">&raquo;</a>
+        <?= Html::pager($admin_path . '/content', [], $page, $total_pages) ?>
     <?php endif; ?>
 </div>
-<?php endif; ?>
-<?php endif; ?>
-
 <?php
 $content = ob_get_clean();
-include __DIR__ . '/layout.php';
-?>
+require __DIR__ . '/layout.php';

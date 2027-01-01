@@ -4,104 +4,38 @@ declare(strict_types=1);
 
 namespace ReportedIp\Honeypot\Admin;
 
-use ReportedIp\Honeypot\Detection\CategoryRegistry;
 use ReportedIp\Honeypot\Persistence\Database;
-use ReportedIp\Honeypot\Persistence\Logger;
 
 /**
- * Log viewer for the admin panel.
- *
- * Provides paginated, filterable access to honeypot log entries
- * with export capabilities.
+ * Log viewer for the admin panel: filtered, paginated access to the log.
  */
 final class LogViewer
 {
-    private Database $db;
-    private Logger $logger;
-
     private const PER_PAGE = 50;
 
-    public function __construct(Database $db, Logger $logger)
-    {
-        $this->db = $db;
-        $this->logger = $logger;
-    }
+    /** Value of the period filter => days. */
+    public const PERIODS = ['24h' => 1, '7d' => 7, '30d' => 30];
+
+    public function __construct(private readonly Database $db) {}
 
     /**
      * Get paginated log entries with optional filters.
      *
-     * @param array<string, mixed> $filters Supported keys: ip, category, method, sent, search
-     * @return array{logs: array, total: int, page: int, pages: int, per_page: int}
+     * @param array<string, string> $filters Supported keys: period, severity, category, cve, sent, method, ip, search
+     * @return array{logs: array<int, array<string, mixed>>, total: int, page: int, pages: int, per_page: int}
      */
     public function getPage(int $page = 1, array $filters = []): array
     {
-        $page = max(1, $page);
-        $offset = ($page - 1) * self::PER_PAGE;
+        [$where, $params] = $this->buildWhere(array_filter($filters, static fn (string $value): bool => $value !== ''));
 
-        $where = [];
-        $params = [];
-
-        if (!empty($filters['ip'])) {
-            $where[] = 'ip = ?';
-            $params[] = $filters['ip'];
-        }
-
-        if (!empty($filters['category'])) {
-            $where[] = '("," || categories || ",") LIKE ?';
-            $params[] = '%,' . $filters['category'] . ',%';
-        }
-
-        if (!empty($filters['severity'])) {
-            $catIds = CategoryRegistry::getCategoriesBySeverityClass((string) $filters['severity']);
-            if (!empty($catIds)) {
-                $sevClauses = [];
-                foreach ($catIds as $cid) {
-                    $sevClauses[] = '("," || categories || ",") LIKE ?';
-                    $params[] = '%,' . $cid . ',%';
-                }
-                $where[] = '(' . implode(' OR ', $sevClauses) . ')';
-            } else {
-                $where[] = '1 = 0';
-            }
-        }
-
-        if (!empty($filters['method'])) {
-            $where[] = 'request_method = ?';
-            $params[] = strtoupper($filters['method']);
-        }
-
-        if (isset($filters['sent']) && $filters['sent'] !== '') {
-            $where[] = 'sent = ?';
-            $params[] = (int) $filters['sent'];
-        }
-
-        if (!empty($filters['search'])) {
-            $where[] = '(ip LIKE ? OR request_uri LIKE ? OR comment LIKE ? OR user_agent LIKE ?)';
-            $searchTerm = '%' . $filters['search'] . '%';
-            $params[] = $searchTerm;
-            $params[] = $searchTerm;
-            $params[] = $searchTerm;
-            $params[] = $searchTerm;
-        }
-
-        $whereClause = '';
-        if (!empty($where)) {
-            $whereClause = 'WHERE ' . implode(' AND ', $where);
-        }
-
-        // Get total count
-        $countSql = sprintf('SELECT COUNT(*) FROM honeypot_logs %s', $whereClause);
-        $total = (int) $this->db->query($countSql, $params)->fetchColumn();
+        $total = (int) $this->db->query('SELECT COUNT(*) FROM honeypot_logs' . $where, $params)->fetchColumn();
         $pages = max(1, (int) ceil($total / self::PER_PAGE));
+        $page = max(1, min($page, $pages));
 
-        // Get page data
-        $dataSql = sprintf(
-            'SELECT * FROM honeypot_logs %s ORDER BY timestamp DESC LIMIT %d OFFSET %d',
-            $whereClause,
-            self::PER_PAGE,
-            $offset
-        );
-        $logs = $this->db->query($dataSql, $params)->fetchAll();
+        $logs = $this->db->query(
+            'SELECT * FROM honeypot_logs' . $where . ' ORDER BY timestamp DESC, id DESC LIMIT ? OFFSET ?',
+            [...$params, self::PER_PAGE, ($page - 1) * self::PER_PAGE]
+        )->fetchAll();
 
         return [
             'logs'     => $logs,
@@ -113,65 +47,87 @@ final class LogViewer
     }
 
     /**
+     * @param array<string, string> $filters Non-empty filters only.
+     * @return array{string, list<int|string>}
+     */
+    private function buildWhere(array $filters): array
+    {
+        $where = [];
+        $params = [];
+
+        if (isset(self::PERIODS[$filters['period'] ?? ''])) {
+            $where[] = "timestamp >= datetime('now', ?)";
+            $params[] = '-' . self::PERIODS[$filters['period']] . ' days';
+        }
+        if (isset($filters['ip'])) {
+            $where[] = 'ip = ?';
+            $params[] = $filters['ip'];
+        }
+        if (isset($filters['category'])) {
+            $where[] = "(',' || categories || ',') LIKE ?";
+            $params[] = '%,' . (int) $filters['category'] . ',%';
+        }
+        if (isset($filters['cve'])) {
+            // The first condition lets SQLite use the partial index on cve.
+            $where[] = "cve <> '' AND (',' || cve || ',') LIKE ? ESCAPE '\\'";
+            $params[] = '%,' . addcslashes($filters['cve'], '%_\\') . ',%';
+        }
+        if (isset($filters['severity'])) {
+            [$condition, $values] = Severity::condition($this->db, $filters['severity']);
+            $where[] = $condition;
+            array_push($params, ...$values);
+        }
+        if (isset($filters['method'])) {
+            $where[] = 'request_method = ?';
+            $params[] = strtoupper($filters['method']);
+        }
+        if (isset($filters['sent'])) {
+            $where[] = 'sent = ?';
+            $params[] = (int) $filters['sent'];
+        }
+        if (isset($filters['search'])) {
+            $columns = ['ip', 'request_uri', 'comment', 'user_agent'];
+            $where[] = '(' . implode(' OR ', array_map(static fn (string $c): string => $c . " LIKE ? ESCAPE '\\'", $columns)) . ')';
+            array_push($params, ...array_fill(0, count($columns), '%' . addcslashes($filters['search'], '%_\\') . '%'));
+        }
+
+        return [$where === [] ? '' : ' WHERE ' . implode(' AND ', $where), $params];
+    }
+
+    /**
      * Get a single log entry by ID.
      *
      * @return array<string, mixed>|null
      */
     public function getEntry(int $id): ?array
     {
-        $result = $this->db->query(
-            'SELECT * FROM honeypot_logs WHERE id = ?',
-            [$id]
-        )->fetch();
+        $result = $this->db->query('SELECT * FROM honeypot_logs WHERE id = ?', [$id])->fetch();
 
         return $result !== false ? $result : null;
     }
 
     /**
-     * Get distinct category IDs used in logs, with names from CategoryRegistry.
+     * Number of log entries per CVE since a UTC time, most frequent first.
      *
-     * @return array<int, array{id: string, name: string}>
+     * @return array<string, int>
      */
-    public function getUsedCategories(): array
+    public function countByCve(string $since): array
     {
-        $stmt = $this->db->query(
-            'SELECT DISTINCT categories FROM honeypot_logs ORDER BY categories'
+        // The unary plus makes SQLite read the time range, not all rows with a CVE.
+        $rows = $this->db->query(
+            "SELECT cve, COUNT(*) AS cnt FROM honeypot_logs
+              WHERE cve <> '' AND timestamp >= ? GROUP BY +cve",
+            [$since]
         );
 
-        $seen = [];
-        foreach ($stmt->fetchAll() as $row) {
-            $cats = explode(',', $row['categories']);
-            foreach ($cats as $cat) {
-                $cat = trim($cat);
-                if ($cat !== '' && is_numeric($cat) && !isset($seen[$cat])) {
-                    $seen[$cat] = true;
-                }
+        $hits = [];
+        foreach ($rows->fetchAll() as $row) {
+            foreach (explode(',', $row['cve']) as $cve) {
+                $hits[$cve] = ($hits[$cve] ?? 0) + (int) $row['cnt'];
             }
         }
+        arsort($hits);
 
-        $categories = [];
-        foreach (array_keys($seen) as $catId) {
-            $categories[] = [
-                'id'   => $catId,
-                'name' => CategoryRegistry::getName((int) $catId),
-            ];
-        }
-
-        usort($categories, fn(array $a, array $b) => (int) $a['id'] <=> (int) $b['id']);
-        return $categories;
-    }
-
-    /**
-     * Get distinct HTTP methods used in logs.
-     *
-     * @return string[]
-     */
-    public function getUsedMethods(): array
-    {
-        $stmt = $this->db->query(
-            'SELECT DISTINCT request_method FROM honeypot_logs WHERE request_method IS NOT NULL ORDER BY request_method'
-        );
-
-        return array_column($stmt->fetchAll(), 'request_method');
+        return $hits;
     }
 }

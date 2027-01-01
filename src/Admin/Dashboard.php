@@ -8,471 +8,300 @@ use ReportedIp\Honeypot\Core\Config;
 use ReportedIp\Honeypot\Core\Version;
 use ReportedIp\Honeypot\Detection\CategoryRegistry;
 use ReportedIp\Honeypot\Persistence\Database;
-use ReportedIp\Honeypot\Persistence\Logger;
 use ReportedIp\Honeypot\Persistence\VisitorLogger;
-use ReportedIp\Honeypot\Persistence\Whitelist;
+use ReportedIp\Honeypot\Update\UpdateChecker;
 
 /**
- * Admin dashboard data provider.
+ * Data of the dashboard: is it working, what was attacked, what needs attention.
  *
- * Aggregates statistics and system health information for the admin panel.
+ * All figures of a period come from index range scans on the timestamp, so the
+ * page stays fast with a full retention period in the log.
  */
 final class Dashboard
 {
-    private Database $db;
-    private Logger $logger;
-    private Whitelist $whitelist;
-    private Config $config;
+    /** Period => seconds per bar, number of bars, label of the period. */
+    public const RANGES = [
+        '24h' => [3600, 24, 'Last 24 hours'],
+        '7d'  => [21600, 28, 'Last 7 days'],
+        '30d' => [86400, 30, 'Last 30 days'],
+    ];
 
-    public function __construct(Database $db, Logger $logger, Whitelist $whitelist, Config $config)
+    private const TOP = 8;
+
+    /** Cron runs every five minutes; web mode depends on visitors. */
+    private const STALLED_AFTER_SECONDS = ['cron' => 1800, 'web' => 7200];
+
+    public function __construct(
+        private readonly Database $db,
+        private readonly Config $config
+    ) {}
+
+    /**
+     * @return array<string, mixed>
+     */
+    public function getData(string $range): array
     {
-        $this->db = $db;
-        $this->logger = $logger;
-        $this->whitelist = $whitelist;
-        $this->config = $config;
+        $range = isset(self::RANGES[$range]) ? $range : '24h';
+        [$step, $bars] = self::RANGES[$range];
+        // Full buckets only: the last bar is the current hour or day.
+        $start = (intdiv(time(), $step) - $bars + 1) * $step;
+        $since = gmdate('Y-m-d H:i:s', $start);
+        $reporting = $this->getReporting();
+
+        return [
+            'range'      => $range,
+            'reporting'  => $reporting,
+            'attention'  => $this->getAttention($reporting),
+            'top_cves'   => array_slice((new LogViewer($this->db))->countByCve($since), 0, self::TOP),
+            'top_paths'  => $this->getTopPaths($since),
+            'recent'     => $this->db->query('SELECT * FROM honeypot_logs ORDER BY timestamp DESC, id DESC LIMIT 8')->fetchAll(),
+            'visitors'   => (new VisitorLogger($this->db))->getStats(24),
+            'intel'      => (new ThreatIntel($this->db))->getSummary(),
+            'system'     => $this->getSystem(),
+        ] + $this->getSources($since) + $this->getDetections($start, $step, $bars);
     }
 
     /**
-     * Get all data needed for the dashboard view.
+     * State of the reporting: queue, last run, last successful report, errors.
+     *
+     * @return array<string, mixed> state is ok, warn or error.
+     */
+    public function getReporting(): array
+    {
+        $mode = $this->config->get('queue_mode', 'web') === 'cron' ? 'cron' : 'web';
+        $run = $this->readRunStatus();
+        $last = $run['last_result'] ?? [];
+        $lastRun = self::timestamp($run['last_run'] ?? null);
+
+        $lastSuccess = null;
+        foreach ($run['history'] ?? [] as $entry) {
+            if (($entry['sent'] ?? 0) > 0) {
+                $lastSuccess = self::timestamp($entry['time'] ?? null);
+                break;
+            }
+        }
+
+        $queue = $this->db->query('SELECT COUNT(*) AS waiting, MIN(timestamp) AS oldest FROM honeypot_logs WHERE sent = 0')->fetch();
+        $waiting = (int) $queue['waiting'];
+        $oldest = $waiting > 0 ? (int) strtotime($queue['oldest'] . ' UTC') : null;
+        $limit = self::STALLED_AFTER_SECONDS[$mode];
+        $idle = $waiting > 0 && $oldest < time() - $limit && ($lastRun === null || $lastRun < time() - $limit);
+
+        [$state, $headline, $text] = match (true) {
+            (string) $this->config->get('api_key', '') === '' => [
+                'error', 'Attacks are logged, but not reported',
+                'No Community Access Key is configured.',
+            ],
+            $idle && $mode === 'cron' => [
+                'error', 'Reports are waiting because the cron job is not running',
+                'Set up the cron job below, or set queue_mode to web in config/config.php.',
+            ],
+            $idle => [
+                'warn', 'Reports are waiting for the next visit',
+                'In web mode the queue is processed after a page view. With little traffic, a cron job is more reliable.',
+            ],
+            (bool) ($last['had_errors'] ?? false) && ($last['sent'] ?? 0) === 0 => [
+                'error', 'The last reports could not be delivered',
+                'They stay in the queue and are sent again. The reason is listed under "Needs attention".',
+            ],
+            (bool) ($last['had_errors'] ?? false) => [
+                'warn', 'Reporting works, but the last run had errors',
+                'Failed reports stay in the queue and are sent again.',
+            ],
+            $lastSuccess === null => [
+                'ok', 'The honeypot is running',
+                $waiting === 0 ? 'There was nothing to report yet.' : 'The first reports are in the queue.',
+            ],
+            default => [
+                'ok', 'The honeypot is running and reporting',
+                $waiting === 0 ? 'Every detection has been processed.' : 'The queue is being processed.',
+            ],
+        };
+
+        return [
+            'state'        => $state,
+            'headline'     => $headline,
+            'text'         => $text,
+            'mode'         => $mode,
+            'waiting'      => $waiting,
+            'oldest'       => $oldest,
+            'last_run'     => $lastRun,
+            'last_success' => $lastSuccess,
+            'total_sent'   => (int) ($run['total_sent'] ?? 0),
+            'total_failed' => (int) ($run['total_failed'] ?? 0),
+            'history'      => array_reverse($run['history'] ?? []),
+        ];
+    }
+
+    /**
+     * Things the operator should look at, most urgent first.
+     *
+     * @param array<string, mixed> $reporting
+     * @return list<array{level: string, title: string, text: string, link: string, label: string}>
+     */
+    private function getAttention(array $reporting): array
+    {
+        $items = [];
+        $add = static function (string $level, string $title, string $text, string $link, string $label) use (&$items): void {
+            $items[] = ['level' => $level, 'title' => $title, 'text' => $text, 'link' => $link, 'label' => $label];
+        };
+
+        if ((string) $this->config->get('api_key', '') === '') {
+            $add('error', 'Add your Community Access Key', 'Enter it as api_key in config/config.php. You get a free key from 1@reportedip.com.', 'mailto:1@reportedip.com', 'Request a key');
+        }
+
+        // A refusal because the address is whitelisted upstream is normal.
+        $failure = $this->db->query(
+            "SELECT id, last_failure_reason FROM honeypot_logs
+              WHERE last_failure_at >= datetime('now', '-1 day') AND COALESCE(last_failure_reason, '') NOT LIKE '%whitelist%'
+              ORDER BY last_failure_at DESC LIMIT 1"
+        )->fetch();
+        if ($failure !== false) {
+            $add('error', 'A report failed in the last 24 hours', 'Answer of the API: ' . ($failure['last_failure_reason'] ?: 'no reason given'), '/logs/view/' . (int) $failure['id'], 'Show entry');
+        }
+
+        $webhooks = $this->db->query(
+            'SELECT name, last_status FROM honeypot_webhooks WHERE enabled = 1 AND failure_count > 0 ORDER BY failure_count DESC'
+        )->fetchAll();
+        foreach ($webhooks as $webhook) {
+            $add('warn', 'Webhook "' . $webhook['name'] . '" is failing', 'Last answer: ' . $webhook['last_status'], '/webhooks', 'Check webhook');
+        }
+
+        $update = (new UpdateChecker($this->config))->loadStatus();
+        if ($update['update_available'] ?? false) {
+            $add('warn', 'Version ' . ($update['latest_version'] ?? '') . ' is available', 'You are running ' . Version::current() . '.', '/updates', 'Open updates');
+        }
+
+        $replayed = (int) $this->db->query(
+            "SELECT COUNT(*) FROM honeypot_honeytokens WHERE triggered = 1 AND triggered_at >= datetime('now', '-1 day')"
+        )->fetchColumn();
+        if ($replayed > 0) {
+            $add('info', $replayed === 1 ? 'A honeytoken was used in the last 24 hours' : $replayed . ' honeytokens were used in the last 24 hours', 'Someone tried credentials that only this honeypot has handed out.', '/intel', 'Show tokens');
+        }
+
+        return $items;
+    }
+
+    /**
+     * Detections of the period: bars, severity classes and categories, from a
+     * single grouped scan.
      *
      * @return array<string, mixed>
      */
-    public function getData(): array
+    private function getDetections(int $start, int $step, int $bars): array
     {
-        $stats = $this->logger->getStats();
-
-        $chartRanges = [
-            '24h' => $this->getChartData('24h'),
-            '7d'  => $this->getChartData('7d'),
-            '30d' => $this->getChartData('30d'),
-        ];
-
-        return [
-            'stats'              => $stats,
-            'recent_logs'        => $this->logger->getRecentLogs(12),
-            'whitelist'          => $this->whitelist->getAll(),
-            'system'             => $this->getSystemInfo(),
-            'chart_data'         => $chartRanges['24h'],
-            'chart_data_ranges'  => $chartRanges,
-            'cron_status'        => $this->getCronStatus(),
-            'recent_failures'    => $this->getRecentFailures(5),
-            'visitor_stats'      => $this->getVisitorStats(),
-            'trends'             => $this->getTrends(),
-            'severity_breakdown' => $this->getSeverityBreakdown(7),
-            'top_uris'           => $this->getTopUris(8, 7),
-            'intel'              => $this->getIntelData(),
-            'webhook_summary'    => $this->getWebhookSummary(),
-        ];
-    }
-
-    /**
-     * Get short-term trend indicators: today vs. yesterday and first-seen IPs.
-     *
-     * @return array{today: int, yesterday: int, change_pct: ?int, new_ips_today: int}
-     */
-    public function getTrends(): array
-    {
-        try {
-            $today = (int) $this->db->query(
-                "SELECT COUNT(*) FROM honeypot_logs WHERE DATE(timestamp) = DATE('now')"
-            )->fetchColumn();
-
-            $yesterday = (int) $this->db->query(
-                "SELECT COUNT(*) FROM honeypot_logs WHERE DATE(timestamp) = DATE('now', '-1 day')"
-            )->fetchColumn();
-
-            $newIpsToday = (int) $this->db->query(
-                "SELECT COUNT(*) FROM (
-                    SELECT ip FROM honeypot_logs GROUP BY ip HAVING DATE(MIN(timestamp)) = DATE('now')
-                )"
-            )->fetchColumn();
-
-            $changePct = null;
-            if ($yesterday > 0) {
-                $changePct = (int) round((($today - $yesterday) / $yesterday) * 100);
-            }
-
-            return [
-                'today'         => $today,
-                'yesterday'     => $yesterday,
-                'change_pct'    => $changePct,
-                'new_ips_today' => $newIpsToday,
-            ];
-        } catch (\Throwable $e) {
-            return ['today' => 0, 'yesterday' => 0, 'change_pct' => null, 'new_ips_today' => 0];
+        $chart = [];
+        for ($i = 0; $i < $bars; $i++) {
+            $chart[intdiv($start, $step) + $i] = ['start' => $start + $i * $step, 'count' => 0];
         }
-    }
 
-    /**
-     * Bucket recent events by severity class (via each event's highest category severity).
-     *
-     * @return array{buckets: array{critical: int, high: int, medium: int, low: int}, total: int, days: int}
-     */
-    public function getSeverityBreakdown(int $days = 7): array
-    {
-        $buckets = ['critical' => 0, 'high' => 0, 'medium' => 0, 'low' => 0];
+        $severities = array_fill_keys(array_keys(Severity::CLASSES), 0);
+        $categories = [];
         $total = 0;
-
-        try {
-            $rows = $this->db->query(
-                "SELECT categories, COUNT(*) as cnt FROM honeypot_logs
-                 WHERE timestamp >= datetime('now', '-' || ? || ' days')
-                 GROUP BY categories",
-                [$days]
-            )->fetchAll();
-
-            foreach ($rows as $row) {
-                $maxSeverity = 0;
-                foreach (explode(',', (string) $row['categories']) as $cat) {
-                    $cat = trim($cat);
-                    if ($cat !== '' && is_numeric($cat)) {
-                        $maxSeverity = max($maxSeverity, CategoryRegistry::getSeverity((int) $cat));
-                    }
-                }
-
-                if ($maxSeverity >= 8) {
-                    $class = 'critical';
-                } elseif ($maxSeverity >= 5) {
-                    $class = 'high';
-                } elseif ($maxSeverity >= 3) {
-                    $class = 'medium';
-                } else {
-                    $class = 'low';
-                }
-
-                $buckets[$class] += (int) $row['cnt'];
-                $total += (int) $row['cnt'];
+        $rows = $this->db->query(
+            "SELECT CAST(strftime('%s', timestamp) AS INTEGER) / $step AS slot, severity, categories, COUNT(*) AS cnt
+               FROM honeypot_logs WHERE timestamp >= ? GROUP BY slot, severity, categories",
+            [gmdate('Y-m-d H:i:s', $start)]
+        );
+        while ($row = $rows->fetch()) {
+            $count = (int) $row['cnt'];
+            $total += $count;
+            if (isset($chart[$row['slot']])) {
+                $chart[$row['slot']]['count'] += $count;
             }
-        } catch (\Throwable $e) {
-            // Keep zeroed buckets on failure
+            $severities[Severity::classOf(Severity::score((int) $row['severity'], $row['categories']))] += $count;
+            foreach (explode(',', $row['categories']) as $id) {
+                $categories[$id] = ($categories[$id] ?? 0) + $count;
+            }
         }
+        arsort($categories);
 
-        return ['buckets' => $buckets, 'total' => $total, 'days' => $days];
-    }
+        $previous = (int) $this->db->query(
+            'SELECT COUNT(*) FROM honeypot_logs WHERE timestamp >= ? AND timestamp < ?',
+            [gmdate('Y-m-d H:i:s', $start - $bars * $step), gmdate('Y-m-d H:i:s', $start)]
+        )->fetchColumn();
 
-    /**
-     * Get the most-targeted request paths (query strings stripped).
-     *
-     * @return array<int, array{path: string, cnt: int}>
-     */
-    public function getTopUris(int $limit = 8, int $days = 7): array
-    {
-        try {
-            return $this->db->query(
-                "SELECT CASE WHEN instr(request_uri, '?') > 0
-                             THEN substr(request_uri, 1, instr(request_uri, '?') - 1)
-                             ELSE request_uri END AS path,
-                        COUNT(*) as cnt
-                 FROM honeypot_logs
-                 WHERE timestamp >= datetime('now', '-' || ? || ' days')
-                 GROUP BY path ORDER BY cnt DESC LIMIT ?",
-                [$days, $limit]
-            )->fetchAll();
-        } catch (\Throwable $e) {
-            return [];
+        $top = [];
+        foreach (array_slice($categories, 0, self::TOP, true) as $id => $count) {
+            $top[] = ['id' => (int) $id, 'name' => CategoryRegistry::getName((int) $id), 'count' => $count];
         }
-    }
-
-    /**
-     * Get threat-intel summary and recent activity for the dashboard.
-     *
-     * @return array{summary: array<string, int>, recent_triggered: array<int, array<string, mixed>>, recent_captures: array<int, array<string, mixed>>}
-     */
-    public function getIntelData(): array
-    {
-        $intel = new ThreatIntel($this->db);
 
         return [
-            'summary'          => $intel->getSummary(),
-            'recent_triggered' => $intel->getRecentTriggered(5),
-            'recent_captures'  => $intel->getRecentCaptures(5),
+            'chart'          => array_values($chart),
+            'total'          => $total,
+            'previous'       => $previous,
+            'severities'     => $severities,
+            'top_categories' => $top,
         ];
     }
 
     /**
-     * Get webhook delivery health summary.
-     *
-     * @return array{total: int, enabled: int, failing: int}
+     * @return array{sources: int, top_sources: list<array<string, mixed>>}
      */
-    public function getWebhookSummary(): array
+    private function getSources(string $since): array
     {
-        try {
-            $row = $this->db->query(
-                'SELECT COUNT(*) AS total,
-                        COALESCE(SUM(CASE WHEN enabled = 1 THEN 1 ELSE 0 END), 0) AS enabled,
-                        COALESCE(SUM(CASE WHEN enabled = 1 AND failure_count > 0 THEN 1 ELSE 0 END), 0) AS failing
-                 FROM honeypot_webhooks'
-            )->fetch();
+        // The unary plus keeps SQLite from walking the whole IP index instead of
+        // the time range (2 s instead of 15 ms with 200,000 rows).
+        $rows = $this->db->query(
+            'SELECT ip, COUNT(*) AS count, COUNT(*) OVER () AS sources FROM honeypot_logs
+              WHERE timestamp >= ? GROUP BY +ip ORDER BY count DESC LIMIT ?',
+            [$since, self::TOP]
+        )->fetchAll();
 
-            return [
-                'total'   => (int) ($row['total'] ?? 0),
-                'enabled' => (int) ($row['enabled'] ?? 0),
-                'failing' => (int) ($row['failing'] ?? 0),
-            ];
-        } catch (\Throwable $e) {
-            return ['total' => 0, 'enabled' => 0, 'failing' => 0];
-        }
+        return ['sources' => (int) ($rows[0]['sources'] ?? 0), 'top_sources' => $rows];
     }
 
     /**
-     * Get system health and configuration info.
+     * Most requested paths without their query strings.
      *
-     * @return array<string, mixed>
+     * @return list<array{path: string, count: int}>
      */
-    public function getSystemInfo(): array
+    private function getTopPaths(string $since): array
     {
-        $dbPath = $this->config->get('db_path', '');
-        $dbSize = file_exists($dbPath) ? filesize($dbPath) : 0;
+        return $this->db->query(
+            "SELECT CASE WHEN instr(request_uri, '?') > 0
+                         THEN substr(request_uri, 1, instr(request_uri, '?') - 1)
+                         ELSE request_uri END AS path,
+                    COUNT(*) AS count
+               FROM honeypot_logs WHERE timestamp >= ? GROUP BY path ORDER BY count DESC LIMIT ?",
+            [$since, self::TOP]
+        )->fetchAll();
+    }
+
+    /**
+     * @return array<string, string|int>
+     */
+    private function getSystem(): array
+    {
+        $dbPath = (string) $this->config->get('db_path', '');
 
         return [
-            'php_version'   => PHP_VERSION,
-            'cms_profile'   => $this->config->get('cms_profile', 'unknown'),
-            'api_configured' => !empty($this->config->get('api_key', '')),
-            'db_size'       => $this->formatBytes($dbSize !== false ? $dbSize : 0),
-            'db_size_raw'   => $dbSize !== false ? $dbSize : 0,
-            'queue_mode'    => (string) $this->config->get('queue_mode', 'web'),
-            'retention_days' => (int) $this->config->get('log_retention_days', 90),
-            'server_time'   => date('Y-m-d H:i:s'),
-            'app_version'   => Version::current(),
+            'version'     => Version::current(),
+            'php'         => PHP_VERSION,
+            'cms_profile' => (string) $this->config->get('cms_profile', 'wordpress'),
+            'db_size'     => Html::bytes((int) @filesize($dbPath)),
+            'log_entries' => (int) $this->db->query('SELECT COUNT(*) FROM honeypot_logs')->fetchColumn(),
         ];
     }
 
     /**
-     * Get data for the activity chart, bucketed by hour (24h) or by day (7d / 30d).
-     *
-     * @param string $range '24h', '7d', or '30d'
-     * @return array<int, array{label: string, count: int}>
-     */
-    public function getChartData(string $range = '24h'): array
-    {
-        if ($range === '7d') {
-            return $this->getDailyChartData(7);
-        }
-        if ($range === '30d') {
-            return $this->getDailyChartData(30);
-        }
-        return $this->getHourlyChartData(24);
-    }
-
-    /**
-     * Hourly buckets over the last $hours hours.
-     *
-     * @return array<int, array{label: string, count: int}>
-     */
-    private function getHourlyChartData(int $hours): array
-    {
-        $stmt = $this->db->query(
-            "SELECT strftime('%Y-%m-%d %H:00', timestamp) as bucket, COUNT(*) as count
-             FROM honeypot_logs
-             WHERE timestamp >= datetime('now', '-' || ? || ' hours')
-             GROUP BY bucket
-             ORDER BY bucket ASC",
-            [$hours]
-        );
-
-        $rows = $stmt->fetchAll();
-        $byBucket = [];
-        foreach ($rows as $row) {
-            $byBucket[$row['bucket']] = (int) $row['count'];
-        }
-
-        $chart = [];
-        $start = (new \DateTime())->modify('-' . ($hours - 1) . ' hours');
-
-        for ($i = 0; $i < $hours; $i++) {
-            $key = $start->format('Y-m-d H:00');
-            $chart[] = [
-                'label' => $start->format('H:00'),
-                'count' => $byBucket[$key] ?? 0,
-            ];
-            $start->modify('+1 hour');
-        }
-
-        return $chart;
-    }
-
-    /**
-     * Daily buckets over the last $days days.
-     *
-     * @return array<int, array{label: string, count: int}>
-     */
-    private function getDailyChartData(int $days): array
-    {
-        $stmt = $this->db->query(
-            "SELECT strftime('%Y-%m-%d', timestamp) as bucket, COUNT(*) as count
-             FROM honeypot_logs
-             WHERE timestamp >= date('now', '-' || ? || ' days')
-             GROUP BY bucket
-             ORDER BY bucket ASC",
-            [$days - 1]
-        );
-
-        $rows = $stmt->fetchAll();
-        $byBucket = [];
-        foreach ($rows as $row) {
-            $byBucket[$row['bucket']] = (int) $row['count'];
-        }
-
-        $chart = [];
-        $start = (new \DateTime())->setTime(0, 0, 0)->modify('-' . ($days - 1) . ' days');
-
-        for ($i = 0; $i < $days; $i++) {
-            $key = $start->format('Y-m-d');
-            $chart[] = [
-                'label' => $start->format('m-d'),
-                'count' => $byBucket[$key] ?? 0,
-            ];
-            $start->modify('+1 day');
-        }
-
-        return $chart;
-    }
-
-    /**
-     * Get the most recent failed report attempts for the dashboard.
-     *
-     * @return array<int, array<string, mixed>>
-     */
-    public function getRecentFailures(int $limit = 5): array
-    {
-        $stmt = $this->db->query(
-            'SELECT id, ip, request_uri, request_method, categories,
-                    last_failure_at, last_failure_reason, failed_attempts, sent
-               FROM honeypot_logs
-              WHERE last_failure_at IS NOT NULL
-              ORDER BY last_failure_at DESC
-              LIMIT ?',
-            [$limit]
-        );
-
-        return $stmt->fetchAll();
-    }
-
-    /**
-     * Get top attacking IPs with event counts.
-     *
-     * @return array<int, array<string, mixed>>
-     */
-    public function getTopAttackers(int $limit = 20): array
-    {
-        $stmt = $this->db->query(
-            'SELECT ip, COUNT(*) as total,
-                    MAX(timestamp) as last_seen,
-                    GROUP_CONCAT(DISTINCT categories) as all_categories
-             FROM honeypot_logs
-             GROUP BY ip
-             ORDER BY total DESC
-             LIMIT ?',
-            [$limit]
-        );
-
-        return $stmt->fetchAll();
-    }
-
-    /**
-     * Get cron job status from the status file written by cli.php process-queue.
+     * Status of the queue runs, written by cli.php and WebCronProcessor.
      *
      * @return array<string, mixed>
      */
-    public function getCronStatus(): array
+    private function readRunStatus(): array
     {
-        $dbPath = $this->config->get('db_path', '');
-        $dataDir = $dbPath !== '' ? dirname($dbPath) : '';
-        $statusFile = $dataDir !== '' ? $dataDir . '/cron_status.json' : '';
+        $file = dirname((string) $this->config->get('db_path', '')) . '/cron_status.json';
+        $data = is_file($file) ? json_decode((string) file_get_contents($file), true) : null;
 
-        $status = [
-            'configured'  => false,
-            'last_run'    => null,
-            'last_result' => null,
-            'history'     => [],
-            'total_sent'  => 0,
-            'total_failed' => 0,
-            'runs_count'  => 0,
-            'health'      => 'unknown',
-            'age_minutes' => null,
-        ];
-
-        if ($statusFile === '' || !file_exists($statusFile)) {
-            $queueMode = (string) $this->config->get('queue_mode', 'web');
-            if ($queueMode === 'web') {
-                $status['configured'] = true;
-                $status['health'] = 'healthy';
-            }
-            return $status;
-        }
-
-        $data = @json_decode((string) file_get_contents($statusFile), true);
-        if (!is_array($data)) {
-            return $status;
-        }
-
-        $status['configured'] = true;
-        $status['last_run'] = $data['last_run'] ?? null;
-        $status['last_result'] = $data['last_result'] ?? null;
-        $status['history'] = $data['history'] ?? [];
-        $status['total_sent'] = $data['total_sent'] ?? 0;
-        $status['total_failed'] = $data['total_failed'] ?? 0;
-        $status['runs_count'] = $data['runs_count'] ?? 0;
-
-        // Calculate age and health
-        if ($status['last_run'] !== null) {
-            $lastRunTs = strtotime($status['last_run']);
-            if ($lastRunTs !== false) {
-                $ageMinutes = (int) round((time() - $lastRunTs) / 60);
-                $status['age_minutes'] = $ageMinutes;
-
-                if ($ageMinutes <= 10) {
-                    $status['health'] = 'healthy';
-                } elseif ($ageMinutes <= 30) {
-                    $status['health'] = 'warning';
-                } else {
-                    $status['health'] = 'critical';
-                }
-            }
-        }
-
-        // Check if last run had errors
-        if (($status['last_result']['had_errors'] ?? false) && $status['health'] === 'healthy') {
-            $status['health'] = 'warning';
-        }
-
-        return $status;
+        return is_array($data) ? $data : [];
     }
 
-    /**
-     * Get visitor statistics for the dashboard.
-     *
-     * @return array<string, mixed>
-     */
-    public function getVisitorStats(): array
+    /** The status file holds server-local time, unlike the database. */
+    private static function timestamp(?string $local): ?int
     {
-        try {
-            $visitorLogger = new VisitorLogger($this->db);
-            return [
-                'counts'   => $visitorLogger->getStats(24),
-                'top_bots' => $visitorLogger->getTopBots(24, 10),
-            ];
-        } catch (\Throwable $e) {
-            return [
-                'counts'   => ['good_bot' => 0, 'ai_agent' => 0, 'bad_bot' => 0, 'hacker' => 0, 'human' => 0],
-                'top_bots' => [],
-            ];
-        }
-    }
+        $ts = $local === null ? false : strtotime($local);
 
-    /**
-     * Format bytes into a human-readable string.
-     */
-    private function formatBytes(int $bytes): string
-    {
-        if ($bytes === 0) {
-            return '0 B';
-        }
-
-        $units = ['B', 'KB', 'MB', 'GB'];
-        $factor = (int) floor(log($bytes, 1024));
-        $factor = min($factor, count($units) - 1);
-
-        return sprintf('%.1f %s', $bytes / pow(1024, $factor), $units[$factor]);
+        return $ts === false ? null : $ts;
     }
 }

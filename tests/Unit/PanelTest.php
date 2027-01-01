@@ -1,0 +1,168 @@
+<?php
+
+declare(strict_types=1);
+
+namespace ReportedIp\Honeypot\Tests\Unit;
+
+use ReportedIp\Honeypot\Admin\Dashboard;
+use ReportedIp\Honeypot\Admin\Html;
+use ReportedIp\Honeypot\Admin\LogViewer;
+use ReportedIp\Honeypot\Admin\Panel;
+use ReportedIp\Honeypot\Admin\Severity;
+use ReportedIp\Honeypot\Core\Config;
+use ReportedIp\Honeypot\Core\Response;
+use ReportedIp\Honeypot\Persistence\Database;
+use ReportedIp\Honeypot\Tests\TestCase;
+
+/**
+ * Dashboard figures, log filters and the rules every panel page has to follow.
+ */
+final class PanelTest extends TestCase
+{
+    private const TEMPLATES = __DIR__ . '/../../templates/admin/';
+
+    private string $dir;
+    private Database $db;
+
+    public function setUp(): void
+    {
+        $this->dir = sys_get_temp_dir() . '/honeypot_panel_test_' . uniqid();
+        mkdir($this->dir);
+        $this->db = new Database($this->dir . '/honeypot.sqlite');
+        $this->db->initialize();
+    }
+
+    public function tearDown(): void
+    {
+        unset($this->db);
+        array_map('unlink', glob($this->dir . '/*') ?: []);
+        @rmdir($this->dir);
+    }
+
+    /** @param array<string, mixed> $row */
+    private function log(array $row, string $age = '-1 minute'): void
+    {
+        $this->db->insert('honeypot_logs', $row + [
+            'ip' => '203.0.113.5', 'categories' => '16', 'comment' => '[SqlInjection] test', 'request_uri' => '/',
+            'request_method' => 'GET', 'severity' => 90, 'sent' => 1, 'timestamp' => gmdate('Y-m-d H:i:s', strtotime($age)),
+        ]);
+    }
+
+    /** @param array<string, mixed> $config */
+    private function dashboard(array $config = []): Dashboard
+    {
+        return new Dashboard($this->db, new Config($config + [
+            'api_key' => str_repeat('a', 64), 'db_path' => $this->dir . '/honeypot.sqlite',
+        ]));
+    }
+
+    /** @param array<string, mixed> $status */
+    private function runStatus(array $status): void
+    {
+        file_put_contents($this->dir . '/cron_status.json', json_encode($status));
+    }
+
+    public function testDashboardCountsThePeriod(): void
+    {
+        $this->log(['cve' => 'CVE-2026-1,CVE-2026-2', 'categories' => '16,45', 'request_uri' => '/a?x=1']);
+        $this->log(['cve' => 'CVE-2026-2', 'severity' => 0, 'categories' => '16', 'request_uri' => '/a?x=2']);
+        $this->log(['ip' => '203.0.113.6', 'severity' => 20], '-3 days');
+
+        $day = $this->dashboard()->getData('24h');
+        $this->t->assertEquals(2, $day['total']);
+        $this->t->assertEquals(2, array_sum(array_column($day['chart'], 'count')));
+        $this->t->assertCount(24, $day['chart']);
+        $this->t->assertEquals(['CVE-2026-2' => 2, 'CVE-2026-1' => 1], $day['top_cves']);
+        $this->t->assertEquals(2, $day['severities']['critical'], 'rows without severity count by category');
+        $this->t->assertEquals(1, $day['sources']);
+        $this->t->assertEquals('/a', $day['top_paths'][0]['path']);
+        $this->t->assertEquals(['id' => 16, 'count' => 2], array_diff_key($day['top_categories'][0], ['name' => 1]));
+
+        $this->t->assertEquals(3, $this->dashboard()->getData('7d')['total']);
+        $this->t->assertEquals('24h', $this->dashboard()->getData('nonsense')['range']);
+    }
+
+    public function testReportingState(): void
+    {
+        $this->t->assertEquals('error', $this->dashboard(['api_key' => ''])->getReporting()['state']);
+        $this->t->assertEquals('ok', $this->dashboard()->getReporting()['state'], 'an idle honeypot is fine');
+
+        $this->log(['sent' => 0], '-3 hours');
+        $this->t->assertEquals('warn', $this->dashboard()->getReporting()['state'], 'web mode waits for a visit');
+        $this->t->assertEquals('error', $this->dashboard(['queue_mode' => 'cron'])->getReporting()['state'], 'cron job never ran');
+
+        $now = date('Y-m-d H:i:s');
+        $history = [['time' => $now, 'sent' => 0, 'failed' => 1], ['time' => '2026-01-02 03:04:05', 'sent' => 2, 'failed' => 0]];
+        $this->runStatus(['last_run' => $now, 'history' => $history, 'last_result' => ['sent' => 0, 'had_errors' => true]]);
+        $reporting = $this->dashboard()->getReporting();
+        $this->t->assertEquals('error', $reporting['state']);
+        $this->t->assertEquals(strtotime('2026-01-02 03:04:05'), $reporting['last_success']);
+
+        $this->runStatus(['last_run' => $now, 'history' => $history, 'last_result' => ['sent' => 2, 'had_errors' => false]]);
+        $this->t->assertEquals('ok', $this->dashboard()->getReporting()['state']);
+    }
+
+    public function testLogFilters(): void
+    {
+        $this->log(['cve' => 'CVE-2026-10', 'request_uri' => '/50%_off']);
+        $this->log(['cve' => 'CVE-2026-1,CVE-2025-7', 'severity' => 0, 'categories' => '12', 'request_uri' => '/50x']);
+        $this->log(['severity' => 35, 'sent' => 2], '-10 days');
+
+        $viewer = new LogViewer($this->db);
+        $count = static fn (array $filters): int => $viewer->getPage(1, $filters)['total'];
+
+        $this->t->assertEquals(1, $count(['cve' => 'CVE-2026-1']), 'whole IDs only');
+        $this->t->assertEquals(0, $count(['cve' => 'CVE-2026-%']), 'wildcards are text');
+        $this->t->assertEquals(1, $count(['search' => '50%_']));
+        $this->t->assertEquals(2, $count(['period' => '7d']));
+        $this->t->assertEquals(1, $count(['sent' => '2', 'severity' => 'medium']));
+        $this->t->assertEquals(0, $count(['severity' => 'unknown']));
+        $legacyClass = Severity::classOf(Severity::score(0, '12'));
+        $this->t->assertEquals(1, $count(['severity' => $legacyClass, 'category' => '12']), 'rows without severity are found');
+        $this->t->assertEquals(1, $viewer->getPage(99)['page'], 'page beyond the end');
+    }
+
+    public function testAttackerDataIsEscaped(): void
+    {
+        $tag = '<' . 'script>alert(1)</' . 'script>';
+        $this->log([
+            'ip' => $tag, 'comment' => '[Xss] ' . $tag, 'user_agent' => '"\'>' . $tag, 'request_uri' => "/\xff" . $tag,
+            'post_data' => json_encode(['x' => $tag]), 'cve' => $tag, 'categories' => '44', 'analyzers' => $tag,
+            'last_failure_at' => gmdate('Y-m-d H:i:s'), 'last_failure_reason' => $tag, 'request_method' => 'GET',
+        ]);
+        $frame = [
+            'admin_path' => '/panel', 'csrf_token' => 't', 'nonce' => 'n', 'message' => $tag, 'message_type' => 'success',
+            'retention_days' => 90, 'update_available' => false,
+        ];
+        $viewer = new LogViewer($this->db);
+        $filters = array_fill_keys(['period', 'severity', 'category', 'cve', 'sent', 'method', 'ip', 'search'], '');
+        $pages = [
+            'log_detail' => ['entry' => $viewer->getEntry(1)],
+            'logs'       => $viewer->getPage(1, $filters) + ['filters' => ['search' => $tag] + $filters],
+            'dashboard'  => $this->dashboard()->getData('24h'),
+        ];
+        foreach ($pages as $template => $vars) {
+            $html = (new Response())->renderTemplate(self::TEMPLATES . $template . '.php', $vars + $frame)->getBody();
+            $this->t->assertNotContains($tag, $html, $template);
+            $this->t->assertContains('&lt;' . 'script&gt;alert(1)', $html, $template . ' shows the text');
+        }
+        $this->t->assertEquals("\u{FFFD}x", Html::e("\xffx"), 'broken bytes do not hide the value');
+    }
+
+    public function testTemplatesWorkWithTheContentSecurityPolicy(): void
+    {
+        $policy = Panel::securityHeaders('abc')['Content-Security-Policy'];
+        $this->t->assertContains("script-src 'nonce-abc'", $policy);
+        $this->t->assertNotContains('unsafe', $policy);
+
+        $files = array_merge(glob(self::TEMPLATES . '*.php') ?: [], glob(self::TEMPLATES . 'assets/*') ?: []);
+        foreach ($files as $file) {
+            $code = (string) file_get_contents($file);
+            $name = basename($file);
+            $this->t->assertEquals(0, preg_match('/\s(style|on[a-z]+)\s*=\s*["\']/i', $code), $name . ': inline style or handler');
+            $this->t->assertEquals(0, preg_match('/<(script|style)(?![^>]*nonce)[^>]*>/i', $code), $name . ': block without nonce');
+            $this->t->assertEquals(0, preg_match('/(<script[^>]+src|<img|<link rel="stylesheet|@import|url\(\s*["\']?https?:)/i', $code), $name . ': external file');
+            $this->t->assertNotContains('border-left', $code, $name);
+        }
+    }
+}

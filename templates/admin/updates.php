@@ -1,231 +1,117 @@
 <?php
 /**
- * Admin Updates Template
+ * Updates.
  *
- * Variables: $update_status, $current_version, $preflight, $backups,
- *            $admin_path, $csrf_token, $message, $message_type
+ * Variables: $status (update_status.json), $auto_update, $current_version, $preflight, $backups
  */
+
+use ReportedIp\Honeypot\Admin\Html;
 
 $page_title = 'Updates';
 $active_tab = 'updates';
-
-$status = $update_status ?? [];
-$updateAvailable = $status['update_available'] ?? false;
-$latestVersion = $status['latest_version'] ?? '';
-$lastCheckTime = $status['last_check_time'] ?? null;
-$autoUpdateEnabled = $status['auto_update_enabled'] ?? true;
-$updateInProgress = ($status['update_in_progress'] ?? false);
-$releaseNotes = $status['latest_release_notes'] ?? '';
-$publishedAt = $status['latest_published_at'] ?? '';
-$history = $status['history'] ?? [];
-$errors = $status['errors'] ?? [];
-
-$checks = $preflight['checks'] ?? [];
-$preflightOk = $preflight['ok'] ?? false;
+$latest = (string) ($status['latest_version'] ?? '');
+$available = ($status['update_available'] ?? false) && $latest !== '';
+// A run that was killed leaves the flag behind; it counts for ten minutes only.
+$running = ($status['update_in_progress'] ?? false) && (int) ($status['update_in_progress_since'] ?? 0) > time() - 600;
+$notes = (string) ($status['latest_release_notes'] ?? '');
 
 ob_start();
 ?>
-
-<!-- Version Status Card -->
-<div class="rip-card">
-    <div class="rip-card__header">
-        Version Status
-        <?php if ($updateInProgress): ?>
-            <span class="rip-badge" style="margin-left:8px; background:var(--rip-warning); color:#fff;">In Progress</span>
-        <?php elseif ($updateAvailable): ?>
-            <span class="rip-badge" style="margin-left:8px; background:var(--rip-warning); color:#fff;">Update Available</span>
-        <?php else: ?>
-            <span class="rip-badge rip-badge--sent" style="margin-left:8px;">Up to Date</span>
-        <?php endif; ?>
+<div class="rip-box">
+    <div class="rip-box__head">
+        <h2><?= match (true) {
+            $running   => 'An update is being installed',
+            $available => 'Version ' . Html::e($latest) . ' is available',
+            default    => 'No newer version known',
+        } ?></h2>
     </div>
-
-    <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap:16px; margin-bottom:20px;">
-        <div>
-            <div style="font-size:var(--rip-font-size-xs); color:var(--rip-gray-500); text-transform:uppercase; letter-spacing:0.3px; margin-bottom:4px;">Current Version</div>
-            <div style="font-size:var(--rip-font-size-2xl); font-weight:700; color:var(--rip-gray-900);">v<?= htmlspecialchars($current_version ?? 'unknown', ENT_QUOTES, 'UTF-8') ?></div>
-        </div>
-        <?php if ($updateAvailable && $latestVersion !== ''): ?>
-        <div>
-            <div style="font-size:var(--rip-font-size-xs); color:var(--rip-gray-500); text-transform:uppercase; letter-spacing:0.3px; margin-bottom:4px;">Latest Version</div>
-            <div style="font-size:var(--rip-font-size-2xl); font-weight:700; color:var(--rip-success);">v<?= htmlspecialchars($latestVersion, ENT_QUOTES, 'UTF-8') ?></div>
-        </div>
-        <?php endif; ?>
-        <div>
-            <div style="font-size:var(--rip-font-size-xs); color:var(--rip-gray-500); text-transform:uppercase; letter-spacing:0.3px; margin-bottom:4px;">Last Check</div>
-            <div style="font-size:var(--rip-font-size-md); font-weight:500; color:var(--rip-gray-700);"><?= htmlspecialchars($lastCheckTime ?? 'Never', ENT_QUOTES, 'UTF-8') ?></div>
+    <div class="rip-box__body">
+        <dl class="rip-figures rip-figures--text">
+            <div><dt>Installed version</dt><dd><?= Html::e($current_version) ?></dd></div>
+            <div><dt>Last check (server time)</dt><dd><?= Html::e($status['last_check_time'] ?? 'never') ?></dd></div>
+            <div><dt>Automatic updates</dt><dd><?= $auto_update ? 'On' : 'Off' ?></dd></div>
+        </dl>
+    </div>
+    <div class="rip-box__body">
+        <div class="rip-actions">
+            <?php if ($available && !$running): ?>
+                <form method="post" action="<?= Html::e($admin_path) ?>/updates/apply" data-confirm="Install version <?= Html::e($latest) ?>? A backup is created first."><?= Html::token($csrf_token) ?>
+                    <button type="submit" class="rip-btn rip-btn--primary">Install version <?= Html::e($latest) ?></button></form>
+            <?php endif; ?>
+            <form method="post" action="<?= Html::e($admin_path) ?>/updates/check"><?= Html::token($csrf_token) ?>
+                <button type="submit" class="rip-btn">Check for updates</button></form>
+            <form method="post" action="<?= Html::e($admin_path) ?>/updates/toggle-auto"><?= Html::token($csrf_token) ?>
+                <button type="submit" class="rip-btn">Turn automatic updates <?= $auto_update ? 'off' : 'on' ?></button></form>
         </div>
     </div>
-
-    <!-- Action Buttons -->
-    <div style="display:flex; gap:10px; flex-wrap:wrap; align-items:center;">
-        <form method="post" action="<?= htmlspecialchars($admin_path, ENT_QUOTES, 'UTF-8') ?>/updates/check" style="margin:0;">
-            <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf_token ?? '', ENT_QUOTES, 'UTF-8') ?>">
-            <button type="submit" class="rip-button rip-button--secondary">Check Now</button>
-        </form>
-
-        <?php if ($updateAvailable && !$updateInProgress): ?>
-        <form method="post" action="<?= htmlspecialchars($admin_path, ENT_QUOTES, 'UTF-8') ?>/updates/apply" style="margin:0;">
-            <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf_token ?? '', ENT_QUOTES, 'UTF-8') ?>">
-            <button type="submit" class="rip-button rip-button--primary" onclick="return confirm('Apply update to v<?= htmlspecialchars($latestVersion, ENT_QUOTES, 'UTF-8') ?>? A backup will be created automatically.');">Update to v<?= htmlspecialchars($latestVersion, ENT_QUOTES, 'UTF-8') ?></button>
-        </form>
-        <?php endif; ?>
-
-        <form method="post" action="<?= htmlspecialchars($admin_path, ENT_QUOTES, 'UTF-8') ?>/updates/toggle-auto" style="margin:0; margin-left:auto;">
-            <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf_token ?? '', ENT_QUOTES, 'UTF-8') ?>">
-            <label class="rip-toggle">
-                <input type="checkbox" class="rip-toggle__input" <?= $autoUpdateEnabled ? 'checked' : '' ?> onchange="this.form.submit();">
-                <span class="rip-toggle__slider"></span>
-                <span class="rip-toggle__label">Auto-Update</span>
-            </label>
-        </form>
-    </div>
+    <?php if ($available && $notes !== ''): ?>
+        <details class="rip-more" open>
+            <summary>What is new in <?= Html::e($latest) ?><?= ($status['latest_published_at'] ?? '') !== '' ? ', released ' . Html::e(substr($status['latest_published_at'], 0, 10)) : '' ?></summary>
+            <div class="rip-box__body"><pre class="rip-pre rip-pre--wrap" tabindex="0" aria-label="Release notes"><?= Html::e($notes) ?></pre></div>
+        </details>
+    <?php endif; ?>
 </div>
 
-<!-- Release Notes (only when update available) -->
-<?php if ($updateAvailable && $releaseNotes !== ''): ?>
-<div class="rip-card">
-    <div class="rip-card__header">
-        Release Notes &mdash; v<?= htmlspecialchars($latestVersion, ENT_QUOTES, 'UTF-8') ?>
-        <?php if ($publishedAt !== ''): ?>
-            <span style="float:right; font-weight:400; font-size:var(--rip-font-size-sm); color:var(--rip-gray-400);">
-                <?= htmlspecialchars(substr($publishedAt, 0, 10), ENT_QUOTES, 'UTF-8') ?>
-            </span>
-        <?php endif; ?>
-    </div>
-    <div style="font-size:var(--rip-font-size-base); line-height:1.7; color:var(--rip-gray-700); white-space:pre-line;"><?= htmlspecialchars($releaseNotes, ENT_QUOTES, 'UTF-8') ?></div>
-</div>
-<?php endif; ?>
-
-<!-- System Check Card -->
-<div class="rip-card">
-    <div class="rip-card__header">
-        System Check
-        <?php if ($preflightOk): ?>
-            <span class="rip-badge rip-badge--sent" style="margin-left:8px;">All OK</span>
-        <?php else: ?>
-            <span class="rip-badge" style="margin-left:8px; background:var(--rip-danger-light); color:var(--rip-danger-text);">Issues Found</span>
-        <?php endif; ?>
-    </div>
-    <div style="display:flex; flex-direction:column; gap:8px;">
-        <?php foreach ($checks as $checkName => $check): ?>
-            <div style="display:flex; justify-content:space-between; align-items:center; padding:6px 0; border-bottom:1px solid var(--rip-gray-100);">
-                <span style="font-size:var(--rip-font-size-base); color:var(--rip-gray-700);"><?= htmlspecialchars($check['message'], ENT_QUOTES, 'UTF-8') ?></span>
-                <?php if ($check['ok']): ?>
-                    <span style="color:var(--rip-success); font-weight:600; font-size:var(--rip-font-size-sm);">OK</span>
-                <?php else: ?>
-                    <span style="color:var(--rip-danger); font-weight:600; font-size:var(--rip-font-size-sm);">FAIL</span>
-                <?php endif; ?>
-            </div>
+<div class="rip-box">
+    <div class="rip-box__head"><h2>Requirements</h2><?= $preflight['ok'] ? Html::badge('All met', 'ok') : Html::badge('Updates are blocked', 'danger') ?></div>
+    <table class="rip-table">
+        <caption class="rip-sr">Requirements for an update</caption>
+        <thead><tr><th scope="col">Check</th><th scope="col">Result</th></tr></thead>
+        <tbody>
+        <?php foreach ($preflight['checks'] as $check): ?>
+            <tr><td class="rip-break"><?= Html::e($check['message']) ?></td><td><?= $check['ok'] ? Html::badge('Met', 'ok') : Html::badge('Not met', 'danger') ?></td></tr>
         <?php endforeach; ?>
-    </div>
+        </tbody>
+    </table>
 </div>
 
-<!-- Update History -->
-<?php if (!empty($history)): ?>
-<div class="rip-card">
-    <div class="rip-card__header">Update History</div>
-    <div style="overflow-x:auto;">
-        <table class="rip-table">
-            <thead>
-                <tr>
-                    <th>Date</th>
-                    <th>From</th>
-                    <th>To</th>
-                    <th>Status</th>
-                    <th>Message</th>
-                </tr>
-            </thead>
-            <tbody>
-                <?php foreach (array_slice($history, 0, 20) as $entry): ?>
+<div class="rip-box">
+    <div class="rip-box__head"><h2>Backups</h2></div>
+    <?php if ($backups === []): ?>
+        <?= Html::empty('No backups yet', 'One is created before each update, so you can go back.') ?>
+    <?php else: ?>
+        <div class="rip-scroll" role="region" aria-label="Backups" tabindex="0">
+            <table class="rip-table">
+                <caption class="rip-sr">Backups, times of the server</caption>
+                <thead><tr><th scope="col">Version</th><th scope="col">Created (server time)</th><th scope="col">Size</th><th scope="col"><span class="rip-sr">Actions</span></th></tr></thead>
+                <tbody>
+                <?php foreach ($backups as $backup): ?>
                     <tr>
-                        <td style="white-space:nowrap; font-size:var(--rip-font-size-sm); color:var(--rip-gray-500);"><?= htmlspecialchars($entry['time'] ?? '', ENT_QUOTES, 'UTF-8') ?></td>
-                        <td><span class="rip-badge rip-badge--method"><?= htmlspecialchars($entry['from_version'] ?? '', ENT_QUOTES, 'UTF-8') ?></span></td>
-                        <td><span class="rip-badge rip-badge--method"><?= htmlspecialchars($entry['to_version'] ?? '', ENT_QUOTES, 'UTF-8') ?></span></td>
-                        <td>
-                            <?php if ($entry['success'] ?? false): ?>
-                                <span class="rip-badge rip-badge--sent">Success</span>
-                            <?php else: ?>
-                                <span class="rip-badge rip-badge--pending">Failed</span>
-                            <?php endif; ?>
-                        </td>
-                        <td style="max-width:300px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:var(--rip-font-size-sm); color:var(--rip-gray-500);" title="<?= htmlspecialchars($entry['message'] ?? '', ENT_QUOTES, 'UTF-8') ?>">
-                            <?= htmlspecialchars($entry['message'] ?? '', ENT_QUOTES, 'UTF-8') ?>
-                        </td>
+                        <th scope="row"><?= Html::e($backup['version']) ?></th>
+                        <td class="rip-nowrap"><?= Html::e($backup['timestamp']) ?></td>
+                        <td><?= Html::e($backup['size']) ?></td>
+                        <td><form method="post" action="<?= Html::e($admin_path) ?>/updates/rollback" data-confirm="Go back to version <?= Html::e($backup['version']) ?>? The current program files are replaced, your data stays.">
+                            <?= Html::token($csrf_token) ?><input type="hidden" name="backup_name" value="<?= Html::e($backup['name']) ?>">
+                            <button type="submit" class="rip-btn rip-btn--sm">Restore<span class="rip-sr"> version <?= Html::e($backup['version']) ?> from <?= Html::e($backup['timestamp']) ?></span></button></form></td>
                     </tr>
                 <?php endforeach; ?>
-            </tbody>
-        </table>
-    </div>
-</div>
-<?php endif; ?>
-
-<!-- Backup Management -->
-<div class="rip-card">
-    <div class="rip-card__header">Backup Management</div>
-    <?php if (!empty($backups)): ?>
-        <div style="overflow-x:auto;">
-            <table class="rip-table">
-                <thead>
-                    <tr>
-                        <th>Date</th>
-                        <th>Version</th>
-                        <th>Size</th>
-                        <th>Actions</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    <?php foreach ($backups as $backup): ?>
-                        <tr>
-                            <td style="white-space:nowrap; font-size:var(--rip-font-size-sm); color:var(--rip-gray-500);"><?= htmlspecialchars($backup['timestamp'] ?? '', ENT_QUOTES, 'UTF-8') ?></td>
-                            <td><span class="rip-badge rip-badge--method"><?= htmlspecialchars($backup['version'] ?? '', ENT_QUOTES, 'UTF-8') ?></span></td>
-                            <td style="font-size:var(--rip-font-size-sm); color:var(--rip-gray-500);"><?= htmlspecialchars($backup['size'] ?? '', ENT_QUOTES, 'UTF-8') ?></td>
-                            <td>
-                                <form method="post" action="<?= htmlspecialchars($admin_path, ENT_QUOTES, 'UTF-8') ?>/updates/rollback" style="display:inline;">
-                                    <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf_token ?? '', ENT_QUOTES, 'UTF-8') ?>">
-                                    <input type="hidden" name="backup_name" value="<?= htmlspecialchars($backup['name'] ?? '', ENT_QUOTES, 'UTF-8') ?>">
-                                    <button type="submit" class="rip-button rip-button--sm rip-button--secondary" onclick="return confirm('Restore backup from <?= htmlspecialchars($backup['timestamp'] ?? '', ENT_QUOTES, 'UTF-8') ?>? This will overwrite current application files.');">Restore</button>
-                                </form>
-                            </td>
-                        </tr>
-                    <?php endforeach; ?>
                 </tbody>
             </table>
-        </div>
-    <?php else: ?>
-        <div class="rip-empty-state">
-            <div class="rip-empty-state__icon">&#128230;</div>
-            <div class="rip-empty-state__title">No Backups</div>
-            <div class="rip-empty-state__text">Backups are created automatically before each update.</div>
         </div>
     <?php endif; ?>
 </div>
 
-<!-- Recent Errors -->
-<?php if (!empty($errors)): ?>
-<div class="rip-card">
-    <div class="rip-card__header">Recent Errors</div>
-    <div style="overflow-x:auto;">
+<?php if (($status['history'] ?? []) !== [] || ($status['errors'] ?? []) !== []): ?>
+<div class="rip-box">
+    <div class="rip-box__head"><h2>History</h2></div>
+    <div class="rip-scroll" role="region" aria-label="History" tabindex="0">
         <table class="rip-table">
-            <thead>
-                <tr>
-                    <th>Date</th>
-                    <th>Message</th>
-                </tr>
-            </thead>
+            <caption class="rip-sr">Installed updates and errors, times of the server</caption>
+            <thead><tr><th scope="col">Time (server)</th><th scope="col">Result</th><th scope="col">Message</th></tr></thead>
             <tbody>
-                <?php foreach (array_slice($errors, 0, 10) as $error): ?>
-                    <tr>
-                        <td style="white-space:nowrap; font-size:var(--rip-font-size-sm); color:var(--rip-gray-500);"><?= htmlspecialchars($error['time'] ?? '', ENT_QUOTES, 'UTF-8') ?></td>
-                        <td style="font-size:var(--rip-font-size-sm); color:var(--rip-danger-text);"><?= htmlspecialchars($error['message'] ?? '', ENT_QUOTES, 'UTF-8') ?></td>
-                    </tr>
-                <?php endforeach; ?>
+            <?php foreach (array_slice($status['history'] ?? [], 0, 20) as $run): ?>
+                <tr><td class="rip-nowrap"><?= Html::e($run['time'] ?? '') ?></td>
+                    <td><?= ($run['success'] ?? false) ? Html::badge('Installed', 'ok') : Html::badge('Failed', 'danger') ?></td>
+                    <td class="rip-break"><?= Html::e($run['message'] ?? '') ?></td></tr>
+            <?php endforeach; ?>
+            <?php foreach (array_slice($status['errors'] ?? [], 0, 10) as $error): ?>
+                <tr><td class="rip-nowrap"><?= Html::e($error['time'] ?? '') ?></td><td><?= Html::badge('Error', 'danger') ?></td><td class="rip-break"><?= Html::e($error['message'] ?? '') ?></td></tr>
+            <?php endforeach; ?>
             </tbody>
         </table>
     </div>
 </div>
 <?php endif; ?>
-
 <?php
 $content = ob_get_clean();
-include __DIR__ . '/layout.php';
-?>
+require __DIR__ . '/layout.php';

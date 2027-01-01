@@ -1,66 +1,51 @@
 <?php
 /**
- * Admin Captured-Payload Detail Template
+ * One captured payload. It may be real malware, so it is only ever shown as
+ * escaped text.
  *
- * Variables: $capture, $admin_path, $csrf_token
- *
- * The payload is attacker-controlled and potentially hostile, so it is only
- * ever shown as escaped text inside a <pre> — never rendered as active markup.
+ * Variables: $capture
  */
 
-$page_title = 'Captured Payload';
+use ReportedIp\Honeypot\Admin\Html;
+
+$page_title = 'Captured payload ' . (int) $capture['id'];
 $active_tab = 'intel';
+$limit = 20000;
 
-$base = htmlspecialchars($admin_path, ENT_QUOTES, 'UTF-8');
-$raw = (string) ($capture['content'] ?? '');
-
-// Build a printable preview: escape, and replace control bytes with a dot so
-// binary uploads (ZIP, etc.) render harmlessly instead of corrupting the page.
-$previewRaw = substr($raw, 0, 20000);
-$printable = preg_replace('/[^\P{C}\t\r\n]/u', '.', $previewRaw);
-if ($printable === null) {
-    // Not valid UTF-8 (true binary): fall back to a byte-safe replacement.
-    $printable = preg_replace('/[^\x09\x0A\x0D\x20-\x7E]/', '.', $previewRaw);
-}
-$truncated = strlen($raw) > 20000;
+// Control characters become dots; binary data is not valid UTF-8 and falls
+// back to the printable ASCII characters.
+$preview = substr((string) $capture['content'], 0, $limit);
+$preview = preg_replace('/[^\P{C}\t\r\n]/u', '.', $preview) ?? preg_replace('/[^\x09\x0A\x0D\x20-\x7E]/', '.', $preview);
 
 ob_start();
 ?>
+<a class="rip-back" href="<?= Html::e($admin_path) ?>/intel?tab=captures">Back to the payloads</a>
 
-<div style="margin-bottom:16px;">
-    <a href="<?= $base ?>/intel?tab=captures" class="rip-link">&laquo; Back to captures</a>
-</div>
-
-<div class="rip-card">
-    <div class="rip-card__header">Payload Metadata</div>
-    <table class="rip-table rip-table--compact">
+<div class="rip-box">
+    <div class="rip-box__head">
+        <h2><?= Html::e(ucfirst(str_replace('_', ' ', (string) $capture['capture_type']))) ?></h2>
+        <a class="rip-btn rip-btn--sm" href="<?= Html::e($admin_path) ?>/intel/capture/<?= (int) $capture['id'] ?>/download">Download original (may be malware)</a>
+    </div>
+    <table class="rip-table rip-table--kv">
         <tbody>
-            <tr><th style="width:160px;">Source IP</th><td style="font-family:var(--rip-font-mono);"><?= htmlspecialchars((string) $capture['ip'], ENT_QUOTES, 'UTF-8') ?></td></tr>
-            <tr><th>Capture type</th><td><span class="rip-badge rip-badge--cat"><?= htmlspecialchars(str_replace('_', ' ', (string) $capture['capture_type']), ENT_QUOTES, 'UTF-8') ?></span></td></tr>
-            <tr><th>Filename</th><td><?= htmlspecialchars((string) ($capture['filename'] ?? ''), ENT_QUOTES, 'UTF-8') ?: '—' ?></td></tr>
-            <tr><th>Declared type</th><td><?= htmlspecialchars((string) ($capture['content_type'] ?? ''), ENT_QUOTES, 'UTF-8') ?: '—' ?></td></tr>
-            <tr><th>Size</th><td><?= number_format((int) $capture['size']) ?> bytes</td></tr>
-            <tr><th>Request URI</th><td style="font-family:var(--rip-font-mono); font-size:var(--rip-font-size-sm); word-break:break-all;"><?= htmlspecialchars((string) $capture['request_uri'], ENT_QUOTES, 'UTF-8') ?></td></tr>
-            <tr><th>User-Agent</th><td style="font-size:var(--rip-font-size-sm); word-break:break-all;"><?= htmlspecialchars((string) $capture['user_agent'], ENT_QUOTES, 'UTF-8') ?></td></tr>
-            <tr><th>Captured at</th><td><?= htmlspecialchars((string) $capture['timestamp'], ENT_QUOTES, 'UTF-8') ?></td></tr>
+            <tr><th scope="row">Time (UTC)</th><td><?= Html::time($capture['timestamp']) ?></td></tr>
+            <tr><th scope="row">Source</th><td><?= Html::ip($capture['ip'], $admin_path) ?></td></tr>
+            <tr><th scope="row">Address</th><td class="rip-mono"><?= Html::e($capture['request_uri']) ?></td></tr>
+            <tr><th scope="row">User agent</th><td class="rip-mono"><?= Html::e(($capture['user_agent'] ?? '') ?: 'none sent') ?></td></tr>
+            <tr><th scope="row">File name</th><td><?= Html::e(($capture['filename'] ?? '') ?: 'none') ?></td></tr>
+            <tr><th scope="row">Declared type</th><td><?= Html::e(($capture['content_type'] ?? '') ?: 'none') ?></td></tr>
+            <tr><th scope="row">Size</th><td><?= number_format((int) $capture['size']) ?> bytes</td></tr>
         </tbody>
     </table>
-    <div style="margin-top:16px;">
-        <a href="<?= $base ?>/intel/capture/<?= (int) $capture['id'] ?>/download" class="rip-button rip-button--secondary rip-button--sm">Download raw</a>
-    </div>
 </div>
 
-<div class="rip-card">
-    <div class="rip-card__header">
-        Payload Preview
-        <?php if ($truncated): ?>
-            <span style="float:right; font-size:var(--rip-font-size-sm); font-weight:400; color:var(--rip-gray-500);">first 20 KB shown &mdash; download for full payload</span>
-        <?php endif; ?>
+<div class="rip-box">
+    <div class="rip-box__head">
+        <h2>Content</h2>
+        <?php if (strlen((string) $capture['content']) > $limit): ?><span class="rip-box__note">First 20 KB, the download contains everything stored</span><?php endif; ?>
     </div>
-    <pre style="background:var(--rip-bg-code); padding:14px; overflow-x:auto; font-family:var(--rip-font-mono); font-size:var(--rip-font-size-sm); line-height:1.5; white-space:pre-wrap; word-break:break-all; max-height:520px;"><?= htmlspecialchars($printable, ENT_QUOTES, 'UTF-8') ?></pre>
+    <div class="rip-box__body"><pre class="rip-pre rip-pre--wrap" tabindex="0" aria-label="Content of the payload"><?= Html::e($preview) ?></pre></div>
 </div>
-
 <?php
 $content = ob_get_clean();
-include __DIR__ . '/layout.php';
-?>
+require __DIR__ . '/layout.php';

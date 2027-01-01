@@ -6,6 +6,7 @@ namespace ReportedIp\Honeypot\Admin;
 
 use ReportedIp\Honeypot\Core\Config;
 use ReportedIp\Honeypot\Core\Request;
+use ReportedIp\Honeypot\Network\CidrMatcher;
 
 /**
  * Admin panel authentication handler.
@@ -19,7 +20,9 @@ final class AdminAuth
     public const SESSION_LIFETIME = 3600; // 1 hour
     private const COOKIE_NAME = 'hp_session';
     private const MAX_LOGIN_ATTEMPTS = 5;
+    private const MAX_ATTEMPTS_TOTAL = 100; // failed attempts of all networks together
     private const LOCKOUT_WINDOW = 900; // 15 minutes
+    private const ALL_NETWORKS = '*';
 
     private Config $config;
 
@@ -57,23 +60,11 @@ final class AdminAuth
     }
 
     /**
-     * Check if the given IP is currently locked out due to too many failed login attempts.
-     *
-     * Returns the number of seconds remaining if locked out, or 0 if not locked.
+     * Seconds until the given IP may try again, 0 when it is not locked out.
      */
     public function getLockoutRemaining(string $ip): int
     {
-        $attempts = $this->getLoginAttempts($ip);
-        if ($attempts >= self::MAX_LOGIN_ATTEMPTS) {
-            $lastAttempt = $this->getLastAttemptTime($ip);
-            $unlockTime = $lastAttempt + self::LOCKOUT_WINDOW;
-            if (time() < $unlockTime) {
-                return $unlockTime - time();
-            }
-            // Window expired, clear attempts
-            $this->clearLoginAttempts($ip);
-        }
-        return 0;
+        return $this->withAttempts(fn (array &$attempts): int => $this->lockoutOf($attempts, $ip));
     }
 
     /**
@@ -83,35 +74,48 @@ final class AdminAuth
      */
     public function login(string $password, Request $request): bool
     {
-        $hash = $this->config->get('admin_password_hash', '');
+        $hash = (string) $this->config->get('admin_password_hash', '');
 
-        if (empty($hash)) {
+        if ($hash === '') {
             return false;
         }
 
-        $ip = $request->getIp();
+        // Count the attempt before checking the password: parallel requests
+        // cannot get more guesses than one after the other.
+        $network = self::networkOf($request->getIp());
+        $allowed = $this->withAttempts(function (array &$attempts) use ($request, $network): bool {
+            if ($this->lockoutOf($attempts, $request->getIp()) > 0) {
+                return false;
+            }
+            foreach ([$network, self::ALL_NETWORKS] as $key) {
+                $attempts[$key] = ['count' => ($attempts[$key]['count'] ?? 0) + 1, 'last' => time()];
+            }
+            return true;
+        });
 
-        // Check brute-force lockout
-        if ($this->getLockoutRemaining($ip) > 0) {
+        if (!$allowed) {
             return false;
         }
 
-        // Constant-time comparison via bcrypt
         if (!password_verify($password, $hash)) {
-            $this->recordFailedAttempt($ip);
             // Add a small delay to mitigate brute force
             usleep(random_int(200000, 500000));
             return false;
         }
 
-        // Successful login - clear failed attempts
-        $this->clearLoginAttempts($ip);
+        $this->withAttempts(static function (array &$attempts) use ($network): void {
+            if (isset($attempts[$network], $attempts[self::ALL_NETWORKS])) {
+                $attempts[self::ALL_NETWORKS]['count'] -= $attempts[$network]['count'];
+                unset($attempts[$network]);
+            }
+        });
 
         $this->ensureSession();
 
         // Regenerate session ID on login to prevent fixation
         if (session_status() === PHP_SESSION_ACTIVE) {
             session_regenerate_id(true);
+            unset($_SESSION['csrf_token']);
         }
 
         $_SESSION[self::SESSION_KEY] = [
@@ -168,8 +172,7 @@ final class AdminAuth
      */
     public function isConfigured(): bool
     {
-        $hash = $this->config->get('admin_password_hash', '');
-        return !empty($hash);
+        return (string) $this->config->get('admin_password_hash', '') !== '';
     }
 
     /**
@@ -209,114 +212,97 @@ final class AdminAuth
 
         // Only trust forwarded headers from configured trusted proxies
         if (isset($_SERVER['HTTP_X_FORWARDED_PROTO']) && $_SERVER['HTTP_X_FORWARDED_PROTO'] === 'https') {
-            $trustedProxies = (array) $this->config->get('trusted_proxies', []);
-            if (!empty($trustedProxies)) {
-                $remoteAddr = $_SERVER['REMOTE_ADDR'] ?? '';
-                if (in_array($remoteAddr, $trustedProxies, true)) {
-                    return true;
-                }
-            }
+            return CidrMatcher::matchesAny(
+                (string) ($_SERVER['REMOTE_ADDR'] ?? ''),
+                (array) $this->config->get('trusted_proxies', [])
+            );
         }
 
         return false;
     }
 
     /**
-     * Get the path to the login attempts file.
-     */
-    private function getAttemptsFile(): string
-    {
-        $dataDir = dirname(__DIR__, 2) . '/data';
-        if (!is_dir($dataDir)) {
-            @mkdir($dataDir, 0750, true);
-        }
-        return $dataDir . '/login_attempts.json';
-    }
-
-    /**
-     * Load all login attempt data.
+     * Seconds of lockout left for an IP: either its own network or all networks
+     * together have used up their attempts.
      *
-     * @return array<string, array{count: int, last: int}>
+     * @param array<string, array{count: int, last: int}> $attempts
      */
-    private function loadAttempts(): array
+    private function lockoutOf(array $attempts, string $ip): int
     {
-        $file = $this->getAttemptsFile();
-        if (!file_exists($file)) {
-            return [];
-        }
-
-        $data = @json_decode((string) file_get_contents($file), true);
-        if (!is_array($data)) {
-            return [];
-        }
-
-        // Prune expired entries
-        $now = time();
-        $pruned = false;
-        foreach ($data as $ip => $info) {
-            if (!isset($info['last']) || ($info['last'] + self::LOCKOUT_WINDOW) < $now) {
-                unset($data[$ip]);
-                $pruned = true;
+        $remaining = 0;
+        $limits = [self::networkOf($ip) => self::MAX_LOGIN_ATTEMPTS, self::ALL_NETWORKS => self::MAX_ATTEMPTS_TOTAL];
+        foreach ($limits as $key => $limit) {
+            if (($attempts[$key]['count'] ?? 0) >= $limit) {
+                $remaining = max($remaining, $attempts[$key]['last'] + self::LOCKOUT_WINDOW - time());
             }
         }
 
-        if ($pruned) {
-            $this->saveAttempts($data);
-        }
-
-        return $data;
+        return $remaining;
     }
 
     /**
-     * Save login attempt data.
+     * The unit that is locked out: a single IPv4 address or an IPv6 /64, which
+     * is what one customer usually gets.
+     */
+    private static function networkOf(string $ip): string
+    {
+        $packed = @inet_pton($ip);
+        if ($packed === false || strlen($packed) !== 16) {
+            return $ip;
+        }
+        // IPv4 client on a dual-stack socket (::ffff:192.0.2.1)
+        if (str_starts_with($packed, str_repeat("\0", 10) . "\xff\xff")) {
+            return (string) inet_ntop(substr($packed, 12));
+        }
+
+        return inet_ntop(substr($packed, 0, 8) . str_repeat("\0", 8)) . '/64';
+    }
+
+    /**
+     * Run a callback on the stored attempts while holding an exclusive lock, so
+     * parallel PHP processes never lose a count. Expired entries are dropped.
      *
-     * @param array<string, array{count: int, last: int}> $data
+     * @template T
+     * @param callable(array<string, array{count: int, last: int}>&): T $callback
+     * @return T
      */
-    private function saveAttempts(array $data): void
+    private function withAttempts(callable $callback): mixed
     {
-        $file = $this->getAttemptsFile();
-        @file_put_contents($file, json_encode($data, JSON_PRETTY_PRINT), LOCK_EX);
-    }
-
-    /**
-     * Get the number of failed login attempts for an IP.
-     */
-    private function getLoginAttempts(string $ip): int
-    {
-        $data = $this->loadAttempts();
-        return $data[$ip]['count'] ?? 0;
-    }
-
-    /**
-     * Get the timestamp of the last failed attempt for an IP.
-     */
-    private function getLastAttemptTime(string $ip): int
-    {
-        $data = $this->loadAttempts();
-        return $data[$ip]['last'] ?? 0;
-    }
-
-    /**
-     * Record a failed login attempt for an IP.
-     */
-    private function recordFailedAttempt(string $ip): void
-    {
-        $data = $this->loadAttempts();
-        if (!isset($data[$ip])) {
-            $data[$ip] = ['count' => 0, 'last' => 0];
+        $dbPath = (string) $this->config->get('db_path', '');
+        $dir = $dbPath !== '' ? dirname($dbPath) : dirname(__DIR__, 2) . '/data';
+        $handle = @fopen($dir . '/login_attempts.json', 'c+');
+        if ($handle === false) {
+            // Without a counter the panel would be open to guessing, but locking
+            // the operator out of a honeypot with a full disk helps nobody.
+            error_log('[honeypot] cannot write ' . $dir . '/login_attempts.json, failed logins are not limited');
+            $attempts = [];
+            return $callback($attempts);
         }
-        $data[$ip]['count']++;
-        $data[$ip]['last'] = time();
-        $this->saveAttempts($data);
-    }
 
-    /**
-     * Clear failed login attempts for an IP.
-     */
-    private function clearLoginAttempts(string $ip): void
-    {
-        $data = $this->loadAttempts();
-        unset($data[$ip]);
-        $this->saveAttempts($data);
+        flock($handle, LOCK_EX);
+        try {
+            $before = (string) stream_get_contents($handle);
+            $decoded = json_decode($before, true);
+            $attempts = array_filter(
+                is_array($decoded) ? $decoded : [],
+                static fn (mixed $info): bool => is_array($info) && isset($info['count'], $info['last'])
+                    && $info['last'] + self::LOCKOUT_WINDOW > time()
+            );
+
+            $result = $callback($attempts);
+
+            $after = (string) json_encode($attempts);
+            if ($after !== $before) {
+                ftruncate($handle, 0);
+                rewind($handle);
+                fwrite($handle, $after);
+                fflush($handle);
+            }
+
+            return $result;
+        } finally {
+            flock($handle, LOCK_UN);
+            fclose($handle);
+        }
     }
 }

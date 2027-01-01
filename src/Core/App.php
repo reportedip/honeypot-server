@@ -342,7 +342,7 @@ final class App
      */
     private function handleAdmin(Request $request): void
     {
-        $controller = new AdminController($this->config, $this->db, $this->logger, $this->whitelist);
+        $controller = new AdminController($this->config, $this->db, $this->whitelist);
         $controller->handle($request);
     }
 
