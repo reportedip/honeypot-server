@@ -127,4 +127,47 @@ final class LoggerTest extends TestCase
         $this->t->assertContains('16', $categories);
         $this->t->assertContains('18', $categories);
     }
+
+    public function testLogStoresSeverityAnalyzersCvesAndWorstFindingFirst(): void
+    {
+        $this->logger->log($this->createRequest(['ip' => '8.8.8.1']), [
+            new DetectionResult([15, 21], 'header | odd', 30, 'HeaderAnomaly'),
+            new DetectionResult([35], 'plugin exploit', 95, 'PluginExploit', ['CVE-2024-27956', 'CVE-2020-25213']),
+        ]);
+
+        $row = $this->logger->getRecentLogs(1)[0];
+        $this->t->assertEquals(95, (int) $row['severity']);
+        $this->t->assertEquals('PluginExploit,HeaderAnomaly', $row['analyzers']);
+        $this->t->assertEquals('CVE-2024-27956,CVE-2020-25213', $row['cve']);
+        $this->t->assertEquals('plugin exploit | header / odd', $row['comment']);
+        $this->t->assertEquals('example.com', $row['host']);
+    }
+
+    public function testCrossSiteAndPrivateRequestsAreLoggedButNotQueued(): void
+    {
+        $results = [new DetectionResult([15], 'probe', 50, 'Probe')];
+        $this->logger->log($this->createRequest(['ip' => '8.8.8.2', 'headers' => ['Sec-Fetch-Site' => 'cross-site']]), $results);
+        $this->logger->log($this->createRequest(['ip' => '192.168.1.2']), $results);
+
+        $this->t->assertEquals(
+            [Logger::STATUS_CROSS_SITE, Logger::STATUS_NOT_PUBLIC],
+            [(int) $this->logger->getLogsByIp('8.8.8.2')[0]['sent'], (int) $this->logger->getLogsByIp('192.168.1.2')[0]['sent']]
+        );
+        $this->t->assertEquals(0, $this->logger->getStats()['pending']);
+
+        // The cooldown must not let the cross-site row hide a real attack
+        $this->logger->log($this->createRequest(['ip' => '8.8.8.2']), $results);
+        $this->t->assertEquals(1, $this->logger->getStats()['pending']);
+    }
+
+    public function testLargePostDataIsCut(): void
+    {
+        $this->logger->log(
+            $this->createRequest(['ip' => '8.8.8.3', 'method' => 'POST', 'postData' => ['a' => str_repeat('"x', 500000)]]),
+            [new DetectionResult([15], 'probe', 50, 'Probe')]
+        );
+        $stored = $this->logger->getRecentLogs(1)[0]['post_data'];
+        $this->t->assertTrue(strlen($stored) < 200000, strlen($stored) . ' bytes');
+        $this->t->assertArrayHasKey('truncated', json_decode($stored, true));
+    }
 }
