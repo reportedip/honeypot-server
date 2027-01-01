@@ -86,7 +86,7 @@ final class VersionFingerprintingAnalyzer implements AnalyzerInterface
             substr($path, 0, 200)
         );
 
-        return new DetectionResult([56, 57], $comment, $maxScore, $this->getName());
+        return new DetectionResult(str_contains($path, '/plugins') ? [56, 57] : [56], $comment, $maxScore, $this->getName());
     }
 
     /**

@@ -122,7 +122,7 @@ final class BruteForceAnalyzer implements AnalyzerInterface
             implode('; ', array_slice($findings, 0, 3))
         );
 
-        return new DetectionResult([18, 31], $comment, $maxScore, $this->getName());
+        return new DetectionResult(preg_match('#/wp-(?:login|admin)#i', $path) === 1 ? [18, 31] : [18], $comment, $maxScore, $this->getName());
     }
 
     /**

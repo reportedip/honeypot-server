@@ -158,6 +158,6 @@ final class DatabaseBackupAccessAnalyzer implements AnalyzerInterface
             substr($request->getPath(), 0, 200)
         );
 
-        return new DetectionResult([58, 15], $comment, $maxScore, $this->getName());
+        return new DetectionResult([15, 21], $comment, $maxScore, $this->getName());
     }
 }

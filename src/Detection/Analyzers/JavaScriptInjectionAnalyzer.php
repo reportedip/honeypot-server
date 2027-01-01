@@ -229,7 +229,7 @@ final class JavaScriptInjectionAnalyzer implements AnalyzerInterface
             implode('; ', array_slice($findings, 0, 3))
         );
 
-        return new DetectionResult([44, 45], $comment, $maxScore, $this->getName());
+        return new DetectionResult([44, 21], $comment, $maxScore, $this->getName());
     }
 
     /**

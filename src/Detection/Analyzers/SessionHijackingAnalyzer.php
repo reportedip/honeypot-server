@@ -132,7 +132,7 @@ final class SessionHijackingAnalyzer implements AnalyzerInterface
             implode('; ', array_slice($findings, 0, 3))
         );
 
-        return new DetectionResult([14, 15], $comment, $maxScore, $this->getName());
+        return new DetectionResult([15, 21], $comment, $maxScore, $this->getName());
     }
 
     /**

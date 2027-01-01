@@ -114,13 +114,13 @@ final class XssAnalyzerTest extends TestCase
         $this->t->assertNull($result);
     }
 
-    public function testCategoriesAre44And45(): void
+    public function testCategoriesAre44And21(): void
     {
         $request = $this->createRequest(['uri' => '/page?q=<script>alert(1)</script>']);
         $result = $this->analyzer->analyze($request);
         $this->t->assertNotNull($result);
         $categories = $result->getCategories();
         $this->t->assertTrue(in_array(44, $categories, true), 'Should include category 44');
-        $this->t->assertTrue(in_array(45, $categories, true), 'Should include category 45');
+        $this->t->assertTrue(in_array(21, $categories, true), 'Should include category 21');
     }
 }

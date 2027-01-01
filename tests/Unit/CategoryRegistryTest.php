@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace ReportedIp\Honeypot\Tests\Unit;
 
 use ReportedIp\Honeypot\Detection\CategoryRegistry;
+use ReportedIp\Honeypot\Detection\DetectionPipeline;
 use ReportedIp\Honeypot\Tests\TestCase;
 
 /**
@@ -160,5 +161,32 @@ final class CategoryRegistryTest extends TestCase
         $high = CategoryRegistry::getCategoriesBySeverityClass('high');
         $this->t->assertTrue(in_array(14, $high, true));
         $this->t->assertFalse(in_array(15, $high, true));
+    }
+
+    /**
+     * The reported category must name what was seen: WordPress categories only for
+     * WordPress, nothing a web server cannot see, no success nobody observed.
+     */
+    public function testAnalyzersReportFittingCategories(): void
+    {
+        $form = static fn (string $uri, array $post): array => ['uri' => $uri, 'method' => 'POST', 'postData' => $post];
+        $pipeline = DetectionPipeline::createDefault();
+        foreach ([
+            ['XSS', [44, 21], ['uri' => '/?q=<script>alert(1)</script>']],
+            ['WebshellAccess', [60, 15], ['uri' => '/c99.php']],
+            ['ForeignFrameworkProbe', [21, 15, 61], ['uri' => '/manager/html']],
+            ['ConfigAccess', [58, 15], ['uri' => '/wp-config.php.bak']],
+            ['ConfigAccess', [62, 15], ['uri' => '/sites/default/settings.php']],
+            ['BruteForce', [18, 31], $form('/wp-login.php', ['log' => 'admin', 'pwd' => 'admin'])],
+            ['BruteForce', [18], $form('/user/login', ['name' => 'admin', 'pass' => 'admin'])],
+            ['WpCronAbuse', [54], ['uri' => '/wp-cron.php?doing_wp_cron', 'method' => 'POST']],
+            ['VersionFingerprinting', [56], ['uri' => '/readme.html']],
+        ] as [$analyzer, $categories, $request]) {
+            $found = [];
+            foreach ($pipeline->analyze($this->createRequest($request)) as $result) {
+                $found[$result->getAnalyzerName()] = $result->getCategories();
+            }
+            $this->t->assertEquals($categories, $found[$analyzer] ?? null, $analyzer . ' ' . $request['uri']);
+        }
     }
 }

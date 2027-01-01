@@ -50,13 +50,18 @@ final class WpCronAbuseAnalyzer implements AnalyzerInterface
             return null;
         }
 
+        $category = match (true) {
+            stripos($request->getPath(), '/wp-cron.php') !== false => 54,
+            stripos($request->getPath(), '/wp-json/') !== false    => 34,
+            default                                                => 21,
+        };
         $comment = sprintf(
             'WP cron/API abuse detected: %s (path: %s)',
             implode('; ', array_slice(array_unique($findings), 0, 3)),
             substr($request->getPath(), 0, 200)
         );
 
-        return new DetectionResult([54, 4], $comment, $maxScore, $this->getName());
+        return new DetectionResult([$category], $comment, $maxScore, $this->getName());
     }
 
     private function checkWpCron(Request $request, array &$findings, int &$maxScore): void
