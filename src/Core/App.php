@@ -172,7 +172,7 @@ final class App
     public static function isPageAsset(Request $request): bool
     {
         if (!in_array($request->getMethod(), ['GET', 'HEAD'], true)
-            || preg_match('#\.(css|js|png|jpg|jpeg|gif|svg|ico|woff2?|ttf|eot|map)$#i', $request->getPath()) !== 1) {
+            || preg_match('#^(?!.*(?:\.php/|(?:\.|%(?:25)*2e){2})).*\.(css|js|png|jpg|jpeg|gif|svg|ico|woff2?|ttf|eot|map)$#i', $request->getPath()) !== 1) {
             return false;
         }
 
