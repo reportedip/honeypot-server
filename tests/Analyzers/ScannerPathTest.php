@@ -44,4 +44,17 @@ final class ScannerPathTest extends TestCase
             $this->t->assertTrue(in_array('UserEnumeration', $found, true), $uri);
         }
     }
+
+    public function testReadingAReadmeIsNoExploit(): void
+    {
+        $pipeline = DetectionPipeline::createDefault();
+        foreach (['plugins/some-plugin', 'themes/some-theme'] as $directory) {
+            $results = $pipeline->analyze($this->createRequest(['uri' => "/wp-content/{$directory}/readme.txt"]));
+            $this->t->assertNotEmpty($results);
+            foreach ($results as $result) {
+                $this->t->assertFalse(stripos($result->getComment(), 'exploit') !== false, $result->getComment());
+                $this->t->assertEquals([], array_intersect([15, 21, 35, 36], $result->getCategories()), $result->getAnalyzerName());
+            }
+        }
+    }
 }
