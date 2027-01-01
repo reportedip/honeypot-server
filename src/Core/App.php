@@ -160,9 +160,9 @@ final class App
 
         // Post-response processing: flush to client first, then run
         // webhooks and web cron without delaying the trap response
-        $this->flushResponse();
+        $detached = $this->flushResponse();
         $this->dispatchWebhooks($request, $results);
-        $this->processWebCron();
+        $this->processWebCron($detached);
     }
 
     /**
@@ -378,12 +378,16 @@ final class App
 
     /**
      * Flush the HTTP response to the client and continue processing in the background.
+     *
+     * @return bool True when the client no longer waits for this process.
      */
-    private function flushResponse(): void
+    private function flushResponse(): bool
     {
-        if (function_exists('fastcgi_finish_request')) {
-            fastcgi_finish_request();
-            return;
+        foreach (['fastcgi_finish_request', 'litespeed_finish_request'] as $finish) {
+            if (function_exists($finish)) {
+                $finish();
+                return true;
+            }
         }
 
         ignore_user_abort(true);
@@ -391,12 +395,14 @@ final class App
             ob_end_flush();
         }
         flush();
+
+        return false;
     }
 
     /**
      * Process the report queue via web cron if enabled.
      */
-    private function processWebCron(): void
+    private function processWebCron(bool $detached): void
     {
         if ($this->config->get('queue_mode', 'web') !== 'web') {
             return;
@@ -404,7 +410,8 @@ final class App
 
         try {
             $processor = new WebCronProcessor($this->db, $this->config);
-            $processor->process();
+            // A client that still waits must not notice the reporting
+            $processor->process($detached ? 10 : 2);
         } catch (\Throwable $e) {
             // Silently ignore — errors logged to api_errors.log by ReportClient
         }

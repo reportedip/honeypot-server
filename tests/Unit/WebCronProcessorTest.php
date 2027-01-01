@@ -39,8 +39,12 @@ final class WebCronProcessorTest extends TestCase
         @rmdir($this->dataDir);
     }
 
-    public function testProcessSkipsWhenNoApiKey(): void
+    public function testCleanupRunsWithoutApiKeyAndNothingIsSent(): void
     {
+        $this->db->query(
+            "INSERT INTO honeypot_logs (ip, categories, comment, timestamp) VALUES
+             ('1.2.3.4', '16', 'old', datetime('now', '-400 days')), ('1.2.3.4', '16', 'new', datetime('now'))"
+        );
         $config = new Config([
             'api_key' => '',
             'db_path' => $this->dbPath,
@@ -49,9 +53,8 @@ final class WebCronProcessorTest extends TestCase
         $processor = new WebCronProcessor($this->db, $config);
         $processor->process();
 
-        // Should not create status file when no API key
-        $statusFile = $this->dataDir . '/cron_status.json';
-        $this->t->assertFalse(file_exists($statusFile), 'Status file should not be created when API key is empty');
+        $rows = $this->db->query('SELECT comment, sent, failed_attempts FROM honeypot_logs')->fetchAll();
+        $this->t->assertEquals([['comment' => 'new', 'sent' => 0, 'failed_attempts' => 0]], $rows);
     }
 
     public function testProcessSkipsWhenQueueEmpty(): void
