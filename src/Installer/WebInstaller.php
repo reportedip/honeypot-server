@@ -10,8 +10,6 @@ use ReportedIp\Honeypot\Content\ContentRepository;
 use ReportedIp\Honeypot\Content\WordPressDefaults;
 use ReportedIp\Honeypot\Core\Request;
 use ReportedIp\Honeypot\Core\Response;
-use ReportedIp\Honeypot\Network\CidrMatcher;
-use ReportedIp\Honeypot\Network\IpResolver;
 use ReportedIp\Honeypot\Persistence\Database;
 use ReportedIp\Honeypot\Persistence\Whitelist;
 
@@ -87,7 +85,6 @@ class WebInstaller
             return $this->form([], [
                 'setup_token' => $token,
                 'admin_path'  => '/' . bin2hex(random_bytes(5)),
-                'cloudflare'  => CidrMatcher::matchesAny((string) ($_SERVER['REMOTE_ADDR'] ?? ''), IpResolver::CLOUDFLARE_RANGES) ? '1' : '',
             ]);
         }
 
@@ -167,6 +164,11 @@ class WebInstaller
             $errors['cms_profile'] = 'Choose one of the listed systems.';
         }
 
+        $invalid = array_filter(self::trustedProxies($post), static fn (string $proxy): bool => !Whitelist::isIpOrRange($proxy));
+        if ($invalid !== []) {
+            $errors['trusted_proxies'] = 'Enter IP addresses such as 10.0.0.2 or ranges such as 10.0.0.0/24, separated by commas.';
+        }
+
         $path = $this->adminPath($post);
         if (!preg_match('#^/[A-Za-z0-9_-]{3,}(/[A-Za-z0-9_-]+)*$#', $path)) {
             $errors['admin_path'] = 'Use at least three letters, digits, hyphens or underscores.';
@@ -237,7 +239,7 @@ class WebInstaller
     }
 
     /**
-     * Address of a reverse proxy that the operator has to add to trusted_proxies.
+     * Address of a reverse proxy that is missing in trusted_proxies.
      *
      * @param array<string, string> $post
      */
@@ -247,12 +249,14 @@ class WebInstaller
     }
 
     /**
+     * The proxies that the operator named.
+     *
      * @param array<string, string> $post
-     * @return string[]
+     * @return list<string>
      */
     private static function trustedProxies(array $post): array
     {
-        return ($post['cloudflare'] ?? '') === '1' ? IpResolver::CLOUDFLARE_RANGES : [];
+        return preg_split('/[\s,]+/', $post['trusted_proxies'] ?? '', -1, PREG_SPLIT_NO_EMPTY) ?: [];
     }
 
     /**

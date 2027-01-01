@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace ReportedIp\Honeypot\Tests\Unit;
 
 use ReportedIp\Honeypot\Installer\WebInstaller;
-use ReportedIp\Honeypot\Network\IpResolver;
 use ReportedIp\Honeypot\Persistence\Database;
 use ReportedIp\Honeypot\Persistence\Whitelist;
 use ReportedIp\Honeypot\Tests\TestCase;
@@ -95,7 +94,7 @@ final class WebInstallerTest extends TestCase
         $config = require $this->dir . '/config/config.php';
         $this->t->assertEquals('/my-panel-77', $config['admin_path']);
         $this->t->assertTrue(password_verify('a long password', $config['admin_password_hash']));
-        $this->t->assertEquals([], $config['trusted_proxies'], 'Cloudflare is trusted only when chosen');
+        $this->t->assertEquals([], $config['trusted_proxies'], 'only what the operator names');
         $this->t->assertFalse(file_exists($this->dir . '/data/setup-token.txt'));
         $this->t->assertTrue((new Whitelist(new Database($this->dir . '/data/honeypot.sqlite')))->isWhitelisted('127.0.0.1'));
 
@@ -118,10 +117,26 @@ final class WebInstallerTest extends TestCase
         }
     }
 
-    public function testTrustsCloudflareWhenChosen(): void
+    public function testTrustsTheProxiesThatTheOperatorNames(): void
     {
-        $this->installer->respond('POST', $this->form(['cloudflare' => '1']));
-        $this->t->assertEquals(IpResolver::CLOUDFLARE_RANGES, (require $this->dir . '/config/config.php')['trusted_proxies']);
+        $server = $_SERVER;
+        try {
+            $_SERVER['REMOTE_ADDR'] = '10.0.0.2';
+            $_SERVER['HTTP_X_FORWARDED_FOR'] = '203.0.113.9';
+            $body = $this->installer->respond('POST', $this->form(['trusted_proxies' => " 10.0.0.2, fd00::/8\n"]))->getBody();
+        } finally {
+            $_SERVER = $server;
+        }
+        $this->t->assertNotContains('One step is missing', $body);
+        $this->t->assertEquals(['10.0.0.2', 'fd00::/8'], (require $this->dir . '/config/config.php')['trusted_proxies']);
+    }
+
+    public function testSaysWhichSecretsHaveToBeEnteredAgain(): void
+    {
+        $body = $this->installer->respond('POST', $this->form(['api_key' => '', 'openai_key' => 'sk-test']))->getBody();
+        $this->t->assertContains('Please enter the password and the OpenAI key again.', $body);
+        $this->t->assertNotContains('sk-test', $body);
+        $this->t->assertContains('Please enter the password again.', $this->installer->respond('POST', $this->form(['api_key' => '']))->getBody());
     }
 
     public function testRefusesWhenOnlyTheConfigIsMissing(): void
@@ -144,6 +159,7 @@ final class WebInstallerTest extends TestCase
             'admin_password'  => ['', 'short', str_repeat('x', 73)],
             'cms_profile'     => ['typo3', ['wordpress']],
             'api_key'         => ['', "key\nkey"],
+            'trusted_proxies' => ['my-proxy', '10.0.0.2/99', "10.0.0.2, x' => 1"],
             'openai_base_url' => [
                 'http://example.com/v1', 'https://127.0.0.1/v1', 'https://10.0.0.5/', 'https://169.254.169.254/latest',
                 'https://[::1]/', 'https://user@8.8.8.8/', 'file:///etc/passwd', 'https://',

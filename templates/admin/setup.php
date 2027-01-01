@@ -40,7 +40,7 @@ require __DIR__ . '/head.php';
                         <li><?php if ($name === 'install'): ?><?= Html::e($error) ?><?php else: ?><a href="#<?= $name ?>"><?= Html::e($error) ?></a><?php endif; ?></li>
                     <?php endforeach; ?>
                 </ul>
-                <p>Please enter the password again.</p>
+                <p>Please enter the password<?= trim($values['openai_key'] ?? '') !== '' ? ' and the OpenAI key' : '' ?> again.</p>
             </div></div>
         <?php endif; ?>
 
@@ -64,13 +64,10 @@ require __DIR__ . '/head.php';
                 <h2 class="rip-step__title"><span class="rip-step__no">2</span>Reporting</h2>
                 <p>Attacks are reported to the reportedIP community. The key is free, write to <a href="mailto:1@reportedip.com">1@reportedip.com</a>.</p>
                 <?php $field('api_key', 'Community Access Key', '64 characters', 'required autocomplete="off" spellcheck="false"'); ?>
-                <div class="rip-field">
-                    <label class="rip-check"><input type="checkbox" name="cloudflare" value="1"<?= ($values['cloudflare'] ?? '') === '1' ? ' checked' : '' ?> aria-describedby="cloudflare-hint">This website runs behind Cloudflare</label>
-                    <p class="rip-field__hint" id="cloudflare-hint">Only then is the visitor address taken from the headers that Cloudflare sends. Leave it off otherwise, or attackers can report others in your name.</p>
-                </div>
-                <?php if ($proxy !== null && $proxy !== ProxyCheck::CLOUDFLARE): ?>
-                    <div class="rip-note rip-note--warn"><?= Html::icon('warn') ?><p>This page was requested through a proxy with the address <code><?= Html::e($proxy) ?></code>. After the installation, add this address to <code>trusted_proxies</code> in <code>config/config.php</code>. Until then every visitor has the address of the proxy, and no attacker is reported.</p></div>
+                <?php if ($proxy !== null): ?>
+                    <div class="rip-note rip-note--warn"><?= Html::icon('warn') ?><p>This page was requested through a proxy with the address <code><?= Html::e($proxy) ?></code>. If it is yours, enter this address below. Otherwise every visitor has the address of the proxy, and no attacker is reported.</p></div>
                 <?php endif; ?>
+                <?php $field('trusted_proxies', 'Your own reverse proxy (optional)', 'IP address of a proxy in front of this website. Cloudflare is recognised without an entry. The proxy must set X-Forwarded-For itself, in nginx with: ' . ProxyCheck::NGINX_HEADER, 'autocomplete="off" spellcheck="false"'); ?>
             </section>
 
             <section class="rip-step">
@@ -87,7 +84,7 @@ require __DIR__ . '/head.php';
 
             <section class="rip-step">
                 <h2 class="rip-step__title"><span class="rip-step__no">4</span>AI content (optional)</h2>
-                <p>With an OpenAI key, the panel can write posts for the emulated website. Without one, it shows built-in samples.</p>
+                <p>With an OpenAI key, the panel can write posts for the emulated website. The honeypot works without it: a new installation comes with sample posts.</p>
                 <?php $field('openai_key', 'OpenAI key', '', 'type="password" autocomplete="off"'); ?>
                 <div class="rip-row">
                     <?php $field('openai_base_url', 'Service address', 'Change it only for a compatible service', 'inputmode="url" spellcheck="false"'); ?>

@@ -257,7 +257,6 @@ final class PanelTest extends TestCase
             return ProxyCheck::missingProxy($request, $trusted);
         };
         $forwarded = ['HTTP_X_FORWARDED_FOR' => '203.0.113.9'];
-        $cloudflare = ['HTTP_CF_CONNECTING_IP' => '203.0.113.9'];
 
         $this->t->assertEquals('10.0.0.2', $missing('10.0.0.2', $forwarded));
         $this->t->assertEquals('127.0.0.1', $missing('127.0.0.1', ['HTTP_X_REAL_IP' => '203.0.113.9'], IpResolver::CLOUDFLARE_RANGES));
@@ -265,13 +264,13 @@ final class PanelTest extends TestCase
         $this->t->assertNull($missing('10.0.0.2', $forwarded, ['10.0.0.0/8'], '203.0.113.9'), 'already trusted');
         $this->t->assertNull($missing('10.0.0.2', []), 'a visitor from the own network');
         $this->t->assertNull($missing('8.8.8.8', $forwarded), 'anyone can send the header');
-        $this->t->assertEquals(ProxyCheck::CLOUDFLARE, $missing('104.16.0.1', $cloudflare));
-        $this->t->assertNull($missing('104.16.0.1', $cloudflare, IpResolver::CLOUDFLARE_RANGES, '203.0.113.9'));
+        $this->t->assertNull($missing('104.16.0.1', ['HTTP_CF_CONNECTING_IP' => '203.0.113.9']), 'Cloudflare needs no entry');
 
         $request = new Request(['REMOTE_ADDR' => '10.0.0.2'] + $forwarded);
         $request->setIp('10.0.0.2');
         $html = $this->page('dashboard', $this->dashboard(['trusted_proxies' => []])->getData('24h', $request));
         $this->t->assertContains('Add the proxy 10.0.0.2 to trusted_proxies', $html);
+        $this->t->assertContains('proxy_set_header X-Forwarded-For', $html, 'the header has to come from the proxy');
         $html = $this->page('dashboard', $this->dashboard(['trusted_proxies' => ['10.0.0.2']])->getData('24h', $request));
         $this->t->assertNotContains('to trusted_proxies', $html);
     }

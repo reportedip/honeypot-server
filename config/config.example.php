@@ -5,12 +5,14 @@ declare(strict_types=1);
 /**
  * reportedip-honeypot-server Configuration
  *
- * Copy this file to config.php and adjust values.
- * Open the website in your browser to run the web installer.
+ * The web installer writes config.php: open the website in your browser.
+ * If you copy this file to config.php by hand instead, the installer is off.
+ * Then set admin_password_hash yourself, without it nobody can log in:
+ * php -r "echo password_hash('your password', PASSWORD_BCRYPT);"
  */
 
 return [
-    // API key for reportedip.com (64-character hex string)
+    // Community Access Key for reportedIP (64 characters)
     'api_key' => '',
 
     // reportedip.com API endpoint
@@ -43,33 +45,11 @@ return [
     // Queue processing mode: 'web' (automatic, no cron needed) or 'cron' (manual via cli.php)
     'queue_mode' => 'web',
 
-    // Trusted proxy CIDRs (Cloudflare ranges included by default)
-    'trusted_proxies' => [
-        // Cloudflare IPv4
-        '173.245.48.0/20',
-        '103.21.244.0/22',
-        '103.22.200.0/22',
-        '103.31.4.0/22',
-        '141.101.64.0/18',
-        '108.162.192.0/18',
-        '190.93.240.0/20',
-        '188.114.96.0/20',
-        '197.234.240.0/22',
-        '198.41.128.0/17',
-        '162.158.0.0/15',
-        '104.16.0.0/13',
-        '104.24.0.0/14',
-        '172.64.0.0/13',
-        '131.0.72.0/22',
-        // Cloudflare IPv6
-        '2400:cb00::/32',
-        '2606:4700::/32',
-        '2803:f800::/32',
-        '2405:b500::/32',
-        '2405:8100::/32',
-        '2a06:98c0::/29',
-        '2c0f:f248::/32',
-    ],
+    // Addresses or networks of your own reverse proxies, e.g. ['10.0.0.2'].
+    // Cloudflare is always recognised and needs no entry. The proxy must set
+    // X-Forwarded-For itself, or attackers can name any address in it. nginx:
+    // proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    'trusted_proxies' => [],
 
     // Number of days to keep log entries
     'log_retention_days' => 90,
@@ -79,7 +59,7 @@ return [
     // "confirms" the injection and wastes its own time.
     'tarpit_enabled' => true,
 
-    // Maximum tarpit delay in seconds (clamped to 1-15)
+    // Maximum tarpit delay in seconds (clamped to 2-15)
     'tarpit_max_seconds' => 6,
 
     // Custom CA bundle path for cURL (leave empty for system default)
@@ -102,7 +82,7 @@ return [
     'content_language' => 'en',
 
     // Site identity (used in templates, feed, REST API)
-    // Leave empty to use CMS-specific defaults
+    // Leave empty to use CMS-specific defaults. Only WordPress shows the tagline.
     'site_name' => '',
     'site_tagline' => '',
 
