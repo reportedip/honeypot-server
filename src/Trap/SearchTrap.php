@@ -27,8 +27,7 @@ class SearchTrap implements TrapInterface
             $response->setHeader($name, $value);
         }
 
-        $queryParams = $request->getQueryParams();
-        $searchTerm = $this->extractSearchTerm($queryParams, $profile->getName());
+        $searchTerm = $this->extractSearchTerm($request, $profile->getName());
 
         $data = $profile->getTemplateData();
         $data['search_term'] = htmlspecialchars($searchTerm, ENT_QUOTES, 'UTF-8');
@@ -47,7 +46,7 @@ class SearchTrap implements TrapInterface
     /**
      * Extract search term from query parameters using CMS-specific param names.
      */
-    private function extractSearchTerm(array $params, string $cms): string
+    private function extractSearchTerm(Request $request, string $cms): string
     {
         $field = match ($cms) {
             'wordpress' => 's',
@@ -56,7 +55,10 @@ class SearchTrap implements TrapInterface
             default     => 's',
         };
 
-        return (string) ($params[$field] ?? $params['q'] ?? $params['s'] ?? '');
+        return $request->getQueryParam($field)
+            ?? $request->getQueryParam('q')
+            ?? $request->getQueryParam('s')
+            ?? '';
     }
 
     /**

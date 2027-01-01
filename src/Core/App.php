@@ -7,6 +7,7 @@ namespace ReportedIp\Honeypot\Core;
 use ReportedIp\Honeypot\Detection\BotDetector;
 use ReportedIp\Honeypot\Detection\DetectionPipeline;
 use ReportedIp\Honeypot\Detection\Honeytoken;
+use ReportedIp\Honeypot\Detection\RequestInput;
 use ReportedIp\Honeypot\Network\IpResolver;
 use ReportedIp\Honeypot\Persistence\Database;
 use ReportedIp\Honeypot\Persistence\Logger;
@@ -103,10 +104,8 @@ final class App
 
         // Check whitelist -- serve trap content but do not log or report
         $isWhitelisted = $this->whitelist->isWhitelisted($request->getIp());
-        $isSafeBot = false;
         $results = [];
 
-        // Determine route type for bot-safe routing
         $routeType = $this->profile->matchRoute(
             $request->getPath(),
             $request->getMethod(),
@@ -114,41 +113,33 @@ final class App
         );
 
         // Static assets embedded in honeypot templates: skip detection + visitor logging
-        $isStaticAsset = (bool) preg_match(
-            '#\.(css|js|png|jpg|jpeg|gif|svg|ico|woff2?|ttf|eot|map)$#i',
-            $request->getPath()
-        );
+        $isStaticAsset = self::isPageAsset($request);
 
         if (!$isWhitelisted && !$isStaticAsset) {
-            // Legitimate bots on content/home/misc pages skip detection
-            if (in_array($routeType, ['content', 'home', 'misc'], true)
-                && BotDetector::isLegitimateBot($request->getUserAgent())) {
-                $isSafeBot = true;
+            $results = DetectionPipeline::createDefault()->analyze($request);
+
+            $isCrawler = in_array($routeType, ['content', 'home', 'misc'], true)
+                && BotDetector::isLegitimateBot($request->getUserAgent());
+            $isLoginView = $routeType === 'login' && !$request->isPost();
+            if ($isCrawler || $isLoginView) {
+                $results = self::dropWeakSignals($results);
             }
 
-            if (!$isSafeBot) {
-                // Run detection pipeline on every non-admin, non-whitelisted, non-safe-bot request
-                $pipeline = DetectionPipeline::createDefault();
-                $results = $pipeline->analyze($request);
+            // Honeytoken reuse: replay of a leaked canary credential is a
+            // confirmed-malicious signal regardless of what else matched.
+            $honeytokenResult = (new Honeytoken($this->db))
+                ->detectReuse($this->buildHoneytokenHaystack($request), $request->getIp());
+            if ($honeytokenResult !== null) {
+                $results[] = $honeytokenResult;
+            }
 
-                // Honeytoken reuse: replay of a leaked canary credential is a
-                // confirmed-malicious signal regardless of what else matched.
-                $honeytokenResult = (new Honeytoken($this->db))
-                    ->detectReuse($this->buildHoneytokenHaystack($request), $request->getIp());
-                if ($honeytokenResult !== null) {
-                    $results[] = $honeytokenResult;
-                }
-
-                // Log detections
-                if (!empty($results)) {
-                    $this->logger->log($request, $results);
-                }
+            // Log detections
+            if (!empty($results)) {
+                $this->logger->log($request, $results);
             }
         }
 
-        // Tarpit: slow down confirmed time-based blind SQL injection so the
-        // attacker's tool "confirms" the injection and wastes its own time.
-        $this->maybeTarpit($request);
+        $this->maybeTarpit($request, $results);
 
         // Log visitor type for bot statistics (only for real page requests, not assets)
         if (!$isStaticAsset) {
@@ -163,6 +154,48 @@ final class App
         $this->flushResponse();
         $this->dispatchWebhooks($request, $results);
         $this->processWebCron();
+    }
+
+    /**
+     * Whether a browser loads this file as part of one of our pages.
+     *
+     * The file extension alone proves nothing: everything with a payload in the
+     * query or another method goes through detection. Plugin and theme files
+     * count only the way pages embed them, with ?ver= or our own Referer; asking
+     * for a bare style.css is how scanners read the version.
+     */
+    public static function isPageAsset(Request $request): bool
+    {
+        if (!in_array($request->getMethod(), ['GET', 'HEAD'], true)
+            || preg_match('#\.(css|js|png|jpg|jpeg|gif|svg|ico|woff2?|ttf|eot|map)$#i', $request->getPath()) !== 1) {
+            return false;
+        }
+
+        $query = explode('?', $request->getUri(), 2)[1] ?? '';
+        if ($query !== '') {
+            return preg_match('/^ver=[\w.\-]*$/', $query) === 1;
+        }
+
+        return preg_match('#/wp-content/(?:plugins|themes)/#i', $request->getPath()) !== 1
+            || RequestInput::hasOwnReferer($request);
+    }
+
+    /**
+     * Keep only results that stand on their own.
+     *
+     * Applied to clients that call themselves a known search engine or AI
+     * crawler, and to views of the CMS's own login page. The crawler name is
+     * unverified, so it excuses odd headers and paths, never an attack payload.
+     *
+     * @param array<int, \ReportedIp\Honeypot\Detection\DetectionResult> $results
+     * @return array<int, \ReportedIp\Honeypot\Detection\DetectionResult>
+     */
+    public static function dropWeakSignals(array $results): array
+    {
+        return array_values(array_filter(
+            $results,
+            static fn ($result): bool => $result->getScore() >= 60
+        ));
     }
 
     /**
@@ -188,18 +221,20 @@ final class App
     /**
      * Build the string scanned for honeytoken reuse: URI, body, POST values,
      * cookies and the Authorization header.
+     *
+     * A page on another site can send its visitors here with a token in the URL
+     * or in a form. That does not make the visitor an attacker.
      */
     private function buildHoneytokenHaystack(Request $request): string
     {
-        $parts = [$request->getUri(), $request->getBody()];
+        $parts = RequestInput::isForeignInitiated($request)
+            ? []
+            : [rawurldecode($request->getUri()), $request->getBody(), ...array_values($request->getFlatPost())];
 
-        foreach ($request->getPostData() as $value) {
-            if (is_scalar($value)) {
-                $parts[] = (string) $value;
-            }
-        }
         foreach ($request->getCookies() as $value) {
-            $parts[] = $value;
+            if (is_string($value)) {
+                $parts[] = $value;
+            }
         }
         $auth = $request->getHeader('Authorization');
         if ($auth !== null) {
@@ -212,24 +247,24 @@ final class App
     /**
      * Delay the response when the request carries a time-based blind SQL
      * injection payload (SLEEP, pg_sleep, BENCHMARK, WAITFOR DELAY).
+     *
+     * @param array<int, \ReportedIp\Honeypot\Detection\DetectionResult> $results
      */
-    private function maybeTarpit(Request $request): void
+    private function maybeTarpit(Request $request, array $results): void
     {
-        if (!(bool) $this->config->get('tarpit_enabled', true)) {
+        if (!(bool) $this->config->get('tarpit_enabled', true) || !Tarpit::applies($request, $results)) {
             return;
         }
 
-        $haystack = $request->getUri() . "\n" . $request->getBody();
-        if (!preg_match(
-            '/\b(sleep|pg_sleep|benchmark)\s*\(|waitfor\s+delay|dbms_pipe\.receive_message/i',
-            $haystack
-        )) {
+        $tarpit = new Tarpit(dirname((string) $this->config->get('db_path', __DIR__ . '/../../data/honeypot.sqlite')));
+        if (!$tarpit->acquire($request->getIp())) {
             return;
         }
 
         $maxSeconds = (int) $this->config->get('tarpit_max_seconds', 6);
-        $maxSeconds = max(1, min(15, $maxSeconds));
+        $maxSeconds = max(2, min(15, $maxSeconds));
         usleep(random_int(2_000_000, $maxSeconds * 1_000_000));
+        $tarpit->release();
     }
 
     /**
@@ -348,9 +383,10 @@ final class App
      */
     private function logVisitor(Request $request, array $detectionResults, string $routeType): void
     {
-        // Trap routes have no legitimate purpose on a honeypot — any UA hitting them is suspect.
-        // Good bots and AI agents are still preserved (a Googlebot probing /wp-login.php stays good_bot).
-        $suspiciousRoutes = ['login', 'admin', 'vuln', 'register', 'xmlrpc', 'api'];
+        // These routes have no legitimate purpose on a honeypot, so any UA hitting them is suspect.
+        // Opening the login or registration page or the REST index is no attack in itself.
+        // Good bots and AI agents are still preserved (a Googlebot probing /wp-admin/ stays good_bot).
+        $suspiciousRoutes = ['admin', 'vuln', 'xmlrpc'];
 
         try {
             $classification = BotDetector::classify($request->getUserAgent());
