@@ -34,8 +34,11 @@ final class Logger
 
     private const MAX_PENDING_HOURS = 48;
 
-    /** Larger POST data is cut before it is stored. */
+    /** Longer values are cut before they are stored. */
     private const MAX_POST_BYTES = 65536;
+    private const MAX_URI_BYTES = 4096;
+    private const MAX_USER_AGENT_BYTES = 1024;
+    private const MAX_COMMENT_BYTES = 4096;
 
     private Database $db;
     private Config $config;
@@ -57,44 +60,11 @@ final class Logger
     public function log(Request $request, array $detectionResults): void
     {
         $ip = $request->getIp();
-
-        if ($this->isRateLimited($ip)) {
-            return;
-        }
-
         $status = match (true) {
             $request->isCrossSite()     => self::STATUS_CROSS_SITE,
             !IpResolver::isPublic($ip)  => self::STATUS_NOT_PUBLIC,
             default                     => self::STATUS_PENDING,
         };
-
-        // Merge categories from all results
-        $allCategories = [];
-        foreach ($detectionResults as $result) {
-            $allCategories = array_merge($allCategories, $result->getCategories());
-        }
-
-        $allCategories = array_unique($allCategories);
-        sort($allCategories);
-
-        // Category cooldown: skip categories already logged for this IP recently
-        $cooldownMinutes = (int) $this->config->get('category_cooldown_minutes', 15);
-        if ($cooldownMinutes > 0) {
-            $alreadyLogged = $this->getRecentCategoriesForIp($ip, $cooldownMinutes, $status !== self::STATUS_CROSS_SITE);
-            $allCategories = array_values(array_diff($allCategories, $alreadyLogged));
-
-            if (empty($allCategories)) {
-                return;
-            }
-
-            // Only keep results that contribute new categories
-            $detectionResults = array_filter(
-                $detectionResults,
-                static fn (DetectionResult $r): bool => array_diff($r->getCategories(), $alreadyLogged) !== []
-            );
-        }
-
-        usort($detectionResults, static fn (DetectionResult $a, DetectionResult $b): int => $b->getScore() <=> $a->getScore());
 
         $postData = $request->getPostData();
         $postJson = null;
@@ -108,15 +78,57 @@ final class Logger
             }
         }
 
+        // Parallel requests of one scanner must see each other's rows
+        $this->db->exclusive(function () use ($request, $detectionResults, $ip, $status, $postJson): void {
+            if (!$this->isRateLimited($ip)) {
+                $this->insertNews($request, $detectionResults, $ip, $status, $postJson);
+            }
+        });
+    }
+
+    /**
+     * Store what is new about the request: categories and CVE IDs that were not
+     * logged for this IP within the cooldown. Stores nothing if there are none.
+     *
+     * @param DetectionResult[] $detectionResults
+     */
+    private function insertNews(Request $request, array $detectionResults, string $ip, int $status, ?string $postJson): void
+    {
+        $loggedCategories = [];
+
+        $cooldownMinutes = (int) $this->config->get('category_cooldown_minutes', 15);
+        if ($cooldownMinutes > 0) {
+            [$loggedCategories, $loggedCves] = $this->getRecentlyLogged($ip, $cooldownMinutes, $status !== self::STATUS_CROSS_SITE);
+
+            $detectionResults = array_filter(
+                $detectionResults,
+                static fn (DetectionResult $r): bool => array_diff($r->getCategories(), $loggedCategories) !== []
+                    || array_diff($r->getCves(), $loggedCves) !== []
+            );
+            if ($detectionResults === []) {
+                return;
+            }
+        }
+
+        $allCategories = array_unique(array_merge(...array_map(
+            static fn (DetectionResult $r): array => $r->getCategories(),
+            array_values($detectionResults)
+        )));
+        sort($allCategories);
+        // A new CVE in known categories is stored with all of its categories
+        $categories = array_diff($allCategories, $loggedCategories) ?: $allCategories;
+
+        usort($detectionResults, static fn (DetectionResult $a, DetectionResult $b): int => $b->getScore() <=> $a->getScore());
+
         $this->db->insert('honeypot_logs', [
             'ip'             => $ip,
-            'categories'     => implode(',', $allCategories),
-            'comment'        => ReportComment::join(array_map(
+            'categories'     => implode(',', $categories),
+            'comment'        => mb_strcut(ReportComment::join(array_map(
                 static fn (DetectionResult $r): string => $r->getComment(),
                 $detectionResults
-            )),
-            'user_agent'     => $request->getUserAgent(),
-            'request_uri'    => $request->getUri(),
+            )), 0, self::MAX_COMMENT_BYTES, 'UTF-8'),
+            'user_agent'     => mb_strcut($request->getUserAgent(), 0, self::MAX_USER_AGENT_BYTES, 'UTF-8'),
+            'request_uri'    => mb_strcut($request->getUri(), 0, self::MAX_URI_BYTES, 'UTF-8'),
             'request_method' => $request->getMethod(),
             'post_data'      => $postJson,
             'severity'       => max(array_map(static fn (DetectionResult $r): int => $r->getScore(), $detectionResults)),
@@ -304,31 +316,24 @@ final class Logger
     }
 
     /**
-     * Get category IDs already logged for an IP within the given time window.
+     * Get category and CVE IDs already logged for an IP within the given time window.
      *
      * @param bool $ignoreCrossSite Leave out rows that are never reported, so
      *                              they cannot hide a later genuine attack.
-     * @return int[]
+     * @return array{0: int[], 1: string[]}
      */
-    private function getRecentCategoriesForIp(string $ip, int $minutes, bool $ignoreCrossSite): array
+    private function getRecentlyLogged(string $ip, int $minutes, bool $ignoreCrossSite): array
     {
-        $stmt = $this->db->query(
-            'SELECT categories FROM honeypot_logs WHERE ip = ? AND timestamp >= datetime(\'now\', ?)'
+        $rows = $this->db->query(
+            'SELECT categories, cve FROM honeypot_logs WHERE ip = ? AND timestamp >= datetime(\'now\', ?)'
                 . ($ignoreCrossSite ? ' AND sent <> ' . self::STATUS_CROSS_SITE : ''),
             [$ip, '-' . $minutes . ' minutes']
-        );
+        )->fetchAll();
 
-        $rows = $stmt->fetchAll();
-        $categories = [];
-        foreach ($rows as $row) {
-            if (!empty($row['categories'])) {
-                foreach (explode(',', $row['categories']) as $catId) {
-                    $categories[] = (int) $catId;
-                }
-            }
-        }
-
-        return array_unique($categories);
+        return [
+            array_map('intval', explode(',', implode(',', array_column($rows, 'categories')))),
+            explode(',', implode(',', array_column($rows, 'cve'))),
+        ];
     }
 
     /**
